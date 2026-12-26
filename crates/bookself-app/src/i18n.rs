@@ -1,0 +1,130 @@
+//! Every user-facing string, in one table.
+//!
+//! Three rules the tests hold us to:
+//!
+//! 1. Every key has text — a blank button is worse than a wrong word.
+//! 2. Text stays pure ASCII: a Windows console in a legacy code page cannot draw
+//!    `₹` or `—`, and this text is printed there first.
+//! 3. Every report kind in `bookself_core::export` has its own label, so a new report
+//!    cannot ship with a raw identifier on screen.
+//!
+//! Adding Hindi in v0.4 means one more `strings!` block and one more arm in
+//! [`Lang::t`]; no call site changes, because the app never types a label inline.
+
+/// A language. English is the only one until v0.4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Lang {
+    /// English: the reference table every other language is checked against.
+    #[default]
+    En,
+}
+
+/// One variant per string. Ask for a [`Key`], never for a literal.
+macro_rules! strings {
+    ($($variant:ident => $text:literal),* $(,)?) => {
+        /// A user-facing string. The text lives in [`Lang::t`].
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Key {
+            $($variant,)*
+        }
+
+        impl Key {
+            /// Every key in the table, so a test can walk all of them.
+            pub const ALL: &'static [Key] = &[$(Key::$variant,)*];
+        }
+
+        impl Lang {
+            /// The text for `key` in this language.
+            pub fn t(self, key: Key) -> &'static str {
+                match self {
+                    Lang::En => match key {
+                        $(Key::$variant => $text,)*
+                    },
+                }
+            }
+        }
+    };
+}
+
+strings! {
+    AppName => "Bookself",
+    PreviewHeading => "Bookself - books preview",
+    Company => "Company",
+    BooksFile => "Books file:",
+    FirstRun => "Created a set of demo books. Post your own entries next.",
+    Reopened => "Using the demo books from the previous run.",
+    CsvWritten => "CSV written to:",
+    AmountInInr => "All amounts in INR",
+
+    ReportTrialBalance => "Trial balance",
+    ReportDayBook => "Day book",
+    ReportLedgerStatement => "Ledger statement",
+    ReportProfitAndLoss => "Profit and loss",
+    ReportBalanceSheet => "Balance sheet",
+    ReportGstSummary => "GST summary",
+    ReportUnknown => "Report",
+
+    ColumnDate => "Date",
+    ColumnVoucher => "Voucher",
+    ColumnType => "Type",
+    ColumnLedger => "Ledger",
+    ColumnGroup => "Group",
+    ColumnNature => "Nature",
+    ColumnDebit => "Debit",
+    ColumnCredit => "Credit",
+    ColumnBalance => "Balance",
+    ColumnAmount => "Amount",
+    ColumnSection => "Section",
+
+    RowTotal => "TOTAL",
+    RowTotalIncome => "Total income",
+    RowTotalExpense => "Total expense",
+    RowNetProfit => "Net profit",
+    RowNetLoss => "Net loss",
+    RowTotalAssets => "Total assets",
+    RowTotalLiabilities => "Total liabilities",
+    RowProfitForPeriod => "Profit for the period",
+    RowTotalOutput => "Total output tax",
+    RowTotalInput => "Total input tax",
+    RowNetPayable => "Net GST payable",
+    RowCreditCarriedForward => "Input credit carried forward",
+
+    SectionIncome => "Income",
+    SectionExpense => "Expense",
+    SectionOutput => "Output",
+    SectionInput => "Input",
+
+    SideDebit => "Dr",
+    SideCredit => "Cr",
+}
+
+/// The `kind()` values `bookself_core::export::Report` can produce.
+///
+/// Kept here so a test can prove every one of them has a label: add a report to the
+/// engine without adding it here and the test fails, which is the point.
+pub const REPORT_KINDS: &[&str] = &[
+    "trial_balance",
+    "day_book",
+    "ledger_statement",
+    "profit_and_loss",
+    "balance_sheet",
+    "gst_summary",
+];
+
+impl Lang {
+    /// Label for a report kind, e.g. `"gst_summary"` -> `"GST summary"`.
+    ///
+    /// An unknown kind falls back to [`Key::ReportUnknown`] rather than showing a
+    /// machine identifier on screen.
+    pub fn report(self, kind: &str) -> &'static str {
+        match kind {
+            "trial_balance" => self.t(Key::ReportTrialBalance),
+            "day_book" => self.t(Key::ReportDayBook),
+            "ledger_statement" => self.t(Key::ReportLedgerStatement),
+            "profit_and_loss" => self.t(Key::ReportProfitAndLoss),
+            "balance_sheet" => self.t(Key::ReportBalanceSheet),
+            "gst_summary" => self.t(Key::ReportGstSummary),
+            _ => self.t(Key::ReportUnknown),
+        }
+    }
+}

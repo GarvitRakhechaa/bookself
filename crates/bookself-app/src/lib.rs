@@ -1,0 +1,13 @@
+//! Bookself app: everything the user actually touches.
+//!
+//! Two layers live here, and both survive the move to a window:
+//!
+//! * [`i18n`] — every user-facing string, in one table. Nothing in the app types a
+//!   label inline, which is what makes a Hindi table a data change later instead of
+//!   a hunt through the UI code.
+//! * [`preview`] — the reports rendered as plain text, which is enough to use the
+//!   books from a terminal today and is the same data the egui report screen will
+//!   draw tomorrow (see `docs/beta-scope.md`, M1).
+
+pub mod i18n;
+pub mod preview;

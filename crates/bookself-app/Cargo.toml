@@ -1,0 +1,22 @@
+[package]
+name = "bookself-app"
+description = "Bookself desktop app — the text layer today, the egui shell next."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# The engine. The app owns no accounting rule of its own: it collects input and
+# renders what the engine returns.
+bookself-core = { path = "../bookself-core" }
+
+[lib]
+name = "bookself_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bookself-preview"
+path = "src/main.rs"

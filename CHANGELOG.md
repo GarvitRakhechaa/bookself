@@ -36,6 +36,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sortable and pivotable. JSON is `{"kind": "...", "data": ...}`, pretty-printed, with
   amounts as the engine's exact integer paise. Nothing is written to disk: the engine
   returns a `String` and the app decides where the bytes go.
+- **App crate with a string table and a terminal preview** — `crates/bookself-app`
+  exists with two layers that survive the move to a window. `i18n` holds every
+  user-facing string in one macro-built table (`Key` -> text), so nothing in the app
+  types a label inline; a test walks the table and fails on an empty string, on
+  non-ASCII text (a legacy Windows console cannot draw `₹`), and on a report kind
+  without a label of its own. `preview` renders the trial balance, P&L and GST summary
+  as fixed-width text, so the books can be used from a terminal today. `cargo run -p
+  bookself-app` creates throwaway demo books under the OS temp folder, posts the same
+  vouchers the engine tests assert against, prints the three reports and writes two
+  CSV files next to the database. It never touches a real books file.
 
 ### Planned
 - Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,
