@@ -6,8 +6,9 @@ use crate::error::{BookselfError, Result};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
-/// Bumped whenever `schema.sql` changes in a breaking way.
-pub const SCHEMA_VERSION: i32 = 2;
+/// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
+/// this version, so shipped databases keep opening after an update.
+pub const SCHEMA_VERSION: i32 = 3;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -27,15 +28,64 @@ pub fn open(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
-/// Open the database and make sure the schema exists. Safe to call on every start.
+/// Open the database, make sure the schema exists, and bring an older file up to
+/// [`SCHEMA_VERSION`]. Safe to call on every start.
 pub fn init(path: &Path) -> Result<Connection> {
     let conn = open(path)?;
+    // Every CREATE in schema.sql is IF NOT EXISTS, so this is a no-op on an existing
+    // file — it only adds tables/indexes that did not exist yet.
     conn.execute_batch(SCHEMA_SQL)?;
-    let version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version != SCHEMA_VERSION {
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-    }
+    migrate(&conn)?;
     Ok(conn)
+}
+
+/// Apply the upgrades an older books file needs, then stamp the current version.
+///
+/// `schema.sql` cannot add a column to a table that already exists, so any column
+/// added after a release has to be applied here by hand. Every step is idempotent:
+/// a step that finds the column already present does nothing.
+fn migrate(conn: &Connection) -> Result<()> {
+    let version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version >= SCHEMA_VERSION {
+        return Ok(());
+    }
+
+    // v2 -> v3: vouchers became cancellable instead of deletable (see docs/beta-scope.md).
+    if version < 3 {
+        add_column_if_missing(conn, "voucher", "cancelled_at", "TEXT")?;
+        add_column_if_missing(conn, "voucher", "cancel_reason", "TEXT")?;
+        // Built here, not in schema.sql: schema.sql runs before this and on an older
+        // file the column does not exist yet, so the CREATE INDEX would fail there.
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_voucher_live
+             ON voucher (company_id, cancelled_at, date)",
+        )?;
+    }
+
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(())
+}
+
+/// `ALTER TABLE ... ADD COLUMN`, skipped when the column is already there.
+///
+/// `table`, `column` and `decl` are compile-time literals from [`migrate`]; the
+/// debug assertion keeps it that way, since SQLite cannot bind identifiers.
+fn add_column_if_missing(conn: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
+    debug_assert!(table.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    debug_assert!(column
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_'));
+
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let columns: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt);
+
+    if !columns.iter().any(|name| name == column) {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
+    }
+    Ok(())
 }
 
 /// The database the desktop app uses when the user has not chosen one.

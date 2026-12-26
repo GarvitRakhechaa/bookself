@@ -211,7 +211,8 @@ fn map_entry_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
 
 fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
     let mut voucher = conn.query_row(
-        "SELECT id, voucher_type, number, date, narration FROM voucher WHERE id = ?1",
+        "SELECT id, voucher_type, number, date, narration, cancelled_at, cancel_reason
+         FROM voucher WHERE id = ?1",
         [voucher_id],
         |row| {
             let kind: String = row.get("voucher_type")?;
@@ -221,6 +222,8 @@ fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
                 number: row.get("number")?,
                 date: row.get("date")?,
                 narration: row.get("narration")?,
+                cancelled_at: row.get("cancelled_at")?,
+                cancel_reason: row.get("cancel_reason")?,
                 entries: Vec::new(),
             })
         },
@@ -696,6 +699,9 @@ pub struct VoucherFilter<'a> {
     pub date_from: Option<&'a str>,
     pub date_to: Option<&'a str>,
     pub limit: Option<i64>,
+    /// Show cancelled (voided) vouchers too. `false` by default: the day book and the
+    /// voucher pickers show live vouchers only. The audit screen opts in.
+    pub include_cancelled: bool,
 }
 
 pub fn list(
@@ -705,6 +711,10 @@ pub fn list(
 ) -> Result<Vec<Voucher>> {
     let mut sql = String::from("SELECT id FROM voucher WHERE company_id = ?1");
     let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(company_id)];
+
+    if !filter.include_cancelled {
+        sql.push_str(" AND cancelled_at IS NULL");
+    }
 
     if let Some(kind) = filter.kind {
         sql.push_str(&format!(" AND voucher_type = ?{}", args.len() + 1));
@@ -746,10 +756,98 @@ pub fn get_by_number(conn: &Connection, company_id: i64, number: &str) -> Result
     fetch(conn, id)
 }
 
-/// Count of vouchers in a company (dashboard figure).
+// ---------------------------------------------------------------------------
+// cancellation
+// ---------------------------------------------------------------------------
+
+/// Cancel a voucher, recording why. It stays in the database — an audit trail must
+/// keep wrong entries — but every report ignores it and [`list`] hides it unless
+/// [`VoucherFilter::include_cancelled`] is set.
+///
+/// A voucher can be cancelled once. Cancelling an already cancelled voucher is an
+/// error rather than a silent no-op, so the UI can say so plainly.
+pub fn cancel(conn: &Connection, voucher_id: i64, reason: &str) -> Result<()> {
+    cancel_at(conn, voucher_id, reason, &db::now_iso())
+}
+
+/// [`cancel`] with an explicit timestamp: for backdated cancellations entered from a
+/// paper trail, and for tests that need a fixed clock.
+pub fn cancel_at(conn: &Connection, voucher_id: i64, reason: &str, at: &str) -> Result<()> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err(BookselfError::validation(
+            "a cancellation reason is required — it is what the audit trail keeps",
+        ));
+    }
+    if at.trim().is_empty() {
+        return Err(BookselfError::validation("cancellation timestamp is empty"));
+    }
+
+    let current: Option<Option<String>> = conn
+        .query_row(
+            "SELECT cancelled_at FROM voucher WHERE id = ?1",
+            [voucher_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?;
+    match current {
+        None => {
+            return Err(BookselfError::not_found(format!(
+                "voucher {voucher_id} not found"
+            )))
+        }
+        Some(Some(_)) => return Err(already_cancelled(voucher_id)),
+        Some(None) => {}
+    }
+
+    // The WHERE clause makes the write itself the guard, so two windows cancelling
+    // the same voucher at once cannot both "succeed".
+    let changed = conn.execute(
+        "UPDATE voucher SET cancelled_at = ?1, cancel_reason = ?2
+         WHERE id = ?3 AND cancelled_at IS NULL",
+        params![at.trim(), reason, voucher_id],
+    )?;
+    if changed == 0 {
+        return Err(already_cancelled(voucher_id));
+    }
+    Ok(())
+}
+
+fn already_cancelled(voucher_id: i64) -> BookselfError {
+    BookselfError::validation(format!("voucher {voucher_id} is already cancelled"))
+}
+
+/// Cancelled vouchers of a company, most recently cancelled first — the audit list
+/// behind "show me what I voided this month".
+pub fn cancelled(conn: &Connection, company_id: i64) -> Result<Vec<Voucher>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM voucher
+         WHERE company_id = ?1 AND cancelled_at IS NOT NULL
+         ORDER BY cancelled_at DESC, id DESC",
+    )?;
+    let ids = stmt.query_map([company_id], |row| row.get::<_, i64>(0))?;
+    let mut out = Vec::new();
+    for id in ids {
+        out.push(fetch(conn, id?)?);
+    }
+    Ok(out)
+}
+
+/// Count of live (not cancelled) vouchers in a company — a dashboard figure, so a
+/// cancelled voucher must not inflate it.
 pub fn count(conn: &Connection, company_id: i64) -> Result<i64> {
     let count = conn.query_row(
-        "SELECT COUNT(*) FROM voucher WHERE company_id = ?1",
+        "SELECT COUNT(*) FROM voucher WHERE company_id = ?1 AND cancelled_at IS NULL",
+        [company_id],
+        |row| row.get(0),
+    )?;
+    Ok(count)
+}
+
+/// Count of cancelled vouchers, so the UI can badge the audit screen.
+pub fn count_cancelled(conn: &Connection, company_id: i64) -> Result<i64> {
+    let count = conn.query_row(
+        "SELECT COUNT(*) FROM voucher WHERE company_id = ?1 AND cancelled_at IS NOT NULL",
         [company_id],
         |row| row.get(0),
     )?;

@@ -3,6 +3,11 @@
 //! All amounts are paise. Balance convention: `net()` is signed, positive = debit.
 //! A ledger's *nature* (see `chart.rs`) decides how a report reads that number, so
 //! reports never guess which side a ledger "belongs" on.
+//!
+//! **Cancelled vouchers are out of the books.** Every query here filters
+//! `v.cancelled_at IS NULL`, so voiding a wrong entry restores the figures the books
+//! showed before it was posted. The voucher row itself is kept for the audit trail
+//! (see `voucher::cancel`).
 
 use crate::company::fiscal_year_range;
 use crate::dates;
@@ -30,6 +35,7 @@ pub fn ledger_balances(
                 SUM(CASE WHEN e.side = 'credit' THEN e.amount ELSE 0 END) AS credits
          FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
          WHERE v.company_id = ?1
+           AND v.cancelled_at IS NULL
            AND (?2 IS NULL OR v.date >= ?2)
            AND (?3 IS NULL OR v.date <= ?3)
          GROUP BY e.ledger_id",
@@ -109,7 +115,9 @@ pub fn trial_balance(
     })
 }
 
-/// Vouchers for a single date (defaults to today).
+/// Vouchers for a single date (defaults to today). Cancelled vouchers are left out
+/// through [`voucher::list`]; pass a [`VoucherFilter`] with `include_cancelled` when
+/// the UI wants the full history of a day.
 pub fn day_book(conn: &Connection, company_id: i64, date: Option<&str>) -> Result<Vec<Voucher>> {
     let date = match date {
         Some(value) if !value.trim().is_empty() => dates::validate(value)?,
@@ -176,6 +184,7 @@ pub fn ledger_statement(
         "SELECT v.date, v.number, v.id, e.side, e.amount
          FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
          WHERE v.company_id = ?1 AND e.ledger_id = ?2
+           AND v.cancelled_at IS NULL
            AND (?3 IS NULL OR v.date >= ?3)
            AND (?4 IS NULL OR v.date <= ?4)
          ORDER BY v.date, v.id, e.id",

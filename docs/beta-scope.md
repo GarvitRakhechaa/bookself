@@ -42,8 +42,8 @@ Hindi UI · multi-currency · attachments · encrypted DB · cloud/login/telemet
 
 | # | Item | Files touched |
 |---|---|---|
-| 1 | `voucher::cancel(conn, id, reason)` + `cancelled_at`/`cancel_reason` columns | `schema.sql` (v3), `voucher.rs`, `models.rs` |
-| 2 | Reports + day book respect cancelled vouchers | `reports.rs`, `voucher.rs` (`list`, `count`) |
+| 1 | ✅ done — `voucher::cancel(conn, id, reason)` + `cancelled_at`/`cancel_reason` columns | `schema.sql` (v3), `voucher.rs`, `models.rs`, `db.rs` (migration) |
+| 2 | ✅ done — reports + day book respect cancelled vouchers | `reports.rs`, `voucher.rs` (`list`, `count`, `cancelled`) |
 | 3 | `ledger::update`, `ledger::delete` (blocked when entries exist) | `ledger.rs` |
 | 4 | `reports::export_csv` / `export_json` | `reports.rs` (or new `export.rs`) |
 | 5 | `company::list` (for switcher) | `company.rs` |

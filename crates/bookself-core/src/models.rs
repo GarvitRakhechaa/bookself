@@ -152,6 +152,11 @@ pub struct Voucher {
     pub date: String,
     pub narration: String,
     pub entries: Vec<Entry>,
+    /// `None` while the voucher stands. A timestamp (UTC, ISO) means it was cancelled:
+    /// the entries stay in the database for the audit trail, but no report counts them.
+    pub cancelled_at: Option<String>,
+    /// Why the voucher was cancelled. Empty for live vouchers.
+    pub cancel_reason: Option<String>,
 }
 
 impl Voucher {
@@ -162,6 +167,16 @@ impl Voucher {
             .filter(|e| e.side == Side::Debit)
             .map(|e| e.amount)
             .sum()
+    }
+
+    /// A cancelled voucher is still stored, but it is out of the books.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled_at.is_some()
+    }
+
+    /// Reason text, or an empty string for a live voucher.
+    pub fn cancel_reason_text(&self) -> &str {
+        self.cancel_reason.as_deref().unwrap_or("")
     }
 }
 

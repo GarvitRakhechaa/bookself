@@ -7,6 +7,18 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Voucher cancellation** — `voucher::cancel(conn, id, reason)`. A wrong voucher is
+  voided with a reason instead of being deleted, so the audit trail keeps it and the
+  sequence of voucher numbers stays intact. Every report (trial balance, day book,
+  ledger statement, P&L, balance sheet, GST summary, dashboard snapshot) ignores
+  cancelled vouchers, so voiding one restores the figures from before it was posted.
+  `voucher::cancelled` lists them for the audit screen, `voucher::count` counts live
+  vouchers only, and `VoucherFilter::include_cancelled` opts a query back in.
+- Schema **v3**: `voucher.cancelled_at` and `voucher.cancel_reason`. `db::init` now
+  migrates an older file forward instead of only stamping `user_version`, so books
+  written by v0.2.x open without a manual step.
+
 ### Planned
 - Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,
   report viewer, settings with backups and "Check my books".

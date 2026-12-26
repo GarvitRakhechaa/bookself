@@ -1,4 +1,4 @@
--- Bookself schema v2
+-- Bookself schema v3
 -- Amounts are INTEGER paise (see src/money.rs). Every CREATE is IF NOT EXISTS so
 -- init() is idempotent and safe to run on every app start.
 
@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS voucher (
     date         TEXT    NOT NULL,                    -- ISO date
     narration    TEXT    NOT NULL DEFAULT '',
     created_at   TEXT    NOT NULL,
+    -- A wrong voucher is never deleted: it is cancelled, so the audit trail keeps
+    -- it. NULL cancelled_at = live; a timestamp means reports ignore the voucher.
+    cancelled_at  TEXT,
+    cancel_reason TEXT,
     UNIQUE (company_id, voucher_type, number)
 );
 
