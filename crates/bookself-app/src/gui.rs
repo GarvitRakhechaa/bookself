@@ -7,6 +7,7 @@
 
 use crate::entry::{Entry, Kind};
 use crate::i18n::{Key, Lang};
+use crate::vouchers::Vouchers;
 use bookself_core::models::{Company, Group, Ledger};
 use bookself_core::reports::TrialBalance;
 use bookself_core::{appdirs, company, db, ledger, money, reports, CompanyOptions};
@@ -33,6 +34,8 @@ enum Screen {
     Books,
     /// The voucher form: what you are about to put in them.
     Entry,
+    /// The voucher list: what is already in them, and the cancel box.
+    Vouchers,
 }
 
 struct Books {
@@ -52,6 +55,7 @@ struct Books {
     status: String,
     screen: Screen,
     entry: Entry,
+    vouchers: Vouchers,
 }
 
 impl Books {
@@ -75,6 +79,7 @@ impl Books {
             status: lang.t(Key::StatusReady).to_string(),
             screen: Screen::Books,
             entry: Entry::new(),
+            vouchers: Vouchers::new(),
         };
         match db::init(&books.path) {
             Ok(conn) => {
@@ -109,6 +114,7 @@ impl Books {
             return;
         };
         self.entry.sync_date(&company);
+        self.vouchers.invalidate();
         match ledger::list(conn, company.id, None) {
             Ok(list) => self.ledgers = list,
             Err(error) => {
@@ -248,6 +254,12 @@ impl Books {
             {
                 self.screen = Screen::Books;
             }
+            if ui
+                .selectable_label(self.screen == Screen::Vouchers, lang.t(Key::NavVouchers))
+                .clicked()
+            {
+                self.screen = Screen::Vouchers;
+            }
             ui.separator();
             for kind in Kind::ALL {
                 let showing = self.screen == Screen::Entry && self.entry.kind() == kind;
@@ -384,24 +396,39 @@ impl eframe::App for Books {
                 self.company_form(ui);
                 return;
             }
-            if self.screen == Screen::Entry {
-                let posted = match self.current.clone() {
-                    Some(company) => match self.conn.as_ref() {
-                        Some(conn) => self.entry.ui(ui, conn, &company, self.lang),
+            match self.screen {
+                Screen::Entry => {
+                    let posted = match self.current.clone() {
+                        Some(company) => match self.conn.as_ref() {
+                            Some(conn) => self.entry.ui(ui, conn, &company, self.lang),
+                            None => false,
+                        },
                         None => false,
-                    },
-                    None => false,
-                };
-                if posted {
-                    self.reload();
+                    };
+                    if posted {
+                        self.reload();
+                    }
                 }
-                return;
+                Screen::Vouchers => {
+                    let cancelled = match self.current.clone() {
+                        Some(company) => match self.conn.as_ref() {
+                            Some(conn) => self.vouchers.ui(ui, conn, &company, self.lang),
+                            None => false,
+                        },
+                        None => false,
+                    };
+                    if cancelled {
+                        self.reload();
+                    }
+                }
+                Screen::Books => {
+                    ui.heading(self.lang.t(Key::ReportTrialBalance));
+                    ui.add_space(4.0);
+                    self.trial_balance_table(ui);
+                    ui.add_space(8.0);
+                    self.add_ledger_form(ui);
+                }
             }
-            ui.heading(self.lang.t(Key::ReportTrialBalance));
-            ui.add_space(4.0);
-            self.trial_balance_table(ui);
-            ui.add_space(8.0);
-            self.add_ledger_form(ui);
         });
     }
 }

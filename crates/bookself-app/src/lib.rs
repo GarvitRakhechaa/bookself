@@ -21,3 +21,8 @@ pub mod gui;
 /// the engine; it is a view, not a second implementation.
 #[cfg(feature = "gui")]
 pub mod entry;
+
+/// The voucher list and the cancel box: what is in the books, and how a wrong entry is
+/// voided instead of deleted.
+#[cfg(feature = "gui")]
+pub mod vouchers;

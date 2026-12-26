@@ -8,6 +8,12 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Voucher list and cancel screen (M2.3)** — a "Vouchers" tab lists the books through
+  `voucher::summaries`, with a date range, a "show cancelled" toggle and the live total
+  of what is listed. Selecting a voucher opens a cancel box whose reason the engine
+  requires; the cancel goes through `voucher::cancel`, so the voided voucher stays in the
+  list with its reason and a CANCELLED badge. The audit trail is now visible from the
+  window instead of only from the database.
 - **Voucher list rows (M2.3 groundwork)** — `voucher::summaries` returns
   `VoucherSummary` rows (number, type, date, narration, total, cancellation state) for a
   `VoucherFilter`, with the total aggregated in SQL instead of loading every entry line:

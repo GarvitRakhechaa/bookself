@@ -75,6 +75,8 @@ strings! {
     ColumnBalance => "Balance",
     ColumnAmount => "Amount",
     ColumnSection => "Section",
+    ColumnNarration => "Narration",
+    ColumnStatus => "Status",
 
     RowTotal => "TOTAL",
     RowTotalIncome => "Total income",
@@ -116,6 +118,9 @@ strings! {
 
     NavSale => "Sale",
     NavPurchase => "Purchase",
+    NavVouchers => "Vouchers",
+    NavCreditNote => "Credit note",
+    NavDebitNote => "Debit note",
     NavReceipt => "Receipt",
     NavPayment => "Payment",
     NavContra => "Contra",
@@ -147,6 +152,17 @@ strings! {
     RowGst => "GST",
     RowGrandTotal => "Total",
     MsgQuoteWaiting => "Enter a party and an amount to see the totals.",
+    FieldDateFrom => "From",
+    FieldDateTo => "To",
+    ActionShowCancelled => "Show cancelled",
+    ActionCancelVoucher => "Cancel voucher",
+    FieldCancelReason => "reason",
+    HintCancelReason => "e.g. wrong party",
+    MsgCancelled => "Cancelled",
+    MsgNoVoucherSelected => "Pick a voucher above to cancel it.",
+    MsgNoVouchers => "No vouchers in this range.",
+    RowLiveTotal => "Live total",
+    BadgeCancelled => "CANCELLED",
     MsgVoucherPosted => "Posted",
 }
 

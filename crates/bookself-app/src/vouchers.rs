@@ -1,0 +1,309 @@
+//! The voucher list: what is in the books, and the cancel box that voids a wrong one.
+//!
+//! Rows come from `voucher::summaries` — one query, no entry lines — and cancelling goes
+//! through `voucher::cancel`, so the audit trail keeps a reason the engine validated.
+//! The screen never edits a voucher and never deletes one: a wrong entry is voided, and
+//! the reports stop counting it.
+
+use crate::i18n::{Key, Lang};
+use bookself_core::models::{Company, VoucherSummary, VoucherType};
+use bookself_core::money;
+use bookself_core::voucher::{self, VoucherFilter};
+use eframe::egui;
+use rusqlite::Connection;
+
+/// How many rows one page asks for. The day book of a small business fits well inside
+/// this; a bigger range is a report, not a list.
+const PAGE: i64 = 500;
+
+/// A voucher the box below the list is showing, copied out so the list is free to be
+/// reloaded while the box is drawn.
+struct Chosen {
+    id: i64,
+    number: String,
+    cancelled: bool,
+    reason: String,
+}
+
+pub struct Vouchers {
+    from: String,
+    to: String,
+    include_cancelled: bool,
+    rows: Vec<VoucherSummary>,
+    selected: Option<i64>,
+    reason: String,
+    outcome: Option<String>,
+    /// Which company the rows belong to: switching company reloads and clears the box.
+    loaded_for: Option<i64>,
+    dirty: bool,
+}
+
+impl Vouchers {
+    pub fn new() -> Self {
+        Self {
+            from: String::new(),
+            to: String::new(),
+            include_cancelled: false,
+            rows: Vec::new(),
+            selected: None,
+            reason: String::new(),
+            outcome: None,
+            loaded_for: None,
+            dirty: true,
+        }
+    }
+
+    /// Ask for a reload on the next draw: something else in the window changed the books.
+    pub fn invalidate(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Draw the list and the cancel box. Returns true when a voucher was cancelled, so
+    /// the caller can reload the reports behind it.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        conn: &Connection,
+        company: &Company,
+        lang: Lang,
+    ) -> bool {
+        if self.loaded_for != Some(company.id) {
+            self.selected = None;
+            self.reason.clear();
+            self.outcome = None;
+            self.dirty = true;
+        }
+        if self.dirty {
+            self.reload(conn, company);
+        }
+
+        let mut cancelled_one = false;
+
+        ui.horizontal(|ui| {
+            ui.heading(lang.t(Key::NavVouchers));
+            ui.separator();
+            ui.label(lang.t(Key::FieldDateFrom));
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.from)
+                        .hint_text("2026-04-01")
+                        .desired_width(100.0),
+                )
+                .changed()
+            {
+                self.dirty = true;
+            }
+            ui.label(lang.t(Key::FieldDateTo));
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.to)
+                        .hint_text("2027-03-31")
+                        .desired_width(100.0),
+                )
+                .changed()
+            {
+                self.dirty = true;
+            }
+            if ui
+                .checkbox(
+                    &mut self.include_cancelled,
+                    lang.t(Key::ActionShowCancelled),
+                )
+                .changed()
+            {
+                self.dirty = true;
+            }
+        });
+        ui.add_space(6.0);
+
+        if self.rows.is_empty() {
+            ui.label(lang.t(Key::MsgNoVouchers));
+        } else {
+            let mut live_total = 0_i64;
+            egui::ScrollArea::vertical()
+                .max_height(300.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    egui::Grid::new("voucher-list")
+                        .num_columns(6)
+                        .striped(true)
+                        .spacing([12.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.strong(lang.t(Key::ColumnDate));
+                            ui.strong(lang.t(Key::ColumnVoucher));
+                            ui.strong(lang.t(Key::ColumnType));
+                            ui.strong(lang.t(Key::ColumnNarration));
+                            ui.strong(lang.t(Key::ColumnAmount));
+                            ui.strong(lang.t(Key::ColumnStatus));
+                            ui.end_row();
+
+                            for row in &self.rows {
+                                ui.label(row.date.as_str());
+                                let showing = self.selected == Some(row.id);
+                                if ui.selectable_label(showing, row.number.as_str()).clicked() {
+                                    self.selected = Some(row.id);
+                                }
+                                ui.label(type_label(row.voucher_type, lang));
+                                ui.label(short(&row.narration));
+                                ui.monospace(money::format_amount(row.total));
+                                if row.is_cancelled() {
+                                    ui.colored_label(
+                                        egui::Color32::from_rgb(176, 42, 24),
+                                        lang.t(Key::BadgeCancelled),
+                                    );
+                                } else {
+                                    ui.label("");
+                                }
+                                ui.end_row();
+                            }
+                        });
+                });
+            for row in self.rows.iter().filter(|row| !row.is_cancelled()) {
+                live_total += row.total;
+            }
+            ui.add_space(4.0);
+            ui.label(format!(
+                "{} {}   ({} {})",
+                lang.t(Key::RowLiveTotal),
+                money::format_amount(live_total),
+                self.rows.len(),
+                lang.t(Key::NavVouchers)
+            ));
+        }
+
+        ui.separator();
+        let chosen = self.selected.and_then(|id| {
+            self.rows.iter().find(|row| row.id == id).map(|row| Chosen {
+                id: row.id,
+                number: row.number.clone(),
+                cancelled: row.is_cancelled(),
+                reason: row.cancel_reason_text().to_string(),
+            })
+        });
+
+        match chosen {
+            None => {
+                ui.label(lang.t(Key::MsgNoVoucherSelected));
+            }
+            Some(chosen) if chosen.cancelled => {
+                ui.colored_label(
+                    egui::Color32::from_rgb(176, 42, 24),
+                    format!(
+                        "{} {}: {}",
+                        lang.t(Key::BadgeCancelled),
+                        chosen.number,
+                        chosen.reason
+                    ),
+                );
+            }
+            Some(chosen) => {
+                let mut clicked = false;
+                ui.horizontal(|ui| {
+                    ui.label(format!(
+                        "{} {}",
+                        chosen.number,
+                        lang.t(Key::FieldCancelReason)
+                    ));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.reason)
+                            .hint_text(lang.t(Key::HintCancelReason))
+                            .desired_width(280.0),
+                    );
+                    if ui.button(lang.t(Key::ActionCancelVoucher)).clicked() {
+                        clicked = true;
+                    }
+                });
+                if clicked {
+                    cancelled_one = self.cancel(conn, chosen.id, &chosen.number, lang);
+                }
+            }
+        }
+
+        if let Some(outcome) = self.outcome.as_deref() {
+            ui.add_space(6.0);
+            ui.label(outcome);
+        }
+        cancelled_one
+    }
+
+    /// Void the voucher. The reason is required by the engine, so a blank box comes back
+    /// as the engine's own words instead of a silent no-op.
+    fn cancel(&mut self, conn: &Connection, id: i64, number: &str, lang: Lang) -> bool {
+        match voucher::cancel(conn, id, &self.reason) {
+            Ok(()) => {
+                self.outcome = Some(format!("{} {}", lang.t(Key::MsgCancelled), number));
+                self.reason.clear();
+                self.dirty = true;
+                true
+            }
+            Err(error) => {
+                self.outcome = Some(error.to_string());
+                false
+            }
+        }
+    }
+
+    /// One query for the whole list, with the same filters the engine applies to reports.
+    fn reload(&mut self, conn: &Connection, company: &Company) {
+        let from = optional(&self.from);
+        let to = optional(&self.to);
+        let filter = VoucherFilter {
+            kind: None,
+            date_from: from.as_deref(),
+            date_to: to.as_deref(),
+            limit: Some(PAGE),
+            include_cancelled: self.include_cancelled,
+        };
+        match voucher::summaries(conn, company.id, &filter) {
+            Ok(rows) => self.rows = rows,
+            Err(error) => {
+                self.rows.clear();
+                self.outcome = Some(error.to_string());
+            }
+        }
+        self.loaded_for = Some(company.id);
+        self.dirty = false;
+    }
+}
+
+impl Default for Vouchers {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The type column, in the same words as the entry tabs.
+fn type_label(kind: VoucherType, lang: Lang) -> &'static str {
+    match kind {
+        VoucherType::Sale => lang.t(Key::NavSale),
+        VoucherType::Purchase => lang.t(Key::NavPurchase),
+        VoucherType::Receipt => lang.t(Key::NavReceipt),
+        VoucherType::Payment => lang.t(Key::NavPayment),
+        VoucherType::Contra => lang.t(Key::NavContra),
+        VoucherType::Journal => lang.t(Key::NavJournal),
+        VoucherType::CreditNote => lang.t(Key::NavCreditNote),
+        VoucherType::DebitNote => lang.t(Key::NavDebitNote),
+    }
+}
+
+/// A narration trimmed to fit the column, so one long note cannot push the amounts off
+/// the screen.
+fn short(text: &str) -> String {
+    let max = 42;
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut clipped: String = text.chars().take(max).collect();
+    clipped.push_str("...");
+    clipped
+}
+
+/// A trimmed optional field: blank means "not set", not `Some("")`.
+fn optional(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
