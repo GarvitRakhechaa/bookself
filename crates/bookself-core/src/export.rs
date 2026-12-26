@@ -11,11 +11,12 @@
 //!   step in between.
 
 use crate::error::{BookselfError, Result};
-use crate::models::{LedgerBalance, Side, Voucher};
+use crate::models::{Company, LedgerBalance, Side, Voucher};
 use crate::money;
 use crate::reports::{
-    side_label, BalanceSheet, GstSummary, LedgerStatement, ProfitAndLoss, TrialBalance,
+    self, side_label, BalanceSheet, GstSummary, LedgerStatement, ProfitAndLoss, TrialBalance,
 };
+use rusqlite::Connection;
 use serde::Serialize;
 
 /// Windows editors and Excel expect CRLF; LibreOffice and every other CSV reader
@@ -57,6 +58,11 @@ impl Report {
             Self::BalanceSheet(sheet) => balance_sheet_csv(sheet),
             Self::GstSummary(gst) => gst_summary_csv(gst),
         }
+    }
+
+    /// A file name that says what it is: `trial_balance-2026-12-26.csv`.
+    pub fn file_name(&self, date: &str, extension: &str) -> String {
+        format!("{}-{}.{}", self.kind(), date.trim(), extension)
     }
 
     /// `{"kind": "...", "data": {...}}`, pretty-printed, amounts as integer paise.
@@ -341,4 +347,123 @@ fn gst_summary_csv(gst: &GstSummary) -> String {
 /// the on-screen reports use.
 pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
     side_label(balance.net())
+}
+
+// ---------------------------------------------------------------------------
+// one request, one report: the seam every caller shares
+// ---------------------------------------------------------------------------
+
+/// The six reports a user can ask for by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportKind {
+    TrialBalance,
+    DayBook,
+    LedgerStatement,
+    ProfitAndLoss,
+    BalanceSheet,
+    GstSummary,
+}
+
+impl ReportKind {
+    /// Every kind, in the order a month-end reads them.
+    pub const ALL: [ReportKind; 6] = [
+        ReportKind::TrialBalance,
+        ReportKind::DayBook,
+        ReportKind::LedgerStatement,
+        ReportKind::ProfitAndLoss,
+        ReportKind::BalanceSheet,
+        ReportKind::GstSummary,
+    ];
+
+    /// Stable identifier: the same string [`Report::kind`] produces, and the same one
+    /// the i18n table labels.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::TrialBalance => "trial_balance",
+            Self::DayBook => "day_book",
+            Self::LedgerStatement => "ledger_statement",
+            Self::ProfitAndLoss => "profit_and_loss",
+            Self::BalanceSheet => "balance_sheet",
+            Self::GstSummary => "gst_summary",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        let wanted = value.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|kind| kind.name() == wanted)
+    }
+}
+
+impl Default for ReportKind {
+    fn default() -> Self {
+        Self::TrialBalance
+    }
+}
+
+/// What to build: which report, over which dates, for which ledger.
+///
+/// The dates keep the engine's habit of treating a blank string as "not given", so a
+/// screen can pass its text boxes through untouched.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ReportRequest<'a> {
+    pub kind: ReportKind,
+    pub date_from: Option<&'a str>,
+    pub date_to: Option<&'a str>,
+    /// Only the ledger statement uses this.
+    pub ledger: Option<&'a str>,
+}
+
+/// Build the report a caller asked for.
+///
+/// Every screen and every export goes through here, so the window, the terminal and the
+/// CSV cannot disagree about which date lands on which side of a report.
+pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) -> Result<Report> {
+    match request.kind {
+        ReportKind::TrialBalance => Ok(Report::TrialBalance(reports::trial_balance(
+            conn,
+            company.id,
+            request.date_to,
+        )?)),
+        // The day book is a single day in the engine; "from" is that day.
+        ReportKind::DayBook => Ok(Report::DayBook(reports::day_book(
+            conn,
+            company.id,
+            request.date_from,
+        )?)),
+        ReportKind::LedgerStatement => {
+            let ledger = request
+                .ledger
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            let Some(ledger) = ledger else {
+                return Err(BookselfError::validation(
+                    "pick a ledger first — the ledger statement is about one account",
+                ));
+            };
+            Ok(Report::LedgerStatement(reports::ledger_statement(
+                conn,
+                company.id,
+                ledger,
+                request.date_from,
+                request.date_to,
+            )?))
+        }
+        ReportKind::ProfitAndLoss => Ok(Report::ProfitAndLoss(reports::profit_and_loss(
+            conn,
+            company,
+            request.date_from,
+            request.date_to,
+        )?)),
+        ReportKind::BalanceSheet => Ok(Report::BalanceSheet(reports::balance_sheet(
+            conn,
+            company,
+            request.date_to,
+        )?)),
+        ReportKind::GstSummary => Ok(Report::GstSummary(reports::gst_summary(
+            conn,
+            company,
+            request.date_from,
+            request.date_to,
+        )?)),
+    }
 }

@@ -8,6 +8,12 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **One request, one report** — `export::ReportKind`, `export::ReportRequest` and
+  `export::build` turn "trial balance from April to December" into the report itself, so
+  the window, the terminal and the CSV cannot disagree about which date lands where.
+  `Report::file_name` names an export after itself (`trial_balance-2026-12-26.csv`), and
+  a ledger statement asked for without a ledger is refused with a sentence rather than a
+  blank table. Eight tests in `tests/report_build.rs` build every kind.
 - **Voucher list and cancel screen (M2.3)** — a "Vouchers" tab lists the books through
   `voucher::summaries`, with a date range, a "show cancelled" toggle and the live total
   of what is listed. Selecting a voucher opens a cancel box whose reason the engine
