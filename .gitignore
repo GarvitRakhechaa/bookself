@@ -37,3 +37,6 @@ Thumbs.db
 *.b64
 *.tar.gz
 *.tar
+
+# ---- Local build/test logs ----
+*.log

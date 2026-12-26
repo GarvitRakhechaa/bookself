@@ -1,7 +1,7 @@
 # Contributing to Bookself
 
 Thanks for being here. Bookself is a bookkeeping engine, so the bar for correctness is
-high — but the setup is deliberately easy: **Rust 1.85+ and `git`**, nothing else.
+high — but the setup is deliberately easy: **Rust 1.89+ and `git`**, nothing else.
 
 - [Code of Conduct](#code-of-conduct)
 - [Ways to contribute](#ways-to-contribute)

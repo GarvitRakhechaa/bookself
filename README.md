@@ -1,6 +1,6 @@
 [![CI](https://github.com/GarvitRakhechaa/bookself/actions/workflows/ci.yml/badge.svg)](https://github.com/GarvitRakhechaa/bookself/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](rust-toolchain.toml)
+[![Rust](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 
 # Bookself 🧾
 
@@ -58,7 +58,7 @@ Read [docs/offline-first.md](docs/offline-first.md) for the full data-ownership 
 
 ## Build and test (developers)
 
-Prerequisites: **Rust 1.85+**. On Windows you also need the **MSVC C++ build tools**
+Prerequisites: **Rust 1.89+**. On Windows you also need the **MSVC C++ build tools**
 (the linker) — the setup script checks everything for you.
 
 ```powershell

@@ -16,9 +16,9 @@ a few minutes.
 
 | Platform | You need | Notes |
 |---|---|---|
-| Windows | **Rust 1.85+** and **MSVC C++ build tools** | The MSVC tools are the linker: "Desktop development with C++" in the Visual Studio Build Tools installer. One-time, roughly 2–4 GB. |
-| macOS | Rust 1.85+ | `xcode-select --install` if the linker is missing |
-| Linux | Rust 1.85+ and a few dev packages | `sudo apt install build-essential pkg-config libxkbcommon-dev` (the last two matter for the egui window in Phase 2) |
+| Windows | **Rust 1.89+** and **MSVC C++ build tools** | The MSVC tools are the linker: "Desktop development with C++" in the Visual Studio Build Tools installer. One-time, roughly 2–4 GB. |
+| macOS | Rust 1.89+ | `xcode-select --install` if the linker is missing |
+| Linux | Rust 1.89+ and a few dev packages | `sudo apt install build-essential pkg-config libxkbcommon-dev` (the last two matter for the egui window in Phase 2) |
 
 Install Rust with [rustup](https://rustup.rs/). On Windows, `winget install Rustlang.Rustup`
 works too.

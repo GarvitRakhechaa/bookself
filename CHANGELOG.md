@@ -13,6 +13,22 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows `.msi`/`.exe` installer, macOS `.dmg`, Linux AppImage (Phase 2).
 - Tally XML/CSV import, outstanding receivables, year-end carry-forward (v0.3).
 
+## [0.2.1] - 2026-12-26
+
+### Security
+- Bundled SQLite is upgraded to 3.54 via `rusqlite` 0.44 (`libsqlite3-sys` 0.41), closing
+  [RUSTSEC-2026-0459] / CVE-2026-119375. A crafted database file paired with a `-wal`
+  sidecar of a different page size could make ordinary queries return stale process
+  memory. "Someone hands you a copy of their books to look at" is our primary threat
+  model, so this ships as a patch release.
+
+### Changed
+- MSRV raised to **Rust 1.89** (was 1.85): `libsqlite3-sys` 0.39+ needs 1.88 and
+  `rusqlite` 0.41+ needs 1.89. `rust-toolchain.toml`, `Cargo.toml`, `README.md`,
+  `CONTRIBUTING.md` and `docs/getting-started.md` are updated.
+
+[RUSTSEC-2026-0459]: https://rustsec.org/advisories/RUSTSEC-2026-0459.html
+
 ## [0.2.0] - 2026-12-26
 
 **The accounting engine is rewritten in Rust and becomes the product's foundation.**
@@ -66,6 +82,7 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.2.1
 [0.2.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.2.0
 [0.1.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.1.0
