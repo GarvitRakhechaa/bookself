@@ -27,7 +27,9 @@ pub fn create(conn: &Connection, name: &str, options: &CompanyOptions) -> Result
     }
 
     let exists: Option<i64> = conn
-        .query_row("SELECT id FROM company WHERE name = ?1", [clean], |row| row.get(0))
+        .query_row("SELECT id FROM company WHERE name = ?1", [clean], |row| {
+            row.get(0)
+        })
         .optional()?;
     if exists.is_some() {
         return Err(BookselfError::Duplicate(format!(
@@ -171,7 +173,11 @@ pub fn fiscal_year_range(company: &Company) -> Result<(String, String)> {
 }
 
 /// Look up a group's `(id, nature)` inside a company.
-pub fn group_lookup(conn: &Connection, company_id: i64, name: &str) -> Result<Option<(i64, String)>> {
+pub fn group_lookup(
+    conn: &Connection,
+    company_id: i64,
+    name: &str,
+) -> Result<Option<(i64, String)>> {
     let row = conn
         .query_row(
             "SELECT id, nature FROM account_group WHERE company_id = ?1 AND name = ?2 COLLATE NOCASE",

@@ -80,25 +80,17 @@ pub fn seed_demo(f: &Fixture) {
         &bookself_core::ledger::NewLedger::new("Rent", "Indirect Expenses"),
     )
     .expect("rent ledger");
-    bookself_core::ledger::create(
-        conn,
-        company.id,
-        &{
-            let mut l = bookself_core::ledger::NewLedger::new("Ram Traders", "Sundry Debtors");
-            l.state_code = Some("08");
-            l
-        },
-    )
+    bookself_core::ledger::create(conn, company.id, &{
+        let mut l = bookself_core::ledger::NewLedger::new("Ram Traders", "Sundry Debtors");
+        l.state_code = Some("08");
+        l
+    })
     .expect("debtor ledger");
-    bookself_core::ledger::create(
-        conn,
-        company.id,
-        &{
-            let mut l = bookself_core::ledger::NewLedger::new("Shyam Supplies", "Sundry Creditors");
-            l.state_code = Some("08");
-            l
-        },
-    )
+    bookself_core::ledger::create(conn, company.id, &{
+        let mut l = bookself_core::ledger::NewLedger::new("Shyam Supplies", "Sundry Creditors");
+        l.state_code = Some("08");
+        l
+    })
     .expect("creditor ledger");
 
     voucher::purchase(

@@ -413,7 +413,10 @@ fn new_party_ledger_is_created_with_a_note() {
     )
     .unwrap();
 
-    assert!(posted.notes.iter().any(|n| n.contains("Brand New Customer")));
+    assert!(posted
+        .notes
+        .iter()
+        .any(|n| n.contains("Brand New Customer")));
     let created = ledger::find(&f.conn, f.company.id, "Brand New Customer")
         .unwrap()
         .expect("ledger exists");
@@ -477,7 +480,10 @@ fn listing_and_filtering_vouchers() {
 #[test]
 fn tax_rounding_and_odd_paisa_split() {
     // 18% of ₹3,333 = ₹599.94 -> 59,994 paise
-    assert_eq!(voucher::tax_for(money::parse_amount("3333").unwrap(), 1800), 59_994);
+    assert_eq!(
+        voucher::tax_for(money::parse_amount("3333").unwrap(), 1800),
+        59_994
+    );
     // 18% of ₹1,000 = ₹180 exactly
     assert_eq!(voucher::tax_for(100_000, 1800), 18_000);
     // 12.5% handled as basis points

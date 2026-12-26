@@ -30,7 +30,10 @@ pub fn data_dir() -> PathBuf {
             return PathBuf::from(app_data).join(APP_DIR);
         }
         if let Some(home) = std::env::var_os("USERPROFILE") {
-            return PathBuf::from(home).join("AppData").join("Roaming").join(APP_DIR);
+            return PathBuf::from(home)
+                .join("AppData")
+                .join("Roaming")
+                .join(APP_DIR);
         }
     }
 
@@ -50,7 +53,10 @@ pub fn data_dir() -> PathBuf {
             return PathBuf::from(xdg).join(APP_DIR);
         }
         if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(".local").join("share").join(APP_DIR);
+            return PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join(APP_DIR);
         }
     }
 

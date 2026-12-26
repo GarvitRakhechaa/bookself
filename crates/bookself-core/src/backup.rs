@@ -168,7 +168,10 @@ pub fn human_size(bytes: u64) -> String {
 
 /// `2026-12-26T10:11:12Z` -> `2026-12-26-101112` (safe in file names on every OS).
 fn timestamp() -> String {
-    db::now_iso().trim_end_matches('Z').replace('T', "-").replace(':', "")
+    db::now_iso()
+        .trim_end_matches('Z')
+        .replace('T', "-")
+        .replace(':', "")
 }
 
 #[cfg(test)]

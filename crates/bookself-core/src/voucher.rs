@@ -129,7 +129,14 @@ fn insert(
     tx.execute(
         "INSERT INTO voucher (company_id, voucher_type, number, date, narration, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![company.id, kind.as_str(), number, date, narration, db::now_iso()],
+        params![
+            company.id,
+            kind.as_str(),
+            number,
+            date,
+            narration,
+            db::now_iso()
+        ],
     )
     .map_err(|e| match e {
         rusqlite::Error::SqliteFailure(err, _)
@@ -250,7 +257,11 @@ pub fn split_cgst_sgst(total_tax: i64) -> (i64, i64) {
 }
 
 /// Decide whether a supply is intra-state (CGST + SGST) or inter-state (IGST).
-fn is_intra_state(company: &Company, party_state: Option<&str>, place_of_supply: Option<&str>) -> (bool, Option<String>) {
+fn is_intra_state(
+    company: &Company,
+    party_state: Option<&str>,
+    place_of_supply: Option<&str>,
+) -> (bool, Option<String>) {
     let buyer = place_of_supply
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -335,7 +346,7 @@ impl Default for PurchaseInput<'_> {
 }
 
 /// Input for [`payment`], [`receipt`] and [`contra`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct TransferInput<'a> {
     /// Money leaves this account (it is credited).
     pub from: &'a str,
@@ -347,21 +358,8 @@ pub struct TransferInput<'a> {
     pub number: Option<&'a str>,
 }
 
-impl Default for TransferInput<'_> {
-    fn default() -> Self {
-        Self {
-            from: "",
-            to: "",
-            amount: 0,
-            date: None,
-            narration: "",
-            number: None,
-        }
-    }
-}
-
 /// Input for [`journal`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct JournalInput<'a> {
     pub debit: &'a str,
     pub credit: &'a str,
@@ -369,19 +367,6 @@ pub struct JournalInput<'a> {
     pub date: Option<&'a str>,
     pub narration: &'a str,
     pub number: Option<&'a str>,
-}
-
-impl Default for JournalInput<'_> {
-    fn default() -> Self {
-        Self {
-            debit: "",
-            credit: "",
-            amount: 0,
-            date: None,
-            narration: "",
-            number: None,
-        }
-    }
 }
 
 /// A ledger line supplied by name (used by the generic multi-line poster).
@@ -396,10 +381,14 @@ pub struct LineInput<'a> {
 pub fn sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Result<Posted> {
     let party = input.party.trim();
     if party.is_empty() {
-        return Err(BookselfError::validation("party (customer) name is required"));
+        return Err(BookselfError::validation(
+            "party (customer) name is required",
+        ));
     }
     if input.taxable <= 0 {
-        return Err(BookselfError::validation("amount must be greater than zero"));
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
     }
 
     let mut notes = Vec::new();
@@ -436,7 +425,11 @@ pub fn sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Resu
     ];
 
     if tax > 0 {
-        let (intra, note) = is_intra_state(company, party_ledger.state_code.as_deref(), input.place_of_supply);
+        let (intra, note) = is_intra_state(
+            company,
+            party_ledger.state_code.as_deref(),
+            input.place_of_supply,
+        );
         if let Some(note) = note {
             notes.push(note);
         }
@@ -482,7 +475,9 @@ pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>)
         return Err(BookselfError::validation("supplier name is required"));
     }
     if input.taxable <= 0 {
-        return Err(BookselfError::validation("amount must be greater than zero"));
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
     }
 
     let mut notes = Vec::new();
@@ -521,7 +516,11 @@ pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>)
     ];
 
     if tax > 0 {
-        let (intra, note) = is_intra_state(company, supplier_ledger.state_code.as_deref(), input.place_of_supply);
+        let (intra, note) = is_intra_state(
+            company,
+            supplier_ledger.state_code.as_deref(),
+            input.place_of_supply,
+        );
         if let Some(note) = note {
             notes.push(note);
         }
@@ -567,7 +566,9 @@ fn transfer_with_kind(
     input: &TransferInput<'_>,
 ) -> Result<Posted> {
     if input.amount <= 0 {
-        return Err(BookselfError::validation("amount must be greater than zero"));
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
     }
     let source = ledger::get(conn, company.id, input.from)?;
     let destination = ledger::get(conn, company.id, input.to)?;
@@ -622,7 +623,9 @@ pub fn contra(conn: &Connection, company: &Company, input: &TransferInput<'_>) -
 /// Two-line adjustment entry.
 pub fn journal(conn: &Connection, company: &Company, input: &JournalInput<'_>) -> Result<Posted> {
     if input.amount <= 0 {
-        return Err(BookselfError::validation("amount must be greater than zero"));
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
     }
     let debit = ledger::get(conn, company.id, input.debit)?;
     let credit = ledger::get(conn, company.id, input.credit)?;
@@ -695,7 +698,11 @@ pub struct VoucherFilter<'a> {
     pub limit: Option<i64>,
 }
 
-pub fn list(conn: &Connection, company_id: i64, filter: &VoucherFilter<'_>) -> Result<Vec<Voucher>> {
+pub fn list(
+    conn: &Connection,
+    company_id: i64,
+    filter: &VoucherFilter<'_>,
+) -> Result<Vec<Voucher>> {
     let mut sql = String::from("SELECT id FROM voucher WHERE company_id = ?1");
     let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(company_id)];
 

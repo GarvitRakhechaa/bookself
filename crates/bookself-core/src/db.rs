@@ -116,5 +116,5 @@ pub fn company_count(conn: &Connection) -> Result<i64> {
 pub fn ensure_writable(conn: &Connection) -> Result<()> {
     conn.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
         .map(|_| ())
-        .map_err(|e| BookselfError::Db(e))
+        .map_err(BookselfError::Db)
 }

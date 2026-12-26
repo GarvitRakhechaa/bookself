@@ -48,11 +48,12 @@ pub fn parse_amount(input: &str) -> Result<i64> {
     while !rest.is_empty() {
         if let Some(r) = rest.strip_prefix(CURRENCY_SYMBOL) {
             rest = r;
-        } else if rest.len() >= 3 && rest[..3].eq_ignore_ascii_case("inr") {
+        } else if rest
+            .get(..3)
+            .is_some_and(|p| p.eq_ignore_ascii_case("inr") || p.eq_ignore_ascii_case("rs."))
+        {
             rest = &rest[3..];
-        } else if rest.len() >= 3 && rest[..3].eq_ignore_ascii_case("rs.") {
-            rest = &rest[3..];
-        } else if rest.len() >= 2 && rest[..2].eq_ignore_ascii_case("rs") {
+        } else if rest.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("rs")) {
             rest = &rest[2..];
         } else {
             let ch = rest.chars().next().expect("non-empty");
@@ -64,7 +65,9 @@ pub fn parse_amount(input: &str) -> Result<i64> {
     }
 
     if cleaned.is_empty() {
-        return Err(BookselfError::Amount(format!("could not parse amount {raw:?}")));
+        return Err(BookselfError::Amount(format!(
+            "could not parse amount {raw:?}"
+        )));
     }
 
     // Split into integer and fractional digits.
@@ -74,9 +77,12 @@ pub fn parse_amount(input: &str) -> Result<i64> {
     };
 
     let int_digits = if int_part.is_empty() { "0" } else { int_part };
-    if !int_digits.chars().all(|c| c.is_ascii_digit()) || !frac_part.chars().all(|c| c.is_ascii_digit())
+    if !int_digits.chars().all(|c| c.is_ascii_digit())
+        || !frac_part.chars().all(|c| c.is_ascii_digit())
     {
-        return Err(BookselfError::Amount(format!("could not parse amount {raw:?}")));
+        return Err(BookselfError::Amount(format!(
+            "could not parse amount {raw:?}"
+        )));
     }
 
     // Rupees -> paise in i128 so huge inputs cannot overflow halfway.
@@ -171,7 +177,7 @@ mod tests {
 
     #[test]
     fn formats_and_parses_negative_amounts() {
-        assert_eq!(format_paise(-123_456_78), "-1,23,456.78");
+        assert_eq!(format_paise(-12_345_678), "-1,23,456.78");
         assert_eq!(parse_amount("(250)").unwrap(), -25_000);
         assert_eq!(parse_amount("-40").unwrap(), -4_000);
     }

@@ -34,7 +34,8 @@ pub fn ledger_balances(
            AND (?3 IS NULL OR v.date <= ?3)
          GROUP BY e.ledger_id",
     )?;
-    let mut movements: std::collections::HashMap<i64, (i64, i64)> = std::collections::HashMap::new();
+    let mut movements: std::collections::HashMap<i64, (i64, i64)> =
+        std::collections::HashMap::new();
     let rows = movement_stmt.query_map(params![company_id, from, to], |row| {
         Ok((
             row.get::<_, i64>(0)?,
@@ -221,7 +222,9 @@ fn contra_particulars(conn: &Connection, voucher_id: i64, ledger_id: i64) -> Res
         "SELECT l.name FROM voucher_entry e JOIN ledger l ON l.id = e.ledger_id
          WHERE e.voucher_id = ?1 AND e.ledger_id != ?2 ORDER BY e.position",
     )?;
-    let names = stmt.query_map(params![voucher_id, ledger_id], |row| row.get::<_, String>(0))?;
+    let names = stmt.query_map(params![voucher_id, ledger_id], |row| {
+        row.get::<_, String>(0)
+    })?;
     Ok(names.collect::<rusqlite::Result<Vec<_>>>()?.join(", "))
 }
 

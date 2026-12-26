@@ -13,7 +13,11 @@ fn backup_creates_a_restorable_file() {
     let dir = f.dir.path().join("backups");
     let path = backup::create(&f.conn, &dir).unwrap();
     assert!(path.exists());
-    assert!(path.file_name().unwrap().to_string_lossy().starts_with("books-"));
+    assert!(path
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("books-"));
 
     // The backup is a valid database with the same data.
     let restored = db::init(&path).unwrap();
@@ -112,7 +116,8 @@ fn restore_rejects_a_file_that_is_not_a_backup() {
     let db_path = f.dir.path().join("test.db");
     let err = backup::restore(&junk, &db_path).unwrap_err();
     assert!(
-        err.to_string().contains("not a Bookself backup") || err.to_string().contains("file is not a database"),
+        err.to_string().contains("not a Bookself backup")
+            || err.to_string().contains("file is not a database"),
         "got {err}"
     );
 }
@@ -123,7 +128,11 @@ fn doctor_passes_on_a_clean_file() {
     seed_demo(&f);
     let report = integrity::doctor(&f.conn, Some(f.company.id)).unwrap();
 
-    assert!(report.ok(), "failures: {:#?}", report.failures().collect::<Vec<_>>());
+    assert!(
+        report.ok(),
+        "failures: {:#?}",
+        report.failures().collect::<Vec<_>>()
+    );
     assert!(report.checks.len() >= 7);
     assert!(report.summary().contains("passed"));
 }
@@ -145,7 +154,10 @@ fn doctor_catches_a_tampered_voucher() {
     let report = integrity::doctor(&f.conn, Some(f.company.id)).unwrap();
     assert!(!report.ok());
     let failing: Vec<&str> = report.failures().map(|c| c.name.as_str()).collect();
-    assert!(failing.contains(&"Vouchers balance"), "failed checks: {failing:?}");
+    assert!(
+        failing.contains(&"Vouchers balance"),
+        "failed checks: {failing:?}"
+    );
 }
 
 #[test]

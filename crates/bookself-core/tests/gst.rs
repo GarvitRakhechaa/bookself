@@ -129,7 +129,10 @@ fn missing_state_code_emits_a_note_and_assumes_intra_state() {
     .unwrap();
 
     assert!(
-        posted.notes.iter().any(|n| n.contains("assuming an intra-state")),
+        posted
+            .notes
+            .iter()
+            .any(|n| n.contains("assuming an intra-state")),
         "notes: {:?}",
         posted.notes
     );

@@ -32,7 +32,12 @@ fn demo_trial_balance_tallies() {
     let f = fixture();
     seed_demo(&f);
     let tb = reports::trial_balance(&f.conn, f.company.id, None).unwrap();
-    assert!(tb.balanced(), "debits {} credits {}", tb.total_debit, tb.total_credit);
+    assert!(
+        tb.balanced(),
+        "debits {} credits {}",
+        tb.total_debit,
+        tb.total_credit
+    );
 }
 
 #[test]
@@ -150,14 +155,8 @@ fn ledger_statement_respects_the_date_window() {
     )
     .unwrap();
 
-    let window = reports::ledger_statement(
-        &f.conn,
-        f.company.id,
-        "Ram Traders",
-        Some(LATER),
-        None,
-    )
-    .unwrap();
+    let window =
+        reports::ledger_statement(&f.conn, f.company.id, "Ram Traders", Some(LATER), None).unwrap();
     assert_eq!(window.opening, 10_000, "opening carries the earlier sale");
     assert_eq!(window.rows.len(), 1);
     assert_eq!(window.closing, 30_000);
@@ -168,7 +167,11 @@ fn day_book_returns_vouchers_for_the_date() {
     let f = fixture();
     seed_demo(&f);
     let vouchers = reports::day_book(&f.conn, f.company.id, Some(FY_START)).unwrap();
-    assert_eq!(vouchers.len(), 7, "demo seeds all vouchers on the FY start date");
+    assert_eq!(
+        vouchers.len(),
+        7,
+        "demo seeds all vouchers on the FY start date"
+    );
 }
 
 #[test]

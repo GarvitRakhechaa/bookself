@@ -20,22 +20,23 @@ pub fn today() -> String {
 
 /// Validate an ISO date string and return it normalised.
 pub fn validate(value: &str) -> Result<String> {
-    let parsed = parse(value)
-        .ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}; expected YYYY-MM-DD")))?;
+    let parsed = parse(value).ok_or_else(|| {
+        BookselfError::validation(format!("invalid date {value:?}; expected YYYY-MM-DD"))
+    })?;
     Ok(to_iso(parsed))
 }
 
 /// The previous calendar day.
 pub fn previous_day(value: &str) -> Result<String> {
-    let (y, m, d) = parse(value)
-        .ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}")))?;
+    let (y, m, d) =
+        parse(value).ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}")))?;
     Ok(to_iso(civil_from_days(days_from_civil(y, m, d) - 1)))
 }
 
 /// Add whole years to a date, clamping 29 February to the 28th.
 pub fn add_years(value: &str, years: i32) -> Result<String> {
-    let (y, m, d) = parse(value)
-        .ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}")))?;
+    let (y, m, d) =
+        parse(value).ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}")))?;
     let target_year = y + i64::from(years);
     let day = if m == 2 && d == 29 && !is_leap_year(target_year) {
         28
@@ -114,7 +115,11 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;
     let day = (day_of_year - (153 * month_prime + 2) / 5 + 1) as u32;
-    let month = if month_prime < 10 { month_prime + 3 } else { month_prime - 9 } as u32;
+    let month = if month_prime < 10 {
+        month_prime + 3
+    } else {
+        month_prime - 9
+    } as u32;
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
