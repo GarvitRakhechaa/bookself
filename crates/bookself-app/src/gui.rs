@@ -228,6 +228,17 @@ impl Books {
                 self.reload();
             }
             ui.separator();
+            ui.label(lang.t(Key::AmountInInr));
+        });
+    }
+
+    /// The screen tabs: the books, then one tab per voucher type.
+    fn nav_bar(&mut self, ui: &mut egui::Ui) {
+        if self.companies.is_empty() {
+            return;
+        }
+        let lang = self.lang;
+        ui.horizontal(|ui| {
             if ui
                 .selectable_label(
                     self.screen == Screen::Books,
@@ -237,15 +248,14 @@ impl Books {
             {
                 self.screen = Screen::Books;
             }
-            for kind in [Kind::Sale, Kind::Purchase] {
+            ui.separator();
+            for kind in Kind::ALL {
                 let showing = self.screen == Screen::Entry && self.entry.kind() == kind;
                 if ui.selectable_label(showing, kind.heading(lang)).clicked() {
                     self.entry.set_kind(kind);
                     self.screen = Screen::Entry;
                 }
             }
-            ui.separator();
-            ui.label(lang.t(Key::AmountInInr));
         });
     }
 
@@ -361,6 +371,7 @@ impl Books {
 impl eframe::App for Books {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::TopBottomPanel::top("top").show(ctx, |ui| self.top_bar(ui));
+        egui::TopBottomPanel::top("nav").show(ctx, |ui| self.nav_bar(ui));
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.label(self.status.as_str());
             ui.label(self.path.display().to_string());

@@ -13,7 +13,7 @@ use crate::dates;
 use crate::db;
 use crate::error::{BookselfError, Result};
 use crate::ledger;
-use crate::models::{Company, Entry, Side, Voucher, VoucherType};
+use crate::models::{Company, Entry, Side, Voucher, VoucherSummary, VoucherType};
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// One internal voucher line (ledger already resolved to an id).
@@ -709,32 +709,16 @@ pub fn list(
     company_id: i64,
     filter: &VoucherFilter<'_>,
 ) -> Result<Vec<Voucher>> {
-    let mut sql = String::from("SELECT id FROM voucher WHERE company_id = ?1");
-    let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(company_id)];
-
-    if !filter.include_cancelled {
-        sql.push_str(" AND cancelled_at IS NULL");
-    }
-
-    if let Some(kind) = filter.kind {
-        sql.push_str(&format!(" AND voucher_type = ?{}", args.len() + 1));
-        args.push(Box::new(kind.as_str().to_string()));
-    }
-    if let Some(from) = filter.date_from.filter(|s| !s.is_empty()) {
-        sql.push_str(&format!(" AND date >= ?{}", args.len() + 1));
-        args.push(Box::new(dates::validate(from)?));
-    }
-    if let Some(to) = filter.date_to.filter(|s| !s.is_empty()) {
-        sql.push_str(&format!(" AND date <= ?{}", args.len() + 1));
-        args.push(Box::new(dates::validate(to)?));
-    }
-    sql.push_str(" ORDER BY date, id");
+    let (clauses, mut args) = filter_clauses(filter)?;
+    let mut sql =
+        format!("SELECT id FROM voucher WHERE company_id = ?1{clauses} ORDER BY date, id");
     if let Some(limit) = filter.limit {
-        sql.push_str(&format!(" LIMIT ?{}", args.len() + 1));
+        sql.push_str(&format!(" LIMIT ?{}", args.len() + 2));
         args.push(Box::new(limit));
     }
 
     let mut stmt = conn.prepare(&sql)?;
+    let args = bound(company_id, args);
     let params: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
     let ids = stmt.query_map(params.as_slice(), |row| row.get::<_, i64>(0))?;
     let mut vouchers = Vec::new();
@@ -742,6 +726,84 @@ pub fn list(
         vouchers.push(fetch(conn, id?)?);
     }
     Ok(vouchers)
+}
+
+/// One row per voucher: what the day book and the cancel screen list.
+///
+/// Same filters and same order as [`list`] -- `summaries_agree_with_the_full_list` in
+/// `tests/summaries.rs` holds the two together -- but the total comes from the entries
+/// in one aggregate query instead of loading them.
+pub fn summaries(
+    conn: &Connection,
+    company_id: i64,
+    filter: &VoucherFilter<'_>,
+) -> Result<Vec<VoucherSummary>> {
+    let (clauses, mut args) = filter_clauses(filter)?;
+    let mut sql = format!(
+        "SELECT v.id, v.voucher_type, v.number, v.date, v.narration,
+                v.cancelled_at, v.cancel_reason,
+                COALESCE(SUM(CASE WHEN e.side = 'debit' THEN e.amount ELSE 0 END), 0) AS total
+         FROM voucher v LEFT JOIN voucher_entry e ON e.voucher_id = v.id
+         WHERE v.company_id = ?1{clauses}
+         GROUP BY v.id
+         ORDER BY v.date, v.id"
+    );
+    if let Some(limit) = filter.limit {
+        sql.push_str(&format!(" LIMIT ?{}", args.len() + 2));
+        args.push(Box::new(limit));
+    }
+
+    let mut stmt = conn.prepare(&sql)?;
+    let args = bound(company_id, args);
+    let params: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
+    let rows = stmt.query_map(params.as_slice(), |row| {
+        let kind: String = row.get("voucher_type")?;
+        Ok(VoucherSummary {
+            id: row.get("id")?,
+            voucher_type: VoucherType::parse(&kind).unwrap_or(VoucherType::Journal),
+            number: row.get("number")?,
+            date: row.get("date")?,
+            narration: row.get("narration")?,
+            total: row.get("total")?,
+            cancelled_at: row.get("cancelled_at")?,
+            cancel_reason: row.get("cancel_reason")?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// The `AND ...` clauses a [`VoucherFilter`] contributes, plus the values they bind.
+///
+/// Placeholders start at `?2`, because `?1` is always the company id. [`list`] and
+/// [`summaries`] both build their query from this, so a filter cannot mean one thing to
+/// the day book and another to the cancel screen.
+fn filter_clauses(filter: &VoucherFilter<'_>) -> Result<(String, Vec<Box<dyn rusqlite::ToSql>>)> {
+    let mut clauses = String::new();
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+
+    if !filter.include_cancelled {
+        clauses.push_str(" AND cancelled_at IS NULL");
+    }
+    if let Some(kind) = filter.kind {
+        clauses.push_str(&format!(" AND voucher_type = ?{}", args.len() + 2));
+        args.push(Box::new(kind.as_str().to_string()));
+    }
+    if let Some(from) = filter.date_from.filter(|s| !s.trim().is_empty()) {
+        clauses.push_str(&format!(" AND date >= ?{}", args.len() + 2));
+        args.push(Box::new(dates::validate(from)?));
+    }
+    if let Some(to) = filter.date_to.filter(|s| !s.trim().is_empty()) {
+        clauses.push_str(&format!(" AND date <= ?{}", args.len() + 2));
+        args.push(Box::new(dates::validate(to)?));
+    }
+    Ok((clauses, args))
+}
+
+/// Bind the company id in slot `?1`, then whatever the filter contributed.
+fn bound(company_id: i64, args: Vec<Box<dyn rusqlite::ToSql>>) -> Vec<Box<dyn rusqlite::ToSql>> {
+    let mut all: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(company_id)];
+    all.extend(args);
+    all
 }
 
 pub fn get_by_number(conn: &Connection, company_id: i64, number: &str) -> Result<Voucher> {

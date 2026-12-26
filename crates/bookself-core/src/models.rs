@@ -180,6 +180,38 @@ impl Voucher {
     }
 }
 
+/// A voucher as a list row: no entries, but the total and the cancellation state.
+///
+/// The day book and the cancel screen show hundreds of these; loading every entry line
+/// for every voucher would make the list cost grows with the size of the books rather
+/// than with the number of vouchers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoucherSummary {
+    pub id: i64,
+    pub voucher_type: VoucherType,
+    pub number: String,
+    pub date: String,
+    pub narration: String,
+    /// Debit total in paise, which equals the credit total for a posted voucher.
+    pub total: i64,
+    /// `None` while the voucher stands; a timestamp means it was cancelled.
+    pub cancelled_at: Option<String>,
+    /// Why it was cancelled. Empty for live vouchers.
+    pub cancel_reason: Option<String>,
+}
+
+impl VoucherSummary {
+    /// A cancelled voucher is still stored, but it is out of the books.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled_at.is_some()
+    }
+
+    /// Reason text, or an empty string for a live voucher.
+    pub fn cancel_reason_text(&self) -> &str {
+        self.cancel_reason.as_deref().unwrap_or("")
+    }
+}
+
 /// A ledger with its computed balance for a period.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LedgerBalance {

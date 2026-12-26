@@ -103,6 +103,10 @@ pub const LEDGER_IGST_INPUT: &str = "IGST Input";
 pub const GROUP_DEBTORS: &str = "Sundry Debtors";
 pub const GROUP_CREDITORS: &str = "Sundry Creditors";
 pub const GROUP_DUTIES: &str = "Duties & Taxes";
+/// Where money physically sits: the "to" side of a receipt, the "from" side of a
+/// payment, both sides of a contra.
+pub const GROUP_CASH: &str = "Cash-in-Hand";
+pub const GROUP_BANK: &str = "Bank Accounts";
 
 /// Look up a standard group's nature by name (case-sensitive, as seeded).
 pub fn nature_of(group_name: &str) -> Option<Nature> {

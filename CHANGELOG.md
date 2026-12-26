@@ -8,6 +8,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Voucher list rows (M2.3 groundwork)** — `voucher::summaries` returns
+  `VoucherSummary` rows (number, type, date, narration, total, cancellation state) for a
+  `VoucherFilter`, with the total aggregated in SQL instead of loading every entry line:
+  the day book and the cancel screen read the whole list in one query. `list` and
+  `summaries` now build their WHERE clause from one helper, so a filter cannot mean one
+  thing to the day book and another to the cancel screen. Seven tests in
+  `tests/summaries.rs` hold every row to the voucher it points at.
 - **Voucher cancellation** — `voucher::cancel(conn, id, reason)`. A wrong voucher is
   voided with a reason instead of being deleted, so the audit trail keeps it and the
   sequence of voucher numbers stays intact. Every report (trial balance, day book,
@@ -73,6 +80,12 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   same ledger on both sides, a ledger that does not exist -- so a receipt form can show
   its two sides before the post instead of after it. Eight tests in `tests/entry.rs`
   hold each quote to the voucher it turns into.
+- **Receipt, payment, contra and journal forms (M2.2 UI)** — the window has a tab per
+  voucher type. The four two-leg forms pick their ledgers from the right chart groups
+  (debtors and cash/bank for a receipt, cash/bank and creditors for a payment, both
+  sides of a contra, any ledger for a journal) and render the `LegQuote` the engine
+  would post, so both sides are visible before the button is pressed. `chart` gains
+  `GROUP_CASH` and `GROUP_BANK` so the pickers and the engine name the same groups.
 
 ### Planned
 - Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,
