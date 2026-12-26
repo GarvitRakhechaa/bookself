@@ -1002,3 +1002,126 @@ pub fn next_number_preview(
     let (start, end) = fiscal_year_range(company)?;
     next_number(conn, company.id, kind, &start, &end)
 }
+
+// ---------------------------------------------------------------------------
+// entry screen helpers: the two-leg vouchers, quoted before posting
+// ---------------------------------------------------------------------------
+
+/// One leg of a voucher, as the entry screen should show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerLeg {
+    /// The ledger name, exactly as the chart of accounts stores it.
+    pub ledger: String,
+    pub side: Side,
+    pub amount: i64,
+}
+
+/// What a receipt, payment, contra or journal will do, worked out **without writing**.
+///
+/// `legs` comes back in the order the engine stores the lines, so a screen can show
+/// the quote and the audit trail side by side without re-sorting anything.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LegQuote {
+    pub legs: Vec<LedgerLeg>,
+    pub notes: Vec<String>,
+}
+
+impl LegQuote {
+    pub fn debit_total(&self) -> i64 {
+        self.legs
+            .iter()
+            .filter(|leg| leg.side == Side::Debit)
+            .map(|leg| leg.amount)
+            .sum()
+    }
+
+    pub fn credit_total(&self) -> i64 {
+        self.legs
+            .iter()
+            .filter(|leg| leg.side == Side::Credit)
+            .map(|leg| leg.amount)
+            .sum()
+    }
+
+    /// True when both sides add up: the engine refuses anything else, so this is the
+    /// screen's proof that the post will be accepted.
+    pub fn balanced(&self) -> bool {
+        self.debit_total() == self.credit_total()
+    }
+}
+
+/// Quote a receipt, payment or contra: `from` is **Cr**, `to` is **Dr**.
+///
+/// Reads only, and refuses the same input [`receipt`], [`payment`] and [`contra`] would
+/// refuse, so the form cannot show a total for a voucher that will not post.
+pub fn quote_transfer(
+    conn: &Connection,
+    company: &Company,
+    input: &TransferInput<'_>,
+) -> Result<LegQuote> {
+    if input.amount <= 0 {
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
+    }
+    let source = ledger::get(conn, company.id, input.from)?;
+    let destination = ledger::get(conn, company.id, input.to)?;
+    if source.id == destination.id {
+        return Err(BookselfError::validation(
+            "from and to accounts must be different",
+        ));
+    }
+    Ok(LegQuote {
+        legs: vec![
+            LedgerLeg {
+                ledger: source.name,
+                side: Side::Credit,
+                amount: input.amount,
+            },
+            LedgerLeg {
+                ledger: destination.name,
+                side: Side::Debit,
+                amount: input.amount,
+            },
+        ],
+        notes: Vec::new(),
+    })
+}
+
+/// Quote a two-line journal: `debit` is **Dr**, `credit` is **Cr**.
+///
+/// Reads only. Both ledgers must already exist, because [`journal`] will not invent
+/// an account for a hand-written adjustment.
+pub fn quote_journal(
+    conn: &Connection,
+    company: &Company,
+    input: &JournalInput<'_>,
+) -> Result<LegQuote> {
+    if input.amount <= 0 {
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
+    }
+    let debit = ledger::get(conn, company.id, input.debit)?;
+    let credit = ledger::get(conn, company.id, input.credit)?;
+    if debit.id == credit.id {
+        return Err(BookselfError::validation(
+            "debit and credit ledgers must be different",
+        ));
+    }
+    Ok(LegQuote {
+        legs: vec![
+            LedgerLeg {
+                ledger: debit.name,
+                side: Side::Debit,
+                amount: input.amount,
+            },
+            LedgerLeg {
+                ledger: credit.name,
+                side: Side::Credit,
+                amount: input.amount,
+            },
+        ],
+        notes: Vec::new(),
+    })
+}

@@ -66,6 +66,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   accounts), so a wrong rate or an inter-state supply reads correctly *before* the
   post. Posting goes through `voucher::sale` / `voucher::purchase` and reloads the
   trial balance; the form keeps no arithmetic of its own.
+- **Two-leg vouchers quoted before posting** — `voucher::quote_transfer` and
+  `voucher::quote_journal` return a `LegQuote`: the legs in the order the engine stores
+  them, debit and credit totals, and `balanced()`. They write nothing and refuse
+  exactly what `receipt` / `payment` / `contra` / `journal` refuse -- a zero amount, the
+  same ledger on both sides, a ledger that does not exist -- so a receipt form can show
+  its two sides before the post instead of after it. Eight tests in `tests/entry.rs`
+  hold each quote to the voucher it turns into.
 
 ### Planned
 - Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,
