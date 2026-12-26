@@ -14,14 +14,17 @@ permissions:
 
 jobs:
   # RustSec advisories for the dependency tree (Cargo.lock).
+  # Plain `cargo audit` on purpose: the wrapper action needs checks:write and
+  # hides the advisory list behind a check run.
   audit:
     name: cargo audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: rustsec/audit-check@v2
+      - uses: taiki-e/install-action@v2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          tool: cargo-audit
+      - run: cargo audit
 
   # Licence and dependency policy: blocks copyleft or unknown licences sneaking in.
   deny:
@@ -31,7 +34,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          command: check licenses advisories sources
+          command: check licenses advisories sources bans
+          arguments: --all-features
 
   secret-scan:
     name: Secret scan (gitleaks)
@@ -71,7 +75,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: ossf/scorecard-action@v2.4.0
+      - uses: ossf/scorecard-action@v2.6.0
         with:
           results_file: results.sarif
           results_format: sarif

@@ -32,3 +32,8 @@ Thumbs.db
 *.pem
 *.key
 /*.zip
+
+# ---- Local delivery tang / archives (never commit) ----
+*.b64
+*.tar.gz
+*.tar

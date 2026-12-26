@@ -37,4 +37,10 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-registry = [
+    # Sparse index (current cargo default) ...
+    "sparse+https://index.crates.io/",
+    "https://index.crates.io/",
+    # ... and the legacy git index, for older toolchains.
+    "https://github.com/rust-lang/crates.io-index",
+]
