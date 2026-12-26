@@ -1,0 +1,371 @@
+//! The window: the company and its ledgers on the left, the trial balance in the
+//! middle, a small "add ledger" form underneath.
+//!
+//! Nothing here does arithmetic on money: every figure comes from `bookself-core`,
+//! and every label comes from [`crate::i18n`], so the window is a view over the
+//! engine rather than a second implementation of it.
+
+use crate::i18n::{Key, Lang};
+use bookself_core::models::{Company, Group, Ledger};
+use bookself_core::reports::TrialBalance;
+use bookself_core::{appdirs, company, db, ledger, money, reports, CompanyOptions};
+use eframe::egui;
+use rusqlite::Connection;
+use std::path::PathBuf;
+
+/// Open the window. Called by the `bookself` binary.
+pub fn run() -> Result<(), eframe::Error> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1040.0, 720.0])
+            .with_min_inner_size([760.0, 520.0]),
+        ..Default::default()
+    };
+    let title = Lang::default().t(Key::AppName);
+    eframe::run_native(title, options, Box::new(|_cc| Ok(Box::new(Books::start()))))
+}
+
+struct Books {
+    lang: Lang,
+    conn: Option<Connection>,
+    path: PathBuf,
+    companies: Vec<Company>,
+    current: Option<Company>,
+    ledgers: Vec<Ledger>,
+    groups: Vec<Group>,
+    group: String,
+    trial_balance: Option<TrialBalance>,
+    new_company: String,
+    new_state: String,
+    new_fy: String,
+    new_ledger: String,
+    status: String,
+}
+
+impl Books {
+    fn start() -> Self {
+        let lang = Lang::default();
+        let path = database_path();
+        let mut books = Self {
+            lang,
+            conn: None,
+            path,
+            companies: Vec::new(),
+            current: None,
+            ledgers: Vec::new(),
+            groups: Vec::new(),
+            group: String::new(),
+            trial_balance: None,
+            new_company: String::new(),
+            new_state: String::new(),
+            new_fy: String::new(),
+            new_ledger: String::new(),
+            status: lang.t(Key::StatusReady).to_string(),
+        };
+        match db::init(&books.path) {
+            Ok(conn) => {
+                books.conn = Some(conn);
+                books.reload();
+            }
+            Err(error) => books.status = error.to_string(),
+        }
+        books
+    }
+
+    /// Everything on screen is derived from the database, so a change just reloads.
+    fn reload(&mut self) {
+        let Some(conn) = self.conn.as_ref() else {
+            return;
+        };
+        match company::list(conn) {
+            Ok(companies) => self.companies = companies,
+            Err(error) => {
+                self.status = error.to_string();
+                return;
+            }
+        }
+        if self.current.is_none() {
+            self.current = self.companies.first().cloned();
+        }
+        self.ledgers.clear();
+        self.groups.clear();
+        self.trial_balance = None;
+
+        let Some(company) = self.current.clone() else {
+            return;
+        };
+        match ledger::list(conn, company.id, None) {
+            Ok(list) => self.ledgers = list,
+            Err(error) => {
+                self.status = error.to_string();
+                return;
+            }
+        }
+        match ledger::list_groups(conn, company.id) {
+            Ok(mut groups) => {
+                groups.sort_by(|a, b| a.name.cmp(&b.name));
+                if self.group.is_empty() {
+                    self.group = groups
+                        .iter()
+                        .find(|group| group.name == "Sundry Debtors")
+                        .or_else(|| groups.first())
+                        .map(|group| group.name.clone())
+                        .unwrap_or_default();
+                }
+                self.groups = groups;
+            }
+            Err(error) => self.status = error.to_string(),
+        }
+        match reports::trial_balance(conn, company.id, None) {
+            Ok(trial_balance) => self.trial_balance = Some(trial_balance),
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
+    fn create_company(&mut self) {
+        let name = self.new_company.trim().to_string();
+        if name.is_empty() {
+            self.status = self.lang.t(Key::MsgNameRequired).to_string();
+            return;
+        }
+        let options = CompanyOptions {
+            fiscal_year_start: optional(&self.new_fy),
+            state_code: optional(&self.new_state),
+            ..Default::default()
+        };
+        let result = match self.conn.as_ref() {
+            Some(conn) => company::create(conn, &name, &options),
+            None => return,
+        };
+        match result {
+            Ok(company) => {
+                self.status = format!("{} {}", self.lang.t(Key::MsgCompanyCreated), company.name);
+                self.current = Some(company);
+                self.new_company.clear();
+                self.new_state.clear();
+                self.new_fy.clear();
+                self.reload();
+            }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
+    fn add_ledger(&mut self) {
+        let name = self.new_ledger.trim().to_string();
+        if name.is_empty() {
+            self.status = self.lang.t(Key::MsgNameRequired).to_string();
+            return;
+        }
+        let Some(company) = self.current.clone() else {
+            return;
+        };
+        let group = self.group.clone();
+        let result = match self.conn.as_ref() {
+            Some(conn) => ledger::create(conn, company.id, &ledger::NewLedger::new(&name, &group)),
+            None => return,
+        };
+        match result {
+            Ok(created) => {
+                self.status = format!(
+                    "{} {} ({})",
+                    self.lang.t(Key::MsgLedgerCreated),
+                    created.name,
+                    group
+                );
+                self.new_ledger.clear();
+                self.reload();
+            }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        ui.horizontal(|ui| {
+            ui.heading(lang.t(Key::AppName));
+            ui.separator();
+            let showing = self
+                .current
+                .as_ref()
+                .map(|company| company.name.clone())
+                .unwrap_or_else(|| lang.t(Key::Company).to_string());
+            let current_id = self.current.as_ref().map(|current| current.id);
+            let mut chosen: Option<Company> = None;
+            egui::ComboBox::from_id_salt("company-picker")
+                .selected_text(showing)
+                .show_ui(ui, |ui| {
+                    for company in &self.companies {
+                        let selected = current_id == Some(company.id);
+                        if ui
+                            .selectable_label(selected, company.name.as_str())
+                            .clicked()
+                        {
+                            chosen = Some(company.clone());
+                        }
+                    }
+                });
+            if let Some(company) = chosen {
+                self.current = Some(company);
+                self.group.clear();
+                self.reload();
+            }
+            if ui.button(lang.t(Key::ActionRefresh)).clicked() {
+                self.reload();
+            }
+            ui.separator();
+            ui.label(lang.t(Key::AmountInInr));
+        });
+    }
+
+    fn ledgers_panel(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        ui.heading(lang.t(Key::NavLedgers));
+        ui.separator();
+        if self.ledgers.is_empty() {
+            ui.label(lang.t(Key::NoLedgerYet));
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for stored in &self.ledgers {
+                    ui.label(format!("{}  ({})", stored.name, stored.group_name));
+                }
+            });
+    }
+
+    fn company_form(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        ui.heading(lang.t(Key::NewCompanyHeading));
+        ui.add_space(4.0);
+        egui::Grid::new("new-company")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                ui.label(lang.t(Key::FieldCompanyName));
+                ui.add(egui::TextEdit::singleline(&mut self.new_company).desired_width(260.0));
+                ui.end_row();
+                ui.label(lang.t(Key::FieldStateCode));
+                ui.add(egui::TextEdit::singleline(&mut self.new_state).desired_width(80.0));
+                ui.end_row();
+                ui.label(lang.t(Key::FieldFiscalYearStart));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_fy)
+                        .hint_text("2026-04-01")
+                        .desired_width(120.0),
+                );
+                ui.end_row();
+            });
+        if ui.button(lang.t(Key::ActionCreate)).clicked() {
+            self.create_company();
+        }
+    }
+
+    fn trial_balance_table(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let Some(trial_balance) = self.trial_balance.clone() else {
+            ui.label(lang.t(Key::ReportTrialBalance));
+            return;
+        };
+        egui::Grid::new("trial-balance")
+            .num_columns(5)
+            .striped(true)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                ui.strong(lang.t(Key::ColumnLedger));
+                ui.strong(lang.t(Key::ColumnGroup));
+                ui.strong(lang.t(Key::ColumnNature));
+                ui.strong(lang.t(Key::ColumnDebit));
+                ui.strong(lang.t(Key::ColumnCredit));
+                ui.end_row();
+
+                for row in &trial_balance.rows {
+                    ui.label(row.name.as_str());
+                    ui.label(row.group_name.as_str());
+                    ui.label(row.nature.as_str());
+                    ui.monospace(money::format_amount(row.debit_balance()));
+                    ui.monospace(money::format_amount(row.credit_balance()));
+                    ui.end_row();
+                }
+
+                ui.strong(lang.t(Key::RowTotal));
+                ui.label("");
+                ui.label("");
+                ui.monospace(money::format_amount(trial_balance.total_debit));
+                ui.monospace(money::format_amount(trial_balance.total_credit));
+                ui.end_row();
+            });
+    }
+
+    fn add_ledger_form(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(lang.t(Key::FieldLedgerName));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.new_ledger)
+                    .hint_text(lang.t(Key::HintLedgerName))
+                    .desired_width(220.0),
+            );
+            ui.label(lang.t(Key::FieldGroup));
+            egui::ComboBox::from_id_salt("ledger-group")
+                .selected_text(self.group.clone())
+                .show_ui(ui, |ui| {
+                    for group in &self.groups {
+                        ui.selectable_value(
+                            &mut self.group,
+                            group.name.clone(),
+                            group.name.as_str(),
+                        );
+                    }
+                });
+            if ui.button(lang.t(Key::ActionAdd)).clicked() {
+                self.add_ledger();
+            }
+        });
+    }
+}
+
+impl eframe::App for Books {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        egui::TopBottomPanel::top("top").show(ctx, |ui| self.top_bar(ui));
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            ui.label(self.status.as_str());
+            ui.label(self.path.display().to_string());
+        });
+        egui::SidePanel::left("ledgers")
+            .default_width(280.0)
+            .show(ctx, |ui| self.ledgers_panel(ui));
+        egui::CentralPanel::default().show(ctx, |ui| {
+            if self.companies.is_empty() {
+                self.company_form(ui);
+                return;
+            }
+            ui.heading(self.lang.t(Key::ReportTrialBalance));
+            ui.add_space(4.0);
+            self.trial_balance_table(ui);
+            ui.add_space(8.0);
+            self.add_ledger_form(ui);
+        });
+    }
+}
+
+/// `BOOKSELF_DB` wins, so a test folder or a USB stick can be used without touching
+/// the real books in the app data folder.
+fn database_path() -> PathBuf {
+    if let Some(custom) = std::env::var_os("BOOKSELF_DB") {
+        return PathBuf::from(custom);
+    }
+    let _ = appdirs::ensure_dirs();
+    appdirs::data_dir().join("books.db")
+}
+
+/// A trimmed optional text field: blank means "not set", not `Some("")`.
+fn optional(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}

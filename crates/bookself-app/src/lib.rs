@@ -11,3 +11,8 @@
 
 pub mod i18n;
 pub mod preview;
+
+/// The egui window, behind the `gui` feature so the default build stays small and the
+/// engine tests never compile egui.
+#[cfg(feature = "gui")]
+pub mod gui;

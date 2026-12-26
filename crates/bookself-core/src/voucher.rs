@@ -853,3 +853,152 @@ pub fn count_cancelled(conn: &Connection, company_id: i64) -> Result<i64> {
     )?;
     Ok(count)
 }
+
+// ---------------------------------------------------------------------------
+// entry screen helpers: quote before posting, and the next number
+// ---------------------------------------------------------------------------
+
+/// What a sale or purchase will do, worked out **without writing anything**.
+///
+/// The voucher screens need the tax split and the grand total while the user is still
+/// typing, and they must be the same numbers the post will produce. Both go through
+/// [`tax_for`], [`split_cgst_sgst`] and [`is_intra_state`], so there is one arithmetic
+/// and `quote_matches_the_posted_voucher` in `tests/entry.rs` holds it to that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GstQuote {
+    /// What the goods were worth, in paise.
+    pub taxable: i64,
+    pub cgst: i64,
+    pub sgst: i64,
+    pub igst: i64,
+    /// Taxable + all tax: what the party owes or is owed.
+    pub total: i64,
+    /// Notes the UI should show next to the form (e.g. "assumed intra-state supply").
+    pub notes: Vec<String>,
+}
+
+impl GstQuote {
+    /// CGST + SGST + IGST.
+    pub fn tax(&self) -> i64 {
+        self.cgst + self.sgst + self.igst
+    }
+
+    /// True when the quote carries no IGST, i.e. the supply is inside one state.
+    pub fn is_intra_state(&self) -> bool {
+        self.igst == 0
+    }
+}
+
+/// Quote a sale: party **Dr** the total, sales **Cr** taxable, GST output **Cr**.
+///
+/// Reads only. A party that does not exist yet is quoted as the post would treat it —
+/// using [`SaleInput::place_of_supply`] as the state — and the ledger is created by
+/// [`sale`], not here.
+pub fn quote_sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Result<GstQuote> {
+    let party = input.party.trim();
+    if party.is_empty() {
+        return Err(BookselfError::validation(
+            "party (customer) name is required",
+        ));
+    }
+    if input.taxable <= 0 {
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
+    }
+    let party_state = match ledger::find(conn, company.id, party)? {
+        Some(existing) => existing.state_code,
+        None => clean_state(input.place_of_supply),
+    };
+    quote(
+        company,
+        input.taxable,
+        input.gst_rate_bp,
+        party_state.as_deref(),
+        input.place_of_supply,
+    )
+}
+
+/// Quote a purchase: purchase **Dr** taxable, GST input **Dr**, supplier **Cr** total.
+///
+/// Reads only, exactly like [`quote_sale`].
+pub fn quote_purchase(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+) -> Result<GstQuote> {
+    let supplier = input.supplier.trim();
+    if supplier.is_empty() {
+        return Err(BookselfError::validation("supplier name is required"));
+    }
+    if input.taxable <= 0 {
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
+    }
+    let supplier_state = match ledger::find(conn, company.id, supplier)? {
+        Some(existing) => existing.state_code,
+        None => clean_state(input.place_of_supply),
+    };
+    quote(
+        company,
+        input.taxable,
+        input.gst_rate_bp,
+        supplier_state.as_deref(),
+        input.place_of_supply,
+    )
+}
+
+/// The arithmetic behind both quotes.
+fn quote(
+    company: &Company,
+    taxable: i64,
+    gst_rate_bp: i64,
+    party_state: Option<&str>,
+    place_of_supply: Option<&str>,
+) -> Result<GstQuote> {
+    let tax = tax_for(taxable, gst_rate_bp);
+    let mut notes = Vec::new();
+    let (cgst, sgst, igst) = if tax == 0 {
+        (0, 0, 0)
+    } else {
+        let (intra, note) = is_intra_state(company, party_state, place_of_supply);
+        if let Some(note) = note {
+            notes.push(note);
+        }
+        if intra {
+            let (cgst, sgst) = split_cgst_sgst(tax);
+            (cgst, sgst, 0)
+        } else {
+            (0, 0, tax)
+        }
+    };
+    Ok(GstQuote {
+        taxable,
+        cgst,
+        sgst,
+        igst,
+        total: taxable + tax,
+        notes,
+    })
+}
+
+fn clean_state(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|state| !state.is_empty())
+        .map(str::to_string)
+}
+
+/// The number the next voucher of this kind will get, e.g. `SAL-0007`.
+///
+/// Nothing is reserved: the screens show it, and the post computes it again, so a
+/// number can never be skipped just because a form was opened and closed.
+pub fn next_number_preview(
+    conn: &Connection,
+    company: &Company,
+    kind: VoucherType,
+) -> Result<String> {
+    let (start, end) = fiscal_year_range(company)?;
+    next_number(conn, company.id, kind, &start, &end)
+}

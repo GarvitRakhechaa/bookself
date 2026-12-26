@@ -46,6 +46,19 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bookself-app` creates throwaway demo books under the OS temp folder, posts the same
   vouchers the engine tests assert against, prints the three reports and writes two
   CSV files next to the database. It never touches a real books file.
+- **The window, first slice (M1)** — `crates/bookself-app/src/gui.rs` behind the `gui`
+  feature: a company picker, the ledger list, the trial balance grid and an "add ledger"
+  form, all driven by `bookself-core`, so the window computes no figure of its own. A
+  fresh install opens the create-company form instead of an empty screen. The feature
+  stays off by default so the engine tests never compile egui; CI builds every feature
+  on every platform, which is why the Linux winit backends are enabled explicitly.
+- **Entry-screen backend** — `voucher::quote_sale` / `voucher::quote_purchase` return
+  a `GstQuote` (taxable, CGST, SGST, IGST, total, notes) without writing anything, so
+  the voucher form can show live totals and the tax split while the user types; both go
+  through the same `tax_for` / `split_cgst_sgst` / `is_intra_state` arithmetic as the
+  post, and a test holds the quote to the posted voucher. `voucher::next_number_preview`
+  shows the number the next voucher will get without reserving it, so an abandoned form
+  never burns a number.
 
 ### Planned
 - Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,

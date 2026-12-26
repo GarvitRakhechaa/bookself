@@ -1,0 +1,516 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 7e1ede4..3e8639f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -52,6 +52,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+   fresh install opens the create-company form instead of an empty screen. The feature
+   stays off by default so the engine tests never compile egui; CI builds every feature
+   on every platform, which is why the Linux winit backends are enabled explicitly.
++- **Entry-screen backend** — `voucher::quote_sale` / `voucher::quote_purchase` return
++  a `GstQuote` (taxable, CGST, SGST, IGST, total, notes) without writing anything, so
++  the voucher form can show live totals and the tax split while the user types; both go
++  through the same `tax_for` / `split_cgst_sgst` / `is_intra_state` arithmetic as the
++  post, and a test holds the quote to the posted voucher. `voucher::next_number_preview`
++  shows the number the next voucher will get without reserving it, so an abandoned form
++  never burns a number.
+ 
+ ### Planned
+ - Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,
+diff --git a/crates/bookself-core/src/voucher.rs b/crates/bookself-core/src/voucher.rs
+index 9f1e083..069e714 100644
+--- a/crates/bookself-core/src/voucher.rs
++++ b/crates/bookself-core/src/voucher.rs
+@@ -879,3 +879,152 @@ pub fn count_cancelled(conn: &Connection, company_id: i64) -> Result<i64> {
+     )?;
+     Ok(count)
+ }
++
++// ---------------------------------------------------------------------------
++// entry screen helpers: quote before posting, and the next number
++// ---------------------------------------------------------------------------
++
++/// What a sale or purchase will do, worked out **without writing anything**.
++///
++/// The voucher screens need the tax split and the grand total while the user is still
++/// typing, and they must be the same numbers the post will produce. Both go through
++/// [`tax_for`], [`split_cgst_sgst`] and [`is_intra_state`], so there is one arithmetic
++/// and `quote_matches_the_posted_voucher` in `tests/entry.rs` holds it to that.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct GstQuote {
++    /// What the goods were worth, in paise.
++    pub taxable: i64,
++    pub cgst: i64,
++    pub sgst: i64,
++    pub igst: i64,
++    /// Taxable + all tax: what the party owes or is owed.
++    pub total: i64,
++    /// Notes the UI should show next to the form (e.g. "assumed intra-state supply").
++    pub notes: Vec<String>,
++}
++
++impl GstQuote {
++    /// CGST + SGST + IGST.
++    pub fn tax(&self) -> i64 {
++        self.cgst + self.sgst + self.igst
++    }
++
++    /// True when the quote carries no IGST, i.e. the supply is inside one state.
++    pub fn is_intra_state(&self) -> bool {
++        self.igst == 0
++    }
++}
++
++/// Quote a sale: party **Dr** the total, sales **Cr** taxable, GST output **Cr**.
++///
++/// Reads only. A party that does not exist yet is quoted as the post would treat it —
++/// using [`SaleInput::place_of_supply`] as the state — and the ledger is created by
++/// [`sale`], not here.
++pub fn quote_sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Result<GstQuote> {
++    let party = input.party.trim();
++    if party.is_empty() {
++        return Err(BookselfError::validation(
++            "party (customer) name is required",
++        ));
++    }
++    if input.taxable <= 0 {
++        return Err(BookselfError::validation(
++            "amount must be greater than zero",
++        ));
++    }
++    let party_state = match ledger::find(conn, company.id, party)? {
++        Some(existing) => existing.state_code,
++        None => clean_state(input.place_of_supply),
++    };
++    quote(
++        company,
++        input.taxable,
++        input.gst_rate_bp,
++        party_state.as_deref(),
++        input.place_of_supply,
++    )
++}
++
++/// Quote a purchase: purchase **Dr** taxable, GST input **Dr**, supplier **Cr** total.
++///
++/// Reads only, exactly like [`quote_sale`].
++pub fn quote_purchase(
++    conn: &Connection,
++    company: &Company,
++    input: &PurchaseInput<'_>,
++) -> Result<GstQuote> {
++    let supplier = input.supplier.trim();
++    if supplier.is_empty() {
++        return Err(BookselfError::validation("supplier name is required"));
++    }
++    if input.taxable <= 0 {
++        return Err(BookselfError::validation(
++            "amount must be greater than zero",
++        ));
++    }
++    let supplier_state = match ledger::find(conn, company.id, supplier)? {
++        Some(existing) => existing.state_code,
++        None => clean_state(input.place_of_supply),
++    };
++    quote(
++        company,
++        input.taxable,
++        input.gst_rate_bp,
++        supplier_state.as_deref(),
++        input.place_of_supply,
++    )
++}
++
++/// The arithmetic behind both quotes.
++fn quote(
++    company: &Company,
++    taxable: i64,
++    gst_rate_bp: i64,
++    party_state: Option<&str>,
++    place_of_supply: Option<&str>,
++) -> Result<GstQuote> {
++    let tax = tax_for(taxable, gst_rate_bp);
++    let mut notes = Vec::new();
++    let (cgst, sgst, igst) = if tax == 0 {
++        (0, 0, 0)
++    } else {
++        let (intra, note) = is_intra_state(company, party_state, place_of_supply);
++        if let Some(note) = note {
++            notes.push(note);
++        }
++        if intra {
++            let (cgst, sgst) = split_cgst_sgst(tax);
++            (cgst, sgst, 0)
++        } else {
++            (0, 0, tax)
++        }
++    };
++    Ok(GstQuote {
++        taxable,
++        cgst,
++        sgst,
++        igst,
++        total: taxable + tax,
++        notes,
++    })
++}
++
++fn clean_state(value: Option<&str>) -> Option<String> {
++    value
++        .map(str::trim)
++        .filter(|state| !state.is_empty())
++        .map(str::to_string)
++}
++
++/// The number the next voucher of this kind will get, e.g. `SAL-0007`.
++///
++/// Nothing is reserved: the screens show it, and the post computes it again, so a
++/// number can never be skipped just because a form was opened and closed.
++pub fn next_number_preview(
++    conn: &Connection,
++    company: &Company,
++    kind: VoucherType,
++) -> Result<String> {
++    let (start, end) = fiscal_year_range(company)?;
++    next_number(conn, company.id, kind, &start, &end)
++}
+diff --git a/crates/bookself-core/tests/entry.rs b/crates/bookself-core/tests/entry.rs
+new file mode 100644
+index 0000000..0b668ae
+--- /dev/null
++++ b/crates/bookself-core/tests/entry.rs
+@@ -0,0 +1,335 @@
++//! The entry-screen backend: what a voucher will do before it is posted.
++//!
++//! The rule this file protects: a form that is filled in and abandoned must leave no
++//! trace, and the numbers it showed must be the numbers that get posted.
++
++mod common;
++
++use bookself_core::models::{Side, VoucherType};
++use bookself_core::voucher::{self, PurchaseInput, SaleInput};
++use bookself_core::{ledger, reports, BookselfError};
++use common::{fixture, FY_START};
++
++fn credit_for(voucher: &bookself_core::Voucher, name: &str) -> i64 {
++    voucher
++        .entries
++        .iter()
++        .filter(|entry| entry.ledger_name == name && entry.side == Side::Credit)
++        .map(|entry| entry.amount)
++        .sum()
++}
++
++fn debit_for(voucher: &bookself_core::Voucher, name: &str) -> i64 {
++    voucher
++        .entries
++        .iter()
++        .filter(|entry| entry.ledger_name == name && entry.side == Side::Debit)
++        .map(|entry| entry.amount)
++        .sum()
++}
++
++#[test]
++fn quoting_a_sale_writes_nothing() {
++    let f = fixture();
++    let ledgers_before = ledger::list(&f.conn, f.company.id, None)
++        .expect("ledgers")
++        .len();
++
++    let quote = voucher::quote_sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Walk-in Customer",
++            taxable: 100_000,
++            gst_rate_bp: 1800,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("quote");
++
++    assert_eq!(quote.taxable, 100_000);
++    assert_eq!(quote.cgst, 9_000);
++    assert_eq!(quote.sgst, 9_000);
++    assert_eq!(quote.igst, 0);
++    assert_eq!(quote.tax(), 18_000);
++    assert_eq!(quote.total, 118_000);
++    assert!(quote.is_intra_state());
++
++    // No voucher, no ledger: the party is created by the post, not by the form.
++    assert_eq!(voucher::count(&f.conn, f.company.id).expect("count"), 0);
++    assert_eq!(
++        ledger::list(&f.conn, f.company.id, None)
++            .expect("ledgers")
++            .len(),
++        ledgers_before
++    );
++    assert!(ledger::find(&f.conn, f.company.id, "Walk-in Customer")
++        .expect("find")
++        .is_none());
++}
++
++#[test]
++fn quote_matches_the_posted_voucher() {
++    let f = fixture();
++    let input = SaleInput {
++        party: "Ram Traders",
++        taxable: 333_300,
++        gst_rate_bp: 1800,
++        date: Some(FY_START),
++        narration: "Quoted, then posted",
++        ..Default::default()
++    };
++
++    let quote = voucher::quote_sale(&f.conn, &f.company, &input).expect("quote");
++    let posted = voucher::sale(&f.conn, &f.company, &input).expect("sale");
++
++    assert_eq!(posted.voucher.total(), quote.total);
++    assert_eq!(credit_for(&posted.voucher, "Sales A/c"), quote.taxable);
++    assert_eq!(credit_for(&posted.voucher, "CGST Output"), quote.cgst);
++    assert_eq!(credit_for(&posted.voucher, "SGST Output"), quote.sgst);
++    assert_eq!(credit_for(&posted.voucher, "IGST Output"), quote.igst);
++}
++
++#[test]
++fn an_inter_state_quote_uses_igst() {
++    let f = fixture();
++    let quote = voucher::quote_sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Maharashtra Trader",
++            taxable: 100_000,
++            gst_rate_bp: 1800,
++            place_of_supply: Some("27"),
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("quote");
++
++    assert_eq!(quote.igst, 18_000);
++    assert_eq!(quote.cgst, 0);
++    assert_eq!(quote.sgst, 0);
++    assert!(!quote.is_intra_state());
++    assert!(quote.notes.is_empty(), "a known state needs no warning");
++}
++
++#[test]
++fn the_odd_paisa_goes_to_sgst_in_the_quote_too() {
++    let f = fixture();
++    let quote = voucher::quote_sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Ram Traders",
++            taxable: 333_300,
++            gst_rate_bp: 1800,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("quote");
++
++    assert_eq!(quote.tax(), 59_994, "no paisa lost to rounding");
++    assert_eq!(quote.cgst, 29_997);
++    assert_eq!(quote.sgst, 29_997);
++}
++
++#[test]
++fn a_zero_rate_quote_has_no_tax_lines() {
++    let f = fixture();
++    let quote = voucher::quote_sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Ram Traders",
++            taxable: 50_000,
++            gst_rate_bp: 0,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("quote");
++
++    assert_eq!(quote.tax(), 0);
++    assert_eq!(quote.total, 50_000);
++}
++
++#[test]
++fn a_quote_without_state_codes_warns_but_still_answers() {
++    let f = common::fixture_without_state();
++    let quote = voucher::quote_sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Ram Traders",
++            taxable: 100_000,
++            gst_rate_bp: 1800,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("quote");
++
++    assert_eq!(quote.cgst, 9_000, "assumes intra-state");
++    assert_eq!(
++        quote.notes.len(),
++        1,
++        "the UI must be able to explain itself"
++    );
++    assert!(quote.notes[0].contains("state code"));
++}
++
++#[test]
++fn a_quote_refuses_what_the_post_would_refuse() {
++    let f = fixture();
++
++    let blank = voucher::quote_sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "   ",
++            taxable: 100_000,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect_err("blank party");
++    assert!(matches!(blank, BookselfError::Validation(_)), "{blank}");
++
++    let zero = voucher::quote_sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Ram Traders",
++            taxable: 0,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect_err("zero amount");
++    assert!(matches!(zero, BookselfError::Validation(_)), "{zero}");
++    assert_eq!(voucher::count(&f.conn, f.company.id).expect("count"), 0);
++}
++
++#[test]
++fn a_purchase_quote_mirrors_the_sale_quote() {
++    let f = fixture();
++    let quote = voucher::quote_purchase(
++        &f.conn,
++        &f.company,
++        &PurchaseInput {
++            supplier: "Shyam Supplies",
++            taxable: 200_000,
++            gst_rate_bp: 1800,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("quote");
++    assert_eq!(quote.total, 236_000);
++    assert_eq!(quote.tax(), 36_000);
++
++    let posted = voucher::purchase(
++        &f.conn,
++        &f.company,
++        &PurchaseInput {
++            supplier: "Shyam Supplies",
++            taxable: 200_000,
++            gst_rate_bp: 1800,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("purchase");
++
++    // The tax sits on the debit side for a purchase: it is input credit.
++    assert_eq!(debit_for(&posted.voucher, "CGST Input"), quote.cgst);
++    assert_eq!(debit_for(&posted.voucher, "SGST Input"), quote.sgst);
++    assert_eq!(debit_for(&posted.voucher, "Purchase A/c"), quote.taxable);
++}
++
++#[test]
++fn the_next_number_is_shown_but_not_reserved() {
++    let f = fixture();
++    let first = voucher::next_number_preview(&f.conn, &f.company, VoucherType::Sale).expect("next");
++    assert_eq!(first, "SAL-0001");
++
++    // Opening the form twice must not burn a number.
++    let again = voucher::next_number_preview(&f.conn, &f.company, VoucherType::Sale).expect("next");
++    assert_eq!(again, first);
++
++    let posted = voucher::sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Ram Traders",
++            taxable: 100_000,
++            gst_rate_bp: 1800,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("sale");
++    assert_eq!(posted.voucher.number, first, "the preview was the truth");
++
++    let after = voucher::next_number_preview(&f.conn, &f.company, VoucherType::Sale).expect("next");
++    assert_eq!(after, "SAL-0002");
++}
++
++#[test]
++fn numbers_are_previewed_per_type() {
++    let f = fixture();
++    let sale = voucher::next_number_preview(&f.conn, &f.company, VoucherType::Sale).expect("sale");
++    let purchase =
++        voucher::next_number_preview(&f.conn, &f.company, VoucherType::Purchase).expect("purchase");
++    let journal =
++        voucher::next_number_preview(&f.conn, &f.company, VoucherType::Journal).expect("journal");
++
++    assert_eq!(sale, "SAL-0001");
++    assert_ne!(sale, purchase);
++    assert_ne!(purchase, journal);
++}
++
++#[test]
++fn a_quote_and_the_report_agree_after_posting() {
++    let f = fixture();
++    let quote = voucher::quote_sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Ram Traders",
++            taxable: 100_000,
++            gst_rate_bp: 1800,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("quote");
++    voucher::sale(
++        &f.conn,
++        &f.company,
++        &SaleInput {
++            party: "Ram Traders",
++            taxable: 100_000,
++            gst_rate_bp: 1800,
++            date: Some(FY_START),
++            ..Default::default()
++        },
++    )
++    .expect("sale");
++
++    let tb = reports::trial_balance(&f.conn, f.company.id, None).expect("tb");
++    assert!(tb.balanced());
++    let party = tb
++        .rows
++        .iter()
++        .find(|row| row.name == "Ram Traders")
++        .expect("debtor row");
++    assert_eq!(
++        party.net(),
++        quote.total,
++        "the debtor owes exactly the quote"
++    );
++}

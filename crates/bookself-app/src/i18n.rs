@@ -96,6 +96,23 @@ strings! {
 
     SideDebit => "Dr",
     SideCredit => "Cr",
+
+    StatusReady => "Ready.",
+    NavLedgers => "Ledgers",
+    NewCompanyHeading => "Create your first company",
+    FieldCompanyName => "Company name",
+    FieldStateCode => "State code",
+    FieldFiscalYearStart => "Financial year starts",
+    FieldLedgerName => "New ledger",
+    FieldGroup => "Group",
+    HintLedgerName => "e.g. Sharma Traders",
+    ActionCreate => "Create company",
+    ActionAdd => "Add ledger",
+    ActionRefresh => "Refresh",
+    NoLedgerYet => "No ledgers yet. Add one below.",
+    MsgCompanyCreated => "Company created:",
+    MsgLedgerCreated => "Ledger added:",
+    MsgNameRequired => "Enter a name first.",
 }
 
 /// The `kind()` values `bookself_core::export::Report` can produce.

@@ -8,14 +8,36 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[features]
+default = []
+# The window. Off by default: egui pulls in ~230 crates and the engine tests should
+# not have to build any of them. `cargo run -p bookself-app --features gui` turns it on.
+gui = ["dep:eframe"]
+
 [dependencies]
 # The engine. The app owns no accounting rule of its own: it collects input and
 # renders what the engine returns.
 bookself-core = { path = "../bookself-core" }
+# The engine's functions take a live connection, so the app opens one too.
+rusqlite = { workspace = true }
+# Only for the window. `glow` keeps the backend small: no wgpu. `x11` and `wayland`
+# are Linux-only winit backends; without one of them winit cannot compile on Linux, and
+# CI builds every feature on every platform.
+eframe = { version = "0.33", optional = true, default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+] }
 
 [lib]
 name = "bookself_app"
 path = "src/lib.rs"
+
+[[bin]]
+name = "bookself"
+path = "src/bin/bookself.rs"
+required-features = ["gui"]
 
 [[bin]]
 name = "bookself-preview"
