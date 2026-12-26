@@ -1,0 +1,58 @@
+//! Bookself core: the accounting engine.
+//!
+//! This crate is deliberately UI-free and network-free. It owns every rule about
+//! money, vouchers and reports; the desktop app (or any future front end) is only a
+//! client of these functions.
+//!
+//! Invariants (see `docs/domain-model.md`):
+//! 1. Every voucher balances: `sum(debits) == sum(credits)`, or it is rejected.
+//! 2. Money is always `i64` paise — never a float.
+//! 3. A company can only post inside its financial year.
+//!
+//! ```no_run
+//! use bookself_core::{CompanyOptions, db, company, voucher, reports, money};
+//!
+//! let conn = db::init(std::path::Path::new("/tmp/books.db")).unwrap();
+//! let acme = company::create(&conn, "Acme Traders", &CompanyOptions {
+//!     state_code: Some("08".into()), ..Default::default()
+//! }).unwrap();
+//!
+//! let sale = voucher::sale(&conn, &acme, &voucher::SaleInput {
+//!     party: "Ram Traders",
+//!     taxable: money::parse_amount("10000").unwrap(),
+//!     gst_rate_bp: 1800, // 18%
+//!     ..Default::default()
+//! }).unwrap();
+//!
+//! let tb = reports::trial_balance(&conn, acme.id, None).unwrap();
+//! assert!(tb.balanced());
+//! ```
+
+pub mod appdirs;
+pub mod backup;
+pub mod chart;
+pub mod company;
+pub mod dates;
+pub mod db;
+pub mod error;
+pub mod integrity;
+pub mod ledger;
+pub mod models;
+pub mod money;
+pub mod reports;
+pub mod voucher;
+
+pub use error::{BookselfError, Result};
+pub use models::{Company, Entry, Group, Ledger, LedgerBalance, Side, Voucher, VoucherType};
+
+/// Options for [`company::create`]. All fields are optional except the name.
+#[derive(Debug, Clone, Default)]
+pub struct CompanyOptions {
+    /// Financial year start (ISO date). Defaults to 1 April of the current Indian FY.
+    pub fiscal_year_start: Option<String>,
+    pub gstin: Option<String>,
+    /// Two-digit GST state code, e.g. `"08"` for Rajasthan.
+    pub state_code: Option<String>,
+}
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

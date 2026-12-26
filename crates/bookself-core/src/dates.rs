@@ -1,0 +1,201 @@
+//! Date helpers — ISO `YYYY-MM-DD` strings, no calendar dependency.
+//!
+//! Dates are stored as ISO strings so SQLite comparisons and sorts are correct
+//! without a date type. Arithmetic uses the standard civil-from-days algorithm
+//! (Howard Hinnant), which is exact for the proleptic Gregorian calendar.
+
+use crate::error::{BookselfError, Result};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Today's date in the machine's local timezone, as `YYYY-MM-DD`.
+pub fn today() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    // Local offset, so a user at 02:00 IST on the 1st does not post to the previous day.
+    let offset = local_offset_seconds();
+    to_iso(civil_from_days((secs + offset).div_euclid(86_400)))
+}
+
+/// Validate an ISO date string and return it normalised.
+pub fn validate(value: &str) -> Result<String> {
+    let parsed = parse(value)
+        .ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}; expected YYYY-MM-DD")))?;
+    Ok(to_iso(parsed))
+}
+
+/// The previous calendar day.
+pub fn previous_day(value: &str) -> Result<String> {
+    let (y, m, d) = parse(value)
+        .ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}")))?;
+    Ok(to_iso(civil_from_days(days_from_civil(y, m, d) - 1)))
+}
+
+/// Add whole years to a date, clamping 29 February to the 28th.
+pub fn add_years(value: &str, years: i32) -> Result<String> {
+    let (y, m, d) = parse(value)
+        .ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}")))?;
+    let target_year = y + i64::from(years);
+    let day = if m == 2 && d == 29 && !is_leap_year(target_year) {
+        28
+    } else {
+        d
+    };
+    Ok(to_iso((target_year, m, day)))
+}
+
+/// 1 April of the Indian financial year that contains `reference`.
+pub fn fiscal_year_start_for(reference: &str) -> Result<String> {
+    let (y, m, _) = parse(reference)
+        .ok_or_else(|| BookselfError::validation(format!("invalid date {reference:?}")))?;
+    let year = if m >= 4 { y } else { y - 1 };
+    Ok(format!("{year:04}-04-01"))
+}
+
+/// True when the date falls inside `start..=end` (both ISO).
+pub fn within(value: &str, start: &str, end: &str) -> bool {
+    value >= start && value <= end
+}
+
+fn is_leap_year(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn parse(value: &str) -> Option<(i64, u32, u32)> {
+    let text = value.trim();
+    let mut parts = text.split('-');
+    let y: i64 = parts.next()?.parse().ok()?;
+    let m: u32 = parts.next()?.parse().ok()?;
+    let d: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&m) {
+        return None;
+    }
+    let max_day = days_in_month(y, m);
+    if !(1..=max_day).contains(&d) {
+        return None;
+    }
+    Some((y, m, d))
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        _ => 30,
+    }
+}
+
+fn to_iso((year, month, day): (i64, u32, u32)) -> String {
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Days since 1970-01-01 (may be negative).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let year_of_era = y - era * 400;
+    let month_prime = i64::from((month + 9) % 12);
+    let day_of_year = (153 * month_prime + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// Inverse of [`days_from_civil`].
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * month_prime + 2) / 5 + 1) as u32;
+    let month = if month_prime < 10 { month_prime + 3 } else { month_prime - 9 } as u32;
+    (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
+/// Best-effort local UTC offset in seconds. Falls back to 0 (UTC) when unknown.
+#[cfg(windows)]
+fn local_offset_seconds() -> i64 {
+    // Avoid a dependency just for this: Windows exposes the offset via C runtime
+    // time zone settings, which std does not surface. UTC is acceptable for a
+    // date-only value in the rare cases this matters.
+    0
+}
+
+#[cfg(not(windows))]
+fn local_offset_seconds() -> i64 {
+    // SAFETY: `localtime_r` writes into the provided struct and is thread-safe
+    // with separate buffers. `tm_gmtoff` is the offset east of UTC in seconds.
+    #[repr(C)]
+    struct Tm {
+        tm_sec: i32,
+        tm_min: i32,
+        tm_hour: i32,
+        tm_mday: i32,
+        tm_mon: i32,
+        tm_year: i32,
+        tm_wday: i32,
+        tm_yday: i32,
+        tm_isdst: i32,
+        tm_gmtoff: i64,
+        tm_zone: *const u8,
+    }
+    extern "C" {
+        fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
+        fn tzset();
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    unsafe {
+        tzset();
+        let mut buffer = std::mem::zeroed::<Tm>();
+        if localtime_r(&now, &mut buffer).is_null() {
+            0
+        } else {
+            buffer.tm_gmtoff
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_civil_days() {
+        for days in [-20_000_i64, -1, 0, 1, 19_000, 20_500] {
+            let (y, m, d) = civil_from_days(days);
+            assert_eq!(days_from_civil(y, m, d), days, "failed for {days}");
+        }
+    }
+
+    #[test]
+    fn validates_dates() {
+        assert!(validate("2026-04-01").is_ok());
+        assert!(validate("2026-02-29").is_err()); // 2026 is not a leap year
+        assert!(validate("2024-02-29").is_ok());
+        assert!(validate("2026-13-01").is_err());
+        assert!(validate("01-04-2026").is_err());
+    }
+
+    #[test]
+    fn computes_indian_financial_year_start() {
+        assert_eq!(fiscal_year_start_for("2026-12-26").unwrap(), "2026-04-01");
+        assert_eq!(fiscal_year_start_for("2026-01-15").unwrap(), "2025-04-01");
+        assert_eq!(fiscal_year_start_for("2026-04-01").unwrap(), "2026-04-01");
+    }
+
+    #[test]
+    fn adds_years_and_steps_back_a_day() {
+        assert_eq!(add_years("2026-04-01", 1).unwrap(), "2027-04-01");
+        assert_eq!(previous_day("2027-04-01").unwrap(), "2027-03-31");
+        assert_eq!(previous_day("2026-01-01").unwrap(), "2025-12-31");
+    }
+}

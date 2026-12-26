@@ -1,0 +1,203 @@
+//! Plain data structs shared by the engine and (later) the desktop app over IPC.
+
+use serde::{Deserialize, Serialize};
+
+/// Which side of a ledger an entry sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Debit,
+    Credit,
+}
+
+impl Side {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Debit => "debit",
+            Self::Credit => "credit",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "debit" | "dr" | "d" => Some(Self::Debit),
+            "credit" | "cr" | "c" => Some(Self::Credit),
+            _ => None,
+        }
+    }
+
+    pub fn opposite(&self) -> Self {
+        match self {
+            Self::Debit => Self::Credit,
+            Self::Credit => Self::Debit,
+        }
+    }
+}
+
+/// The eight voucher kinds Bookself supports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoucherType {
+    Sale,
+    Purchase,
+    Payment,
+    Receipt,
+    Contra,
+    Journal,
+    CreditNote,
+    DebitNote,
+}
+
+impl VoucherType {
+    pub const ALL: [VoucherType; 8] = [
+        Self::Sale,
+        Self::Purchase,
+        Self::Payment,
+        Self::Receipt,
+        Self::Contra,
+        Self::Journal,
+        Self::CreditNote,
+        Self::DebitNote,
+    ];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Sale => "sale",
+            Self::Purchase => "purchase",
+            Self::Payment => "payment",
+            Self::Receipt => "receipt",
+            Self::Contra => "contra",
+            Self::Journal => "journal",
+            Self::CreditNote => "credit_note",
+            Self::DebitNote => "debit_note",
+        }
+    }
+
+    /// Voucher number prefix, e.g. `SAL-0001`.
+    pub fn prefix(&self) -> &'static str {
+        match self {
+            Self::Sale => "SAL",
+            Self::Purchase => "PUR",
+            Self::Payment => "PMT",
+            Self::Receipt => "RCT",
+            Self::Contra => "CTR",
+            Self::Journal => "JRN",
+            Self::CreditNote => "CRN",
+            Self::DebitNote => "DBN",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "sale" => Some(Self::Sale),
+            "purchase" => Some(Self::Purchase),
+            "payment" => Some(Self::Payment),
+            "receipt" => Some(Self::Receipt),
+            "contra" => Some(Self::Contra),
+            "journal" => Some(Self::Journal),
+            "credit_note" | "creditnote" => Some(Self::CreditNote),
+            "debit_note" | "debitnote" => Some(Self::DebitNote),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Company {
+    pub id: i64,
+    pub name: String,
+    pub fiscal_year_start: String,
+    pub base_currency: String,
+    pub gstin: Option<String>,
+    pub state_code: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: i64,
+    pub name: String,
+    pub nature: String,
+    pub parent: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ledger {
+    pub id: i64,
+    pub company_id: i64,
+    pub name: String,
+    pub group_id: i64,
+    pub group_name: String,
+    pub nature: String,
+    /// Signed paise; positive means a debit balance.
+    pub opening_balance: i64,
+    pub gstin: Option<String>,
+    pub state_code: Option<String>,
+    pub is_bank: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub ledger_id: i64,
+    pub ledger_name: String,
+    pub side: Side,
+    /// Paise, always positive.
+    pub amount: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Voucher {
+    pub id: i64,
+    pub voucher_type: VoucherType,
+    pub number: String,
+    pub date: String,
+    pub narration: String,
+    pub entries: Vec<Entry>,
+}
+
+impl Voucher {
+    /// Total of the debit side (equal to the credit side for a valid voucher).
+    pub fn total(&self) -> i64 {
+        self.entries
+            .iter()
+            .filter(|e| e.side == Side::Debit)
+            .map(|e| e.amount)
+            .sum()
+    }
+}
+
+/// A ledger with its computed balance for a period.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LedgerBalance {
+    pub ledger_id: i64,
+    pub name: String,
+    pub group_name: String,
+    pub nature: String,
+    pub opening: i64,
+    pub debits: i64,
+    pub credits: i64,
+}
+
+impl LedgerBalance {
+    /// Signed closing balance in paise; positive = debit, negative = credit.
+    pub fn net(&self) -> i64 {
+        self.opening + self.debits - self.credits
+    }
+
+    pub fn debit_balance(&self) -> i64 {
+        self.net().max(0)
+    }
+
+    pub fn credit_balance(&self) -> i64 {
+        (-self.net()).max(0)
+    }
+
+    /// Movement on the debit side, ignoring the opening balance.
+    pub fn debit_movement(&self) -> i64 {
+        self.debits - self.credits
+    }
+
+    /// Movement on the credit side, ignoring the opening balance.
+    pub fn credit_movement(&self) -> i64 {
+        self.credits - self.debits
+    }
+}

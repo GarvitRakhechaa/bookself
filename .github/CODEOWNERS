@@ -1,0 +1,32 @@
+# CODEOWNERS - auto-assigns reviewers and gates sensitive paths.
+# Docs: https://docs.github.com/repos/managing-files/customizing-your-repository/about-code-owners
+# Rules: the last matching pattern wins.
+
+# Default: the lead reviews everything.
+*                                   @garvitrakhechaa
+
+# Docs and community files: any maintainer may review.
+/docs/                              @garvitrakhechaa
+*.md                                @garvitrakhechaa
+
+# Sensitive paths - require lead approval before merge. Workflows in particular
+# can execute arbitrary code with repo secrets.
+/.github/workflows/                 @garvitrakhechaa
+/.github/                           @garvitrakhechaa
+/.gitattributes                     @garvitrakhechaa
+/CODEOWNERS                         @garvitrakhechaa
+/LICENSE                            @garvitrakhechaa
+/NOTICE                             @garvitrakhechaa
+/SECURITY.md                        @garvitrakhechaa
+/Cargo.toml                         @garvitrakhechaa
+/Cargo.lock                         @garvitrakhechaa
+/rust-toolchain.toml                @garvitrakhechaa
+/deny.toml                          @garvitrakhechaa
+
+# Highest-risk modules: a bug here silently corrupts someone's books.
+/crates/bookself-core/src/money.rs      @garvitrakhechaa
+/crates/bookself-core/src/voucher.rs    @garvitrakhechaa
+/crates/bookself-core/src/schema.sql    @garvitrakhechaa
+/crates/bookself-core/src/db.rs         @garvitrakhechaa
+/crates/bookself-core/src/backup.rs     @garvitrakhechaa
+/crates/bookself-core/tests/            @garvitrakhechaa

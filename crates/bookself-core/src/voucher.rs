@@ -1,0 +1,750 @@
+//! Vouchers — the accounting core.
+//!
+//! Every voucher is a set of double-entry lines that must balance:
+//! `sum(debits) == sum(credits)`. Nothing is written unless that holds, so the
+//! books can never reach a state where the trial balance does not tally.
+//!
+//! Transfer convention: money flows **from** one account **to** another, so the
+//! source is credited and the destination is debited.
+
+use crate::chart;
+use crate::company::fiscal_year_range;
+use crate::dates;
+use crate::db;
+use crate::error::{BookselfError, Result};
+use crate::ledger;
+use crate::models::{Company, Entry, Side, Voucher, VoucherType};
+use rusqlite::{params, Connection, OptionalExtension};
+
+/// One internal voucher line (ledger already resolved to an id).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Line {
+    pub ledger_id: i64,
+    pub side: Side,
+    /// Paise, always positive.
+    pub amount: i64,
+}
+
+/// A voucher ready to be validated and written.
+#[derive(Debug, Clone)]
+pub struct NewVoucher<'a> {
+    pub kind: VoucherType,
+    pub date: Option<&'a str>,
+    pub narration: &'a str,
+    pub number: Option<&'a str>,
+    pub lines: Vec<Line>,
+}
+
+/// Result of posting: the stored voucher plus any notes the UI should show
+/// (e.g. "created new ledger", "assumed intra-state supply").
+#[derive(Debug, Clone)]
+pub struct Posted {
+    pub voucher: Voucher,
+    pub notes: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// validation + persistence
+// ---------------------------------------------------------------------------
+
+/// Post a voucher. This is the single write path for `voucher_entry` rows.
+pub fn post(conn: &Connection, company: &Company, input: &NewVoucher<'_>) -> Result<Voucher> {
+    insert(
+        conn,
+        company,
+        input.kind,
+        input.date,
+        input.narration,
+        input.number,
+        &input.lines,
+    )
+}
+
+fn insert(
+    conn: &Connection,
+    company: &Company,
+    kind: VoucherType,
+    date: Option<&str>,
+    narration: &str,
+    number: Option<&str>,
+    lines: &[Line],
+) -> Result<Voucher> {
+    let date = match date {
+        Some(value) if !value.trim().is_empty() => dates::validate(value)?,
+        _ => dates::today(),
+    };
+
+    let (fy_start, fy_end) = fiscal_year_range(company)?;
+    if !dates::within(&date, &fy_start, &fy_end) {
+        return Err(BookselfError::validation(format!(
+            "voucher date {date} is outside the financial year {fy_start}..{fy_end} of {:?}. \
+             Create a company for that year, or post a date inside the current financial year.",
+            company.name
+        )));
+    }
+
+    if lines.len() < 2 {
+        return Err(BookselfError::validation(
+            "a voucher needs at least two lines (one debit, one credit)",
+        ));
+    }
+
+    let mut seen: Vec<(i64, Side)> = Vec::with_capacity(lines.len());
+    let mut total_debit: i128 = 0;
+    let mut total_credit: i128 = 0;
+    for line in lines {
+        if line.amount <= 0 {
+            return Err(BookselfError::validation(
+                "every line amount must be greater than zero (use the opposite side, not a negative amount)",
+            ));
+        }
+        if seen.contains(&(line.ledger_id, line.side)) {
+            return Err(BookselfError::validation(
+                "the same ledger appears twice on one side; net those lines into one",
+            ));
+        }
+        seen.push((line.ledger_id, line.side));
+        match line.side {
+            Side::Debit => total_debit += i128::from(line.amount),
+            Side::Credit => total_credit += i128::from(line.amount),
+        }
+    }
+
+    if total_debit != total_credit {
+        return Err(BookselfError::validation(format!(
+            "voucher does not balance: debits {} != credits {} (difference {}). \
+             Every voucher must balance.",
+            crate::money::format_amount(total_debit as i64),
+            crate::money::format_amount(total_credit as i64),
+            crate::money::format_amount((total_debit - total_credit).unsigned_abs() as i64)
+        )));
+    }
+
+    let number = match number.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(explicit) => explicit.to_string(),
+        None => next_number(conn, company.id, kind, &fy_start, &fy_end)?,
+    };
+
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "INSERT INTO voucher (company_id, voucher_type, number, date, narration, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![company.id, kind.as_str(), number, date, narration, db::now_iso()],
+    )
+    .map_err(|e| match e {
+        rusqlite::Error::SqliteFailure(err, _)
+            if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            BookselfError::Duplicate(format!(
+                "voucher number {number:?} already exists for {}",
+                kind.as_str()
+            ))
+        }
+        other => BookselfError::Db(other),
+    })?;
+    let voucher_id = tx.last_insert_rowid();
+
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO voucher_entry (voucher_id, ledger_id, side, amount, position)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        for (position, line) in lines.iter().enumerate() {
+            stmt.execute(params![
+                voucher_id,
+                line.ledger_id,
+                line.side.as_str(),
+                line.amount,
+                position as i64
+            ])?;
+        }
+    }
+
+    tx.commit()?;
+    fetch(conn, voucher_id)
+}
+
+/// Next number for a voucher type inside the financial year, e.g. `SAL-0007`.
+fn next_number(
+    conn: &Connection,
+    company_id: i64,
+    kind: VoucherType,
+    start: &str,
+    end: &str,
+) -> Result<String> {
+    let mut stmt = conn.prepare(
+        "SELECT number FROM voucher
+         WHERE company_id = ?1 AND voucher_type = ?2 AND date BETWEEN ?3 AND ?4",
+    )?;
+    let rows = stmt.query_map(params![company_id, kind.as_str(), start, end], |row| {
+        row.get::<_, String>(0)
+    })?;
+
+    let mut highest = 0_i64;
+    for number in rows {
+        let number = number?;
+        if let Some((_, suffix)) = number.rsplit_once('-') {
+            if let Ok(value) = suffix.parse::<i64>() {
+                highest = highest.max(value);
+            }
+        }
+    }
+    Ok(format!("{}-{:04}", kind.prefix(), highest + 1))
+}
+
+fn map_entry_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
+    let side: String = row.get("side")?;
+    Ok(Entry {
+        ledger_id: row.get("ledger_id")?,
+        ledger_name: row.get("ledger_name")?,
+        side: Side::parse(&side).unwrap_or(Side::Debit),
+        amount: row.get("amount")?,
+    })
+}
+
+fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
+    let mut voucher = conn.query_row(
+        "SELECT id, voucher_type, number, date, narration FROM voucher WHERE id = ?1",
+        [voucher_id],
+        |row| {
+            let kind: String = row.get("voucher_type")?;
+            Ok(Voucher {
+                id: row.get("id")?,
+                voucher_type: VoucherType::parse(&kind).unwrap_or(VoucherType::Journal),
+                number: row.get("number")?,
+                date: row.get("date")?,
+                narration: row.get("narration")?,
+                entries: Vec::new(),
+            })
+        },
+    )?;
+
+    let mut stmt = conn.prepare(
+        "SELECT e.ledger_id, l.name AS ledger_name, e.side, e.amount
+         FROM voucher_entry e JOIN ledger l ON l.id = e.ledger_id
+         WHERE e.voucher_id = ?1 ORDER BY e.position, e.id",
+    )?;
+    let entries = stmt.query_map([voucher_id], map_entry_row)?;
+    voucher.entries = entries.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(voucher)
+}
+
+// ---------------------------------------------------------------------------
+// GST helpers
+// ---------------------------------------------------------------------------
+
+/// GST amount in paise for a taxable value, rounded half-up.
+/// `rate_bp` is basis points: 1800 = 18%, 1250 = 12.5%.
+pub fn tax_for(taxable: i64, rate_bp: i64) -> i64 {
+    if taxable <= 0 || rate_bp <= 0 {
+        return 0;
+    }
+    let numerator = i128::from(taxable) * i128::from(rate_bp) + 5_000;
+    (numerator / 10_000) as i64
+}
+
+/// Split total tax into `(cgst, sgst)`; an odd paisa goes to SGST, never lost.
+pub fn split_cgst_sgst(total_tax: i64) -> (i64, i64) {
+    let cgst = total_tax / 2;
+    (cgst, total_tax - cgst)
+}
+
+/// Decide whether a supply is intra-state (CGST + SGST) or inter-state (IGST).
+fn is_intra_state(company: &Company, party_state: Option<&str>, place_of_supply: Option<&str>) -> (bool, Option<String>) {
+    let buyer = place_of_supply
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(party_state);
+    match (company.state_code.as_deref(), buyer) {
+        (Some(seller), Some(buyer)) => (seller == buyer, None),
+        _ => (
+            true,
+            Some(
+                "company or party GST state code is missing — assuming an intra-state supply \
+                 (CGST + SGST). Set state codes in the company and ledger screens."
+                    .to_string(),
+            ),
+        ),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// business-level builders
+// ---------------------------------------------------------------------------
+
+/// Input for [`sale`].
+#[derive(Debug, Clone)]
+pub struct SaleInput<'a> {
+    pub party: &'a str,
+    /// Taxable value in paise.
+    pub taxable: i64,
+    /// GST rate in basis points (1800 = 18%). Zero means no tax lines.
+    pub gst_rate_bp: i64,
+    pub place_of_supply: Option<&'a str>,
+    pub sales_ledger: Option<&'a str>,
+    pub party_gstin: Option<&'a str>,
+    pub date: Option<&'a str>,
+    pub narration: &'a str,
+    pub number: Option<&'a str>,
+}
+
+impl Default for SaleInput<'_> {
+    fn default() -> Self {
+        Self {
+            party: "",
+            taxable: 0,
+            gst_rate_bp: 1800,
+            place_of_supply: None,
+            sales_ledger: None,
+            party_gstin: None,
+            date: None,
+            narration: "",
+            number: None,
+        }
+    }
+}
+
+/// Input for [`purchase`].
+#[derive(Debug, Clone)]
+pub struct PurchaseInput<'a> {
+    pub supplier: &'a str,
+    pub taxable: i64,
+    pub gst_rate_bp: i64,
+    pub place_of_supply: Option<&'a str>,
+    pub purchase_ledger: Option<&'a str>,
+    pub supplier_gstin: Option<&'a str>,
+    pub date: Option<&'a str>,
+    pub narration: &'a str,
+    pub number: Option<&'a str>,
+}
+
+impl Default for PurchaseInput<'_> {
+    fn default() -> Self {
+        Self {
+            supplier: "",
+            taxable: 0,
+            gst_rate_bp: 1800,
+            place_of_supply: None,
+            purchase_ledger: None,
+            supplier_gstin: None,
+            date: None,
+            narration: "",
+            number: None,
+        }
+    }
+}
+
+/// Input for [`payment`], [`receipt`] and [`contra`].
+#[derive(Debug, Clone)]
+pub struct TransferInput<'a> {
+    /// Money leaves this account (it is credited).
+    pub from: &'a str,
+    /// Money reaches this account (it is debited).
+    pub to: &'a str,
+    pub amount: i64,
+    pub date: Option<&'a str>,
+    pub narration: &'a str,
+    pub number: Option<&'a str>,
+}
+
+impl Default for TransferInput<'_> {
+    fn default() -> Self {
+        Self {
+            from: "",
+            to: "",
+            amount: 0,
+            date: None,
+            narration: "",
+            number: None,
+        }
+    }
+}
+
+/// Input for [`journal`].
+#[derive(Debug, Clone)]
+pub struct JournalInput<'a> {
+    pub debit: &'a str,
+    pub credit: &'a str,
+    pub amount: i64,
+    pub date: Option<&'a str>,
+    pub narration: &'a str,
+    pub number: Option<&'a str>,
+}
+
+impl Default for JournalInput<'_> {
+    fn default() -> Self {
+        Self {
+            debit: "",
+            credit: "",
+            amount: 0,
+            date: None,
+            narration: "",
+            number: None,
+        }
+    }
+}
+
+/// A ledger line supplied by name (used by the generic multi-line poster).
+#[derive(Debug, Clone)]
+pub struct LineInput<'a> {
+    pub ledger: &'a str,
+    pub side: Side,
+    pub amount: i64,
+}
+
+/// Sales invoice: party **Dr** (total), Sales **Cr** (taxable), GST output **Cr**.
+pub fn sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Result<Posted> {
+    let party = input.party.trim();
+    if party.is_empty() {
+        return Err(BookselfError::validation("party (customer) name is required"));
+    }
+    if input.taxable <= 0 {
+        return Err(BookselfError::validation("amount must be greater than zero"));
+    }
+
+    let mut notes = Vec::new();
+    let (party_ledger, created) = ledger::ensure(
+        conn,
+        company.id,
+        party,
+        chart::GROUP_DEBTORS,
+        input.place_of_supply,
+        input.party_gstin,
+    )?;
+    if created {
+        notes.push(format!("created new ledger {party:?} under Sundry Debtors"));
+    }
+
+    let sales = ledger::get(
+        conn,
+        company.id,
+        input.sales_ledger.unwrap_or(chart::LEDGER_SALES),
+    )?;
+
+    let tax = tax_for(input.taxable, input.gst_rate_bp);
+    let mut lines = vec![
+        Line {
+            ledger_id: party_ledger.id,
+            side: Side::Debit,
+            amount: input.taxable + tax,
+        },
+        Line {
+            ledger_id: sales.id,
+            side: Side::Credit,
+            amount: input.taxable,
+        },
+    ];
+
+    if tax > 0 {
+        let (intra, note) = is_intra_state(company, party_ledger.state_code.as_deref(), input.place_of_supply);
+        if let Some(note) = note {
+            notes.push(note);
+        }
+        if intra {
+            let (cgst, sgst) = split_cgst_sgst(tax);
+            for (name, amount) in [
+                (chart::LEDGER_CGST_OUTPUT, cgst),
+                (chart::LEDGER_SGST_OUTPUT, sgst),
+            ] {
+                if amount > 0 {
+                    lines.push(Line {
+                        ledger_id: ledger::get(conn, company.id, name)?.id,
+                        side: Side::Credit,
+                        amount,
+                    });
+                }
+            }
+        } else {
+            lines.push(Line {
+                ledger_id: ledger::get(conn, company.id, chart::LEDGER_IGST_OUTPUT)?.id,
+                side: Side::Credit,
+                amount: tax,
+            });
+        }
+    }
+
+    let voucher = insert(
+        conn,
+        company,
+        VoucherType::Sale,
+        input.date,
+        input.narration,
+        input.number,
+        &lines,
+    )?;
+    Ok(Posted { voucher, notes })
+}
+
+/// Purchase bill: Purchase **Dr** (taxable), GST input **Dr**, supplier **Cr** (total).
+pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>) -> Result<Posted> {
+    let supplier = input.supplier.trim();
+    if supplier.is_empty() {
+        return Err(BookselfError::validation("supplier name is required"));
+    }
+    if input.taxable <= 0 {
+        return Err(BookselfError::validation("amount must be greater than zero"));
+    }
+
+    let mut notes = Vec::new();
+    let (supplier_ledger, created) = ledger::ensure(
+        conn,
+        company.id,
+        supplier,
+        chart::GROUP_CREDITORS,
+        input.place_of_supply,
+        input.supplier_gstin,
+    )?;
+    if created {
+        notes.push(format!(
+            "created new ledger {supplier:?} under Sundry Creditors"
+        ));
+    }
+
+    let purchases = ledger::get(
+        conn,
+        company.id,
+        input.purchase_ledger.unwrap_or(chart::LEDGER_PURCHASE),
+    )?;
+
+    let tax = tax_for(input.taxable, input.gst_rate_bp);
+    let mut lines = vec![
+        Line {
+            ledger_id: purchases.id,
+            side: Side::Debit,
+            amount: input.taxable,
+        },
+        Line {
+            ledger_id: supplier_ledger.id,
+            side: Side::Credit,
+            amount: input.taxable + tax,
+        },
+    ];
+
+    if tax > 0 {
+        let (intra, note) = is_intra_state(company, supplier_ledger.state_code.as_deref(), input.place_of_supply);
+        if let Some(note) = note {
+            notes.push(note);
+        }
+        if intra {
+            let (cgst, sgst) = split_cgst_sgst(tax);
+            for (name, amount) in [
+                (chart::LEDGER_CGST_INPUT, cgst),
+                (chart::LEDGER_SGST_INPUT, sgst),
+            ] {
+                if amount > 0 {
+                    lines.push(Line {
+                        ledger_id: ledger::get(conn, company.id, name)?.id,
+                        side: Side::Debit,
+                        amount,
+                    });
+                }
+            }
+        } else {
+            lines.push(Line {
+                ledger_id: ledger::get(conn, company.id, chart::LEDGER_IGST_INPUT)?.id,
+                side: Side::Debit,
+                amount: tax,
+            });
+        }
+    }
+
+    let voucher = insert(
+        conn,
+        company,
+        VoucherType::Purchase,
+        input.date,
+        input.narration,
+        input.number,
+        &lines,
+    )?;
+    Ok(Posted { voucher, notes })
+}
+
+fn transfer_with_kind(
+    conn: &Connection,
+    company: &Company,
+    kind: VoucherType,
+    input: &TransferInput<'_>,
+) -> Result<Posted> {
+    if input.amount <= 0 {
+        return Err(BookselfError::validation("amount must be greater than zero"));
+    }
+    let source = ledger::get(conn, company.id, input.from)?;
+    let destination = ledger::get(conn, company.id, input.to)?;
+    if source.id == destination.id {
+        return Err(BookselfError::validation(
+            "from and to accounts must be different",
+        ));
+    }
+
+    let lines = vec![
+        Line {
+            ledger_id: source.id,
+            side: Side::Credit,
+            amount: input.amount,
+        },
+        Line {
+            ledger_id: destination.id,
+            side: Side::Debit,
+            amount: input.amount,
+        },
+    ];
+    let voucher = insert(
+        conn,
+        company,
+        kind,
+        input.date,
+        input.narration,
+        input.number,
+        &lines,
+    )?;
+    Ok(Posted {
+        voucher,
+        notes: Vec::new(),
+    })
+}
+
+/// Pay money out: `from` is credited (e.g. Bank), `to` is debited (e.g. a creditor).
+pub fn payment(conn: &Connection, company: &Company, input: &TransferInput<'_>) -> Result<Posted> {
+    transfer_with_kind(conn, company, VoucherType::Payment, input)
+}
+
+/// Receive money: `from` is credited (a debtor), `to` is debited (Cash/Bank).
+pub fn receipt(conn: &Connection, company: &Company, input: &TransferInput<'_>) -> Result<Posted> {
+    transfer_with_kind(conn, company, VoucherType::Receipt, input)
+}
+
+/// Cash ↔ bank movement.
+pub fn contra(conn: &Connection, company: &Company, input: &TransferInput<'_>) -> Result<Posted> {
+    transfer_with_kind(conn, company, VoucherType::Contra, input)
+}
+
+/// Two-line adjustment entry.
+pub fn journal(conn: &Connection, company: &Company, input: &JournalInput<'_>) -> Result<Posted> {
+    if input.amount <= 0 {
+        return Err(BookselfError::validation("amount must be greater than zero"));
+    }
+    let debit = ledger::get(conn, company.id, input.debit)?;
+    let credit = ledger::get(conn, company.id, input.credit)?;
+    if debit.id == credit.id {
+        return Err(BookselfError::validation(
+            "debit and credit ledgers must be different",
+        ));
+    }
+
+    let lines = vec![
+        Line {
+            ledger_id: debit.id,
+            side: Side::Debit,
+            amount: input.amount,
+        },
+        Line {
+            ledger_id: credit.id,
+            side: Side::Credit,
+            amount: input.amount,
+        },
+    ];
+    let voucher = insert(
+        conn,
+        company,
+        VoucherType::Journal,
+        input.date,
+        input.narration,
+        input.number,
+        &lines,
+    )?;
+    Ok(Posted {
+        voucher,
+        notes: Vec::new(),
+    })
+}
+
+/// Post an arbitrary multi-line voucher by ledger name. Unknown ledgers are an
+/// error here — the desktop "advanced" screen should not silently invent accounts.
+pub fn post_lines(
+    conn: &Connection,
+    company: &Company,
+    kind: VoucherType,
+    date: Option<&str>,
+    narration: &str,
+    number: Option<&str>,
+    lines: &[LineInput<'_>],
+) -> Result<Voucher> {
+    let mut resolved = Vec::with_capacity(lines.len());
+    for line in lines {
+        let ledger = ledger::get(conn, company.id, line.ledger)?;
+        resolved.push(Line {
+            ledger_id: ledger.id,
+            side: line.side,
+            amount: line.amount,
+        });
+    }
+    insert(conn, company, kind, date, narration, number, &resolved)
+}
+
+// ---------------------------------------------------------------------------
+// querying
+// ---------------------------------------------------------------------------
+
+/// Filter for [`list`]. All fields optional.
+#[derive(Debug, Clone, Default)]
+pub struct VoucherFilter<'a> {
+    pub kind: Option<VoucherType>,
+    pub date_from: Option<&'a str>,
+    pub date_to: Option<&'a str>,
+    pub limit: Option<i64>,
+}
+
+pub fn list(conn: &Connection, company_id: i64, filter: &VoucherFilter<'_>) -> Result<Vec<Voucher>> {
+    let mut sql = String::from("SELECT id FROM voucher WHERE company_id = ?1");
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(company_id)];
+
+    if let Some(kind) = filter.kind {
+        sql.push_str(&format!(" AND voucher_type = ?{}", args.len() + 1));
+        args.push(Box::new(kind.as_str().to_string()));
+    }
+    if let Some(from) = filter.date_from.filter(|s| !s.is_empty()) {
+        sql.push_str(&format!(" AND date >= ?{}", args.len() + 1));
+        args.push(Box::new(dates::validate(from)?));
+    }
+    if let Some(to) = filter.date_to.filter(|s| !s.is_empty()) {
+        sql.push_str(&format!(" AND date <= ?{}", args.len() + 1));
+        args.push(Box::new(dates::validate(to)?));
+    }
+    sql.push_str(" ORDER BY date, id");
+    if let Some(limit) = filter.limit {
+        sql.push_str(&format!(" LIMIT ?{}", args.len() + 1));
+        args.push(Box::new(limit));
+    }
+
+    let mut stmt = conn.prepare(&sql)?;
+    let params: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
+    let ids = stmt.query_map(params.as_slice(), |row| row.get::<_, i64>(0))?;
+    let mut vouchers = Vec::new();
+    for id in ids {
+        vouchers.push(fetch(conn, id?)?);
+    }
+    Ok(vouchers)
+}
+
+pub fn get_by_number(conn: &Connection, company_id: i64, number: &str) -> Result<Voucher> {
+    let id = conn
+        .query_row(
+            "SELECT id FROM voucher WHERE company_id = ?1 AND number = ?2 COLLATE NOCASE",
+            params![company_id, number.trim()],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .ok_or_else(|| BookselfError::not_found(format!("voucher {number:?} not found")))?;
+    fetch(conn, id)
+}
+
+/// Count of vouchers in a company (dashboard figure).
+pub fn count(conn: &Connection, company_id: i64) -> Result<i64> {
+    let count = conn.query_row(
+        "SELECT COUNT(*) FROM voucher WHERE company_id = ?1",
+        [company_id],
+        |row| row.get(0),
+    )?;
+    Ok(count)
+}

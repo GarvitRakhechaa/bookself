@@ -1,0 +1,10 @@
+{
+  "type": "journal",
+  "date": "2026-04-30",
+  "narration": "April salary, TDS withheld",
+  "entries": [
+    { "ledger": "Salary", "side": "debit", "amount": "45000" },
+    { "ledger": "TDS Payable", "side": "credit", "amount": "5000" },
+    { "ledger": "Bank", "side": "credit", "amount": "40000" }
+  ]
+}

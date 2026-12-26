@@ -1,0 +1,102 @@
+//! The standard chart of accounts, modelled on how Indian accountants work.
+//!
+//! Groups follow the familiar tree (Capital Account, Current Assets, Sundry
+//! Debtors, Duties & Taxes, …) because that is what a CA expects to see. Each
+//! group carries a [`nature`](GroupNature) that decides how the balance sheet and
+//! P&L read it:
+//!
+//! * `asset`     — debit balance  = value owned
+//! * `expense`   — debit balance  = cost incurred
+//! * `liability` — credit balance = amount owed
+//! * `equity`    — credit balance = owner's stake
+//! * `income`    — credit balance = revenue earned
+
+/// Accounting family of an account group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nature {
+    Asset,
+    Liability,
+    Equity,
+    Income,
+    Expense,
+}
+
+impl Nature {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Asset => "asset",
+            Self::Liability => "liability",
+            Self::Equity => "equity",
+            Self::Income => "income",
+            Self::Expense => "expense",
+        }
+    }
+}
+
+/// `(name, parent, nature)` in display order — parents before children.
+pub const STANDARD_GROUPS: &[(&str, Option<&str>, Nature)] = &[
+    ("Capital Account", None, Nature::Equity),
+    ("Loans (Liability)", None, Nature::Liability),
+    ("Current Liabilities", None, Nature::Liability),
+    ("Duties & Taxes", Some("Current Liabilities"), Nature::Liability),
+    ("Provisions", Some("Current Liabilities"), Nature::Liability),
+    ("Sundry Creditors", Some("Current Liabilities"), Nature::Liability),
+    ("Bank OD A/c", Some("Current Liabilities"), Nature::Liability),
+    ("Fixed Assets", None, Nature::Asset),
+    ("Investments", None, Nature::Asset),
+    ("Current Assets", None, Nature::Asset),
+    ("Cash-in-Hand", Some("Current Assets"), Nature::Asset),
+    ("Bank Accounts", Some("Current Assets"), Nature::Asset),
+    ("Sundry Debtors", Some("Current Assets"), Nature::Asset),
+    ("Stock-in-Hand", Some("Current Assets"), Nature::Asset),
+    ("Loans & Advances (Asset)", Some("Current Assets"), Nature::Asset),
+    ("Sales Accounts", None, Nature::Income),
+    ("Direct Incomes", None, Nature::Income),
+    ("Indirect Incomes", None, Nature::Income),
+    ("Purchase Accounts", None, Nature::Expense),
+    ("Direct Expenses", None, Nature::Expense),
+    ("Indirect Expenses", None, Nature::Expense),
+];
+
+/// Ledgers created for every new company: `(ledger name, group name)`.
+pub const DEFAULT_LEDGERS: &[(&str, &str)] = &[
+    ("Cash", "Cash-in-Hand"),
+    ("Bank", "Bank Accounts"),
+    ("Capital", "Capital Account"),
+    ("Sales A/c", "Sales Accounts"),
+    ("Purchase A/c", "Purchase Accounts"),
+    ("CGST Output", "Duties & Taxes"),
+    ("SGST Output", "Duties & Taxes"),
+    ("IGST Output", "Duties & Taxes"),
+    ("CGST Input", "Duties & Taxes"),
+    ("SGST Input", "Duties & Taxes"),
+    ("IGST Input", "Duties & Taxes"),
+    ("Round Off", "Indirect Expenses"),
+];
+
+/// Well-known ledger names used by the voucher builders.
+pub const LEDGER_SALES: &str = "Sales A/c";
+pub const LEDGER_PURCHASE: &str = "Purchase A/c";
+pub const LEDGER_CGST_OUTPUT: &str = "CGST Output";
+pub const LEDGER_SGST_OUTPUT: &str = "SGST Output";
+pub const LEDGER_IGST_OUTPUT: &str = "IGST Output";
+pub const LEDGER_CGST_INPUT: &str = "CGST Input";
+pub const LEDGER_SGST_INPUT: &str = "SGST Input";
+pub const LEDGER_IGST_INPUT: &str = "IGST Input";
+
+pub const GROUP_DEBTORS: &str = "Sundry Debtors";
+pub const GROUP_CREDITORS: &str = "Sundry Creditors";
+pub const GROUP_DUTIES: &str = "Duties & Taxes";
+
+/// Look up a standard group's nature by name (case-sensitive, as seeded).
+pub fn nature_of(group_name: &str) -> Option<Nature> {
+    STANDARD_GROUPS
+        .iter()
+        .find(|(name, _, _)| *name == group_name)
+        .map(|(_, _, nature)| *nature)
+}
+
+/// All standard group names, for validation messages.
+pub fn group_names() -> Vec<&'static str> {
+    STANDARD_GROUPS.iter().map(|(name, _, _)| *name).collect()
+}

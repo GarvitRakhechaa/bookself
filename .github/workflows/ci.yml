@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --workspace --all-targets --all-features
+      - name: Run tests
+        run: cargo test --workspace --all-features
+      - name: Run doc tests
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --workspace --doc
+
+  build:
+    name: Release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --workspace --release --locked
+      - name: Check the engine crate has no UI or network dependencies
+        run: |
+          python3 - <<'PY'
+          import tomllib, sys
+          data = tomllib.load(open("crates/bookself-core/Cargo.toml", "rb"))
+          deps = sorted(data["dependencies"])
+          allowed = {"rusqlite", "serde", "thiserror"}
+          extra = [d for d in deps if d.split()[0].strip('"') not in allowed]
+          print("engine dependencies:", deps)
+          if extra:
+              sys.exit(f"bookself-core must stay UI-free and network-free; found {extra}")
+          PY
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookself-linux-release
+          path: target/release/libbookself_core* 
+
+  ci-success:
+    name: CI success
+    if: always()
+    needs: [fmt, clippy, test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any required job failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - run: echo "All required checks passed."

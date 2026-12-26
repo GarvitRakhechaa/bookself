@@ -1,0 +1,71 @@
+# Changelog
+
+All notable changes to Bookself are documented here.
+
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ·
+Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Planned
+- Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,
+  report viewer, settings with backups and "Check my books".
+- Windows `.msi`/`.exe` installer, macOS `.dmg`, Linux AppImage (Phase 2).
+- Tally XML/CSV import, outstanding receivables, year-end carry-forward (v0.3).
+
+## [0.2.0] - 2026-12-26
+
+**The accounting engine is rewritten in Rust and becomes the product's foundation.**
+The v0.1 Python CLI is removed; the domain model, rules and expected figures carry over
+one-to-one, verified test by test.
+
+### Added
+- `bookself-core` crate (workspace `crates/bookself-core`), UI-free and network-free:
+  - money as `i64` paise with exact parsing (`parse_amount`) and Indian digit grouping
+  - companies seeded with 21 standard groups and 12 default ledgers, GSTIN + state code
+  - ledgers with signed opening balances and party GST state
+  - vouchers: sale, purchase, payment, receipt, contra, journal, plus arbitrary
+    multi-line posting — every post atomic and balance-enforced
+  - GST: `gst_rate_bp` splits CGST + SGST intra-state and IGST inter-state, with the odd
+    paisa assigned to SGST instead of being lost
+  - reports: trial balance, day book, ledger statement, P&L, balance sheet, GST summary,
+    and a dashboard `snapshot`
+  - offline safety: `VACUUM INTO` backups with rotation, safe restore (keeps a
+    pre-restore copy and clears stale WAL sidecars), and `integrity::doctor` checks
+  - platform data/config paths (`%APPDATA%\Bookself`, `~/Library/Application Support`,
+    `~/.local/share/bookself`) with a `BOOKSELF_DATA_DIR` override
+- Date handling without a calendar dependency: ISO dates, civil-day arithmetic,
+  Indian financial year (1 April), leap-year aware.
+- JSON-serialisable models (serde) ready for the desktop IPC boundary.
+- CI for Rust: `fmt`, `clippy -D warnings`, test matrix on Linux/macOS/Windows, release
+  build, plus a guard that fails if the engine gains a UI or network dependency.
+- `cargo deny` policy (licences, advisories, sources) and RustSec `cargo audit`.
+- Setup and test scripts for Windows (with MSVC/Rust preflight) and macOS/Linux.
+- [ADR-004](docs/adr/0004-rust-core-and-egui.md): Rust for the engine, egui for the first
+  desktop UI, and why the engine stays shell-agnostic.
+- [docs/offline-first.md](docs/offline-first.md): the data-ownership and backup model.
+
+### Changed
+- Repository is now a Cargo workspace; `docs/architecture.md` and the contributor guide
+  describe the Rust layout and commands.
+- Dependencies are limited to `rusqlite` (bundled SQLite), `serde` and `thiserror`, and
+  CI enforces that allow-list.
+
+### Removed
+- The v0.1 Python implementation, its CLI and its `docker/` folder. No CLI is shipped:
+  Bookself is a desktop application.
+
+### Known limitations
+- No desktop window yet (Phase 2): the engine is exercised through its test suite.
+- No Tally import, inventory, payroll or e-invoicing.
+- One financial year per company; year-end closing entries are manual.
+- GST: no reverse charge, exempt/nil-rated supplies, cess, HSN or GSTR exports.
+
+## [0.1.0] - 2026-12-26
+
+First public release: a Python CLI proving the accounting model (vouchers, GST split,
+trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
+
+[Unreleased]: https://github.com/garvitrakhechaa/bookself/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/garvitrakhechaa/bookself/releases/tag/v0.2.0
+[0.1.0]: https://github.com/garvitrakhechaa/bookself/releases/tag/v0.1.0

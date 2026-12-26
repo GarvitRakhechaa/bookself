@@ -1,0 +1,23 @@
+[package]
+name = "bookself-core"
+description = "Double-entry accounting engine for Indian businesses — vouchers, ledgers, GST and reports. No UI, no network."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# The only non-trivial dependency: SQLite, compiled in so the desktop app ships
+# without requiring anything on the user's machine.
+rusqlite = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lib]
+name = "bookself_core"
+path = "src/lib.rs"

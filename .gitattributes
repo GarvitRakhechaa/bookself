@@ -1,0 +1,21 @@
+# Normalise line endings so CI on Windows/macOS/Linux agrees with your machine.
+* text=auto eol=lf
+
+*.py    text diff=python
+*.md    text
+*.yml   text
+*.yaml  text
+*.json  text
+Makefile text
+*.ps1   text eol=crlf
+*.sh    text eol=lf
+
+*.db        binary
+*.png       binary
+*.jpg       binary
+*.pdf       binary
+
+# Release artifacts
+dist/*      export-ignore
+tests/*     export-ignore
+docs/*      export-ignore

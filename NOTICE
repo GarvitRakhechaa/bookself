@@ -1,0 +1,14 @@
+Bookself
+Copyright 2026 Bookself contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Bookself is an independent open source project. It is not affiliated with,
+endorsed by, or derived from the source code of Tally Solutions Pvt. Ltd.
+"Tally", "TallyPrime", "Tally.ERP 9" and related marks are trademarks of
+Tally Solutions Pvt. Ltd. They are used here, if at all, only in a descriptive
+sense to identify the class of accounting software this project addresses.
+
+Bookself contains no third-party runtime dependencies. Development-only
+dependencies (pytest, ruff, mypy) are listed in pyproject.toml under the
+optional "dev" extra and are not distributed with Bookself.

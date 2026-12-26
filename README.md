@@ -1,0 +1,151 @@
+[![CI](https://github.com/garvitrakhechaa/bookself/actions/workflows/ci.yml/badge.svg)](https://github.com/garvitrakhechaa/bookself/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](rust-toolchain.toml)
+
+# Bookself 🧾
+
+**Open source, offline-first accounting for Indian businesses — a desktop app, not a cloud service.**
+
+Double-entry bookkeeping, GST-aware vouchers and real financial reports, running on
+your own PC. Your books live in a single SQLite file you own and can copy, back up,
+or keep on a pen drive. No login, no subscription, no internet connection required.
+
+> Pronounced **"book-shelf"** (the spelling keeps the package name unique).
+> Bookself is an independent project. It is **not affiliated with, endorsed by, or
+> derived from Tally Solutions Pvt. Ltd.** "Tally", "TallyPrime" and "Tally.ERP 9"
+> are trademarks of their respective owners.
+
+## Status
+
+| Part | State |
+|---|---|
+| **Accounting engine** (`crates/bookself-core`) | ✅ **Ready** — vouchers, GST, reports, backups, integrity checks, full test suite |
+| **Desktop UI** (`crates/bookself-app`, egui) | 🚧 **Phase 2** — in progress |
+| Installer (`.msi` / `.exe`) | 🚧 Phase 2 |
+
+This is an early alpha. The engine is where correctness matters, so it was built and
+verified first; the window comes next. See [ROADMAP.md](ROADMAP.md).
+
+## Why another accounting tool?
+
+- **Tally-class workflows are expensive and closed.** Small Indian businesses and CA
+  firms deserve an auditable, scriptable option.
+- **Existing open source accounting is Western-first** — no CGST/SGST/IGST split, no
+  Indian financial year, no lakh/crore formatting.
+- **Spreadsheets break.** A tool that refuses to post an unbalanced voucher is worth
+  more than one that lets you.
+
+## The three invariants
+
+Everything in the codebase exists to protect these:
+
+1. **Every voucher balances.** `sum(debits) == sum(credits)` is checked before anything
+   is written; a failed post leaves no half-written voucher.
+2. **Money is never a float.** Every amount is an `i64` number of paise, end to end.
+   Display uses Indian grouping: `₹12,34,567.89`.
+3. **A company can only post inside its financial year** (1 April → 31 March by default).
+
+## Offline-first, by construction
+
+| | |
+|---|---|
+| **Where the data lives** | `%APPDATA%\Bookself\books.db` (Windows), `~/Library/Application Support/Bookself/` (macOS), `~/.local/share/bookself/` (Linux) |
+| **Network calls** | none — no telemetry, no update ping, no accounts. The engine crate has no HTTP client in its dependency tree, and CI checks that |
+| **Backups** | timestamped copies via SQLite `VACUUM INTO`, newest 10 kept, one click restore with a pre-restore safety copy |
+| **Your exit** | the `.db` file is standard SQLite; `export` produces plain JSON. Nothing is locked in |
+
+Read [docs/offline-first.md](docs/offline-first.md) for the full data-ownership model.
+
+## Build and test (developers)
+
+Prerequisites: **Rust 1.85+**. On Windows you also need the **MSVC C++ build tools**
+(the linker) — the setup script checks everything for you.
+
+```powershell
+# Windows — checks Rust, MSVC and Rust components, tells you what is missing
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
+
+cargo test                     # engine tests — fast, no UI needed
+.\scripts\test.ps1             # fmt + clippy + tests, exactly what CI runs
+```
+
+```bash
+# macOS / Linux
+./scripts/setup.sh 2>/dev/null || true   # optional
+cargo test
+./scripts/test.sh
+```
+
+The desktop app arrives in Phase 2 as `cargo run -p bookself-app`.
+
+## What the engine does today
+
+| | |
+|---|---|
+| **Companies** | GSTIN, 2-digit state code, financial-year start; 21 standard groups and 12 default ledgers seeded |
+| **Ledgers** | create/list, signed opening balances, party GST state, standard chart of accounts |
+| **Vouchers** | sale, purchase, payment, receipt, contra, journal, plus arbitrary multi-line posting |
+| **GST** | `gst_rate_bp` (1800 = 18%) auto-splits CGST + SGST intra-state, IGST inter-state; odd paisa goes to SGST, never lost |
+| **Reports** | trial balance, day book, ledger statement, P&L, balance sheet, GST summary, dashboard snapshot |
+| **Safety** | `doctor` integrity checks (file, references, orphans, voucher balance, numbering), backup/restore/rotate |
+
+Amounts are passed as paise, and `money::parse_amount("1,23,456.78")` converts user
+input exactly. A taste of the API:
+
+```rust
+use bookself_core::{company, db, money, reports, voucher, CompanyOptions};
+
+let conn = db::init(std::path::Path::new("/tmp/books.db"))?;
+let acme = company::create(&conn, "Acme Traders", &CompanyOptions {
+    state_code: Some("08".into()),
+    ..Default::default()
+})?;
+
+voucher::sale(&conn, &acme, &voucher::SaleInput {
+    party: "Ram Traders",
+    taxable: money::parse_amount("10000")?,
+    gst_rate_bp: 1800,          // 18% -> CGST 9% + SGST 9%
+    ..Default::default()
+})?;
+
+let tb = reports::trial_balance(&conn, acme.id, None)?;
+assert!(tb.balanced());
+```
+
+## Project layout
+
+```
+crates/bookself-core/     the accounting engine — no UI, no network
+  src/money.rs            i64 paise + Indian formatting
+  src/voucher.rs          the only write path; all double-entry rules
+  src/reports.rs          every report, derived from one balance query
+  src/backup.rs           VACUUM INTO backups, rotation, safe restore
+  src/integrity.rs        doctor checks
+  src/schema.sql          6 tables + app_meta
+  tests/                  5 integration suites (~65 tests)
+crates/bookself-app/      desktop UI (Phase 2, egui)
+docs/                     guides + ADRs
+```
+
+Design decisions are recorded in [`docs/adr/`](docs/adr/): the
+[Rust + egui choice](docs/adr/0004-rust-core-and-egui.md), and why the engine took
+the shape it did in [architecture](docs/architecture.md).
+
+## Contributing
+
+Contributions of every size are welcome — bug reports, docs, tests, code. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) first (5-minute setup with `cargo`), and please
+follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Accounting domain knowledge counts as a contribution: if a report is wrong for a CA,
+that is a bug we cannot see ourselves — open an issue.
+
+## Security
+
+Report vulnerabilities privately — see [SECURITY.md](SECURITY.md). Never open a public
+issue for a security problem.
+
+## License
+
+[Apache-2.0](LICENSE) © 2026 Bookself contributors. Free to use, modify and distribute,
+including commercially. See [ADR-001](docs/adr/0001-license-apache-2.md).
