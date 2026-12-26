@@ -32,7 +32,7 @@ Not just code:
 ## Development setup
 
 ```bash
-git clone https://github.com/garvitrakhechaa/bookself.git
+git clone https://github.com/GarvitRakhechaa/bookself.git
 cd bookself
 
 # Windows: checks Rust + MSVC + components and tells you what is missing
@@ -118,7 +118,7 @@ the PR. There is no migration tool yet — half-migrations are the one thing we 
 ## Where to start
 
 Good first issues are labelled
-[`good first issue`](https://github.com/garvitrakhechaa/bookself/labels/good%20first%20issue).
+[`good first issue`](https://github.com/GarvitRakhechaa/bookself/labels/good%20first%20issue).
 Reliable entry points:
 
 | Idea | Where |
@@ -140,8 +140,8 @@ Reliable entry points:
 
 ## Questions
 
-- 💬 [Discussions](https://github.com/garvitrakhechaa/bookself/discussions) — usage, design
-- 🏷️ [good first issue](https://github.com/garvitrakhechaa/bookself/labels/good%20first%20issue)
-- Maintainer: @garvitrakhechaa
+- 💬 [Discussions](https://github.com/GarvitRakhechaa/bookself/discussions) — usage, design
+- 🏷️ [good first issue](https://github.com/GarvitRakhechaa/bookself/labels/good%20first%20issue)
+- Maintainer: @GarvitRakhechaa
 
 Thank you. Even a typo fix makes the next person's first hour better. 💚

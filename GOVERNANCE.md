@@ -7,7 +7,7 @@ a process instead of a fight.
 ## Current model: BDFL with maintainer input
 
 Until the project has three or more active maintainers, the project lead
-(@garvitrakhechaa) has final say on disputed decisions. Everything else is decided by
+(@GarvitRakhechaa) has final say on disputed decisions. Everything else is decided by
 **lazy consensus** (see below). The lead commits to publishing the reasoning
 behind any decision they make unilaterally.
 

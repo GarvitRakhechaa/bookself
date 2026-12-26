@@ -6,7 +6,7 @@ See [GOVERNANCE.md](GOVERNANCE.md) for what these roles mean.
 
 | Name | GitHub | Areas |
 |---|---|---|
-| Bookself contributors | [@garvitrakhechaa](https://github.com/garvitrakhechaa) | Everything, final call |
+| Bookself contributors | [@GarvitRakhechaa](https://github.com/GarvitRakhechaa) | Everything, final call |
 
 ## Maintainers
 
@@ -32,5 +32,5 @@ Former maintainers who stepped down. Thank you. 💚
 
 | Week | Release manager | Triage |
 |---|---|---|
-| W1 | @garvitrakhechaa | @garvitrakhechaa |
+| W1 | @GarvitRakhechaa | @GarvitRakhechaa |
 | W2 | — | — |

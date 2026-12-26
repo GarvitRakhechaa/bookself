@@ -16,7 +16,7 @@ Bookself is in **beta** (0.2.x). Security fixes land on the latest release only.
 Report privately using one of:
 
 1. **GitHub Security Advisories** (preferred):
-   https://github.com/garvitrakhechaa/bookself/security/advisories/new
+   https://github.com/GarvitRakhechaa/bookself/security/advisories/new
 2. Email: `garvitrakhecha786@gmail.com` - put `SECURITY` in the subject line
 
 ### What to include

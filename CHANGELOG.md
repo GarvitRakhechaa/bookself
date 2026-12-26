@@ -66,6 +66,6 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/garvitrakhechaa/bookself/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/garvitrakhechaa/bookself/releases/tag/v0.2.0
-[0.1.0]: https://github.com/garvitrakhechaa/bookself/releases/tag/v0.1.0
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.2.0
+[0.1.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.1.0

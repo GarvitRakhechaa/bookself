@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions and ideas
-    url: https://github.com/garvitrakhechaa/bookself/discussions
+    url: https://github.com/GarvitRakhechaa/bookself/discussions
     about: Ask usage questions or discuss designs here instead of opening an issue.
   - name: Report a security vulnerability
-    url: https://github.com/garvitrakhechaa/bookself/security/advisories/new
+    url: https://github.com/GarvitRakhechaa/bookself/security/advisories/new
     about: Please report security issues privately, never in a public issue.
   - name: Documentation
-    url: https://github.com/garvitrakhechaa/bookself/blob/main/docs/getting-started.md
+    url: https://github.com/GarvitRakhechaa/bookself/blob/main/docs/getting-started.md
     about: Read the docs first - most setup questions are answered there.

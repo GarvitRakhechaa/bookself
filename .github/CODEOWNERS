@@ -3,30 +3,30 @@
 # Rules: the last matching pattern wins.
 
 # Default: the lead reviews everything.
-*                                   @garvitrakhechaa
+*                                   @GarvitRakhechaa
 
 # Docs and community files: any maintainer may review.
-/docs/                              @garvitrakhechaa
-*.md                                @garvitrakhechaa
+/docs/                              @GarvitRakhechaa
+*.md                                @GarvitRakhechaa
 
 # Sensitive paths - require lead approval before merge. Workflows in particular
 # can execute arbitrary code with repo secrets.
-/.github/workflows/                 @garvitrakhechaa
-/.github/                           @garvitrakhechaa
-/.gitattributes                     @garvitrakhechaa
-/CODEOWNERS                         @garvitrakhechaa
-/LICENSE                            @garvitrakhechaa
-/NOTICE                             @garvitrakhechaa
-/SECURITY.md                        @garvitrakhechaa
-/Cargo.toml                         @garvitrakhechaa
-/Cargo.lock                         @garvitrakhechaa
-/rust-toolchain.toml                @garvitrakhechaa
-/deny.toml                          @garvitrakhechaa
+/.github/workflows/                 @GarvitRakhechaa
+/.github/                           @GarvitRakhechaa
+/.gitattributes                     @GarvitRakhechaa
+/CODEOWNERS                         @GarvitRakhechaa
+/LICENSE                            @GarvitRakhechaa
+/NOTICE                             @GarvitRakhechaa
+/SECURITY.md                        @GarvitRakhechaa
+/Cargo.toml                         @GarvitRakhechaa
+/Cargo.lock                         @GarvitRakhechaa
+/rust-toolchain.toml                @GarvitRakhechaa
+/deny.toml                          @GarvitRakhechaa
 
 # Highest-risk modules: a bug here silently corrupts someone's books.
-/crates/bookself-core/src/money.rs      @garvitrakhechaa
-/crates/bookself-core/src/voucher.rs    @garvitrakhechaa
-/crates/bookself-core/src/schema.sql    @garvitrakhechaa
-/crates/bookself-core/src/db.rs         @garvitrakhechaa
-/crates/bookself-core/src/backup.rs     @garvitrakhechaa
-/crates/bookself-core/tests/            @garvitrakhechaa
+/crates/bookself-core/src/money.rs      @GarvitRakhechaa
+/crates/bookself-core/src/voucher.rs    @GarvitRakhechaa
+/crates/bookself-core/src/schema.sql    @GarvitRakhechaa
+/crates/bookself-core/src/db.rs         @GarvitRakhechaa
+/crates/bookself-core/src/backup.rs     @GarvitRakhechaa
+/crates/bookself-core/tests/            @GarvitRakhechaa
