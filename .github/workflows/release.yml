@@ -106,7 +106,7 @@ jobs:
           awk -v v="$VERSION" 'index($0,"## ["v"]"){f=1} f&&/^## \[/&&!index($0,"["v"]"){exit} f' CHANGELOG.md > notes.md || true
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
       - name: Attach build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "artifacts/**/*"
       - uses: softprops/action-gh-release@v2
