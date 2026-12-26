@@ -5,6 +5,7 @@
 //! and every label comes from [`crate::i18n`], so the window is a view over the
 //! engine rather than a second implementation of it.
 
+use crate::entry::{Entry, Kind};
 use crate::i18n::{Key, Lang};
 use bookself_core::models::{Company, Group, Ledger};
 use bookself_core::reports::TrialBalance;
@@ -25,6 +26,15 @@ pub fn run() -> Result<(), eframe::Error> {
     eframe::run_native(title, options, Box::new(|_cc| Ok(Box::new(Books::start()))))
 }
 
+/// Which of the two screens the middle panel is showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    /// The trial balance and the ledger list: what the books say.
+    Books,
+    /// The voucher form: what you are about to put in them.
+    Entry,
+}
+
 struct Books {
     lang: Lang,
     conn: Option<Connection>,
@@ -40,6 +50,8 @@ struct Books {
     new_fy: String,
     new_ledger: String,
     status: String,
+    screen: Screen,
+    entry: Entry,
 }
 
 impl Books {
@@ -61,6 +73,8 @@ impl Books {
             new_fy: String::new(),
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
+            screen: Screen::Books,
+            entry: Entry::new(),
         };
         match db::init(&books.path) {
             Ok(conn) => {
@@ -94,6 +108,7 @@ impl Books {
         let Some(company) = self.current.clone() else {
             return;
         };
+        self.entry.sync_date(&company);
         match ledger::list(conn, company.id, None) {
             Ok(list) => self.ledgers = list,
             Err(error) => {
@@ -211,6 +226,23 @@ impl Books {
             }
             if ui.button(lang.t(Key::ActionRefresh)).clicked() {
                 self.reload();
+            }
+            ui.separator();
+            if ui
+                .selectable_label(
+                    self.screen == Screen::Books,
+                    lang.t(Key::ReportTrialBalance),
+                )
+                .clicked()
+            {
+                self.screen = Screen::Books;
+            }
+            for kind in [Kind::Sale, Kind::Purchase] {
+                let showing = self.screen == Screen::Entry && self.entry.kind() == kind;
+                if ui.selectable_label(showing, kind.heading(lang)).clicked() {
+                    self.entry.set_kind(kind);
+                    self.screen = Screen::Entry;
+                }
             }
             ui.separator();
             ui.label(lang.t(Key::AmountInInr));
@@ -339,6 +371,19 @@ impl eframe::App for Books {
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.companies.is_empty() {
                 self.company_form(ui);
+                return;
+            }
+            if self.screen == Screen::Entry {
+                let posted = match self.current.clone() {
+                    Some(company) => match self.conn.as_ref() {
+                        Some(conn) => self.entry.ui(ui, conn, &company, self.lang),
+                        None => false,
+                    },
+                    None => false,
+                };
+                if posted {
+                    self.reload();
+                }
                 return;
             }
             ui.heading(self.lang.t(Key::ReportTrialBalance));

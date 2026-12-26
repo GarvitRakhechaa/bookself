@@ -59,6 +59,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   post, and a test holds the quote to the posted voucher. `voucher::next_number_preview`
   shows the number the next voucher will get without reserving it, so an abandoned form
   never burns a number.
+- **Voucher entry screen (M2.1)** — the window has Sale and Purchase tabs backed by
+  [`bookself_app::entry`]. The form shows the number the voucher will get and asks for
+  date, party, place of supply, GST rate, amount and narration; on every keystroke it
+  quotes the engine (taxable, GST, total, and the Dr/Cr legs from the chart of
+  accounts), so a wrong rate or an inter-state supply reads correctly *before* the
+  post. Posting goes through `voucher::sale` / `voucher::purchase` and reloads the
+  trial balance; the form keeps no arithmetic of its own.
 
 ### Planned
 - Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,

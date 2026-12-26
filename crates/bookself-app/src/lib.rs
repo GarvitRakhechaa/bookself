@@ -16,3 +16,8 @@ pub mod preview;
 /// engine tests never compile egui.
 #[cfg(feature = "gui")]
 pub mod gui;
+
+/// The voucher entry form. Draws the numbers `bookself_core` quotes and posts through
+/// the engine; it is a view, not a second implementation.
+#[cfg(feature = "gui")]
+pub mod entry;
