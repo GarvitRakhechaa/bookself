@@ -19,6 +19,8 @@ pub enum BookselfError {
     Db(rusqlite::Error),
     /// Filesystem failure.
     Io(std::io::Error),
+    /// Report serialisation failure (JSON export).
+    Json(String),
 }
 
 impl fmt::Display for BookselfError {
@@ -30,6 +32,7 @@ impl fmt::Display for BookselfError {
             Self::Duplicate(m) => write!(f, "{m}"),
             Self::Db(e) => write!(f, "database error: {e}"),
             Self::Io(e) => write!(f, "file error: {e}"),
+            Self::Json(m) => write!(f, "export error: {m}"),
         }
     }
 }
@@ -71,5 +74,9 @@ impl BookselfError {
 
     pub fn not_found(msg: impl Into<String>) -> Self {
         Self::NotFound(msg.into())
+    }
+
+    pub fn json(msg: impl Into<String>) -> Self {
+        Self::Json(msg.into())
     }
 }

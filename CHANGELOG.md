@@ -18,6 +18,24 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Schema **v3**: `voucher.cancelled_at` and `voucher.cancel_reason`. `db::init` now
   migrates an older file forward instead of only stamping `user_version`, so books
   written by v0.2.x open without a manual step.
+- **Ledger masters can be corrected, but the books never lose history.**
+  `ledger::update` renames a ledger, moves it to another group and fixes its opening
+  balance. A rename is always safe (entries point at the ledger id, so every report
+  follows), a duplicate name is refused case-insensitively, and moving a ledger that
+  already has entries to a group of a *different nature* is refused — that would move
+  its balance between the P&L and the balance sheet, which is a rewrite, not an edit.
+  `ledger::delete` removes only a ledger no voucher has ever touched; cancelled
+  vouchers count, so voiding one does not unlock its ledger. `ledger::entry_count`
+  tells the UI how many lines stand in the way and the error says what to do instead:
+  "Nil the balance with a journal voucher."
+- **CSV + JSON export for every report** — `export::Report` wraps a trial balance, day
+  book, ledger statement, P&L, balance sheet or GST summary and renders it with
+  `to_csv()` / `to_json()`. CSV follows RFC 4180 (CRLF, minimal quoting) and writes
+  plain decimals (`1234.56`, no `₹`, no digit grouping) so a spreadsheet reads numbers
+  as numbers; the day book exports one row per entry line, which is what makes it
+  sortable and pivotable. JSON is `{"kind": "...", "data": ...}`, pretty-printed, with
+  amounts as the engine's exact integer paise. Nothing is written to disk: the engine
+  returns a `String` and the app decides where the bytes go.
 
 ### Planned
 - Desktop UI (`crates/bookself-app`, egui): first-run wizard, voucher entry screens,

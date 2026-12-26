@@ -35,6 +35,7 @@ pub mod company;
 pub mod dates;
 pub mod db;
 pub mod error;
+pub mod export;
 pub mod integrity;
 pub mod ledger;
 pub mod models;

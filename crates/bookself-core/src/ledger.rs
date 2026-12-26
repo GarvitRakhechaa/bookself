@@ -184,3 +184,130 @@ pub fn list_groups(conn: &Connection, company_id: i64) -> Result<Vec<Group>> {
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
+
+// ---------------------------------------------------------------------------
+// editing and deleting masters
+// ---------------------------------------------------------------------------
+
+/// Fields [`update`] may change. `None` leaves a field alone; `Some("")` on the
+/// optional text fields clears it.
+#[derive(Debug, Clone, Default)]
+pub struct LedgerUpdate<'a> {
+    pub name: Option<&'a str>,
+    pub group: Option<&'a str>,
+    /// Signed paise; positive means a debit balance.
+    pub opening: Option<i64>,
+    pub gstin: Option<&'a str>,
+    pub state_code: Option<&'a str>,
+}
+
+/// How many voucher lines touch this ledger — cancelled vouchers included, because
+/// their entries stay in the database for the audit trail.
+pub fn entry_count(conn: &Connection, ledger_id: i64) -> Result<i64> {
+    let count = conn.query_row(
+        "SELECT COUNT(*) FROM voucher_entry WHERE ledger_id = ?1",
+        [ledger_id],
+        |row| row.get(0),
+    )?;
+    Ok(count)
+}
+
+/// Rename a ledger, move it to another group, or correct its opening balance.
+///
+/// A rename is always safe: entries point at the ledger id, so reports follow along.
+/// Moving a ledger to a group of a *different nature* is refused once the ledger has
+/// entries — that would silently move its balance from the profit & loss statement to
+/// the balance sheet (or back), which is not an edit, it is a rewrite of history.
+pub fn update(conn: &Connection, ledger_id: i64, input: &LedgerUpdate<'_>) -> Result<Ledger> {
+    let current = get_by_id(conn, ledger_id)?;
+
+    let mut name = current.name.clone();
+    if let Some(requested) = input.name {
+        let requested = requested.trim();
+        if requested.is_empty() {
+            return Err(BookselfError::validation("ledger name cannot be empty"));
+        }
+        if !requested.eq_ignore_ascii_case(&current.name)
+            && find(conn, current.company_id, requested)?.is_some()
+        {
+            return Err(BookselfError::Duplicate(format!(
+                "ledger {requested:?} already exists in this company"
+            )));
+        }
+        name = requested.to_string();
+    }
+
+    let mut group_id = current.group_id;
+    let mut is_bank = current.is_bank;
+    if let Some(group) = input.group {
+        let group = group.trim();
+        let (new_group_id, new_nature) =
+            crate::company::group_lookup(conn, current.company_id, group)?.ok_or_else(|| {
+                let known = crate::chart::group_names().join(", ");
+                BookselfError::not_found(format!(
+                    "group {group:?} not found. Known groups: {known}"
+                ))
+            })?;
+        if new_group_id != current.group_id {
+            let lines = entry_count(conn, ledger_id)?;
+            if lines > 0 && !new_nature.eq_ignore_ascii_case(&current.nature) {
+                return Err(BookselfError::validation(format!(
+                    "ledger {:?} has {lines} voucher line(s): moving it from {} to {} would shift \
+                     its balance between the profit & loss and the balance sheet. Post a correcting \
+                     journal instead.",
+                    current.name, current.nature, new_nature
+                )));
+            }
+            group_id = new_group_id;
+        }
+        is_bank = group.eq_ignore_ascii_case("Bank Accounts");
+    }
+
+    let gstin = match input.gstin {
+        Some(value) => clean(Some(value)),
+        None => current.gstin.clone(),
+    };
+    let state_code = match input.state_code {
+        Some(value) => clean(Some(value)),
+        None => current.state_code.clone(),
+    };
+    let opening = input.opening.unwrap_or(current.opening_balance);
+
+    conn.execute(
+        "UPDATE ledger
+         SET name = ?1, group_id = ?2, opening_balance = ?3, gstin = ?4, state_code = ?5,
+             is_bank = ?6
+         WHERE id = ?7",
+        params![
+            name,
+            group_id,
+            opening,
+            gstin,
+            state_code,
+            if is_bank { 1 } else { 0 },
+            ledger_id
+        ],
+    )?;
+    get_by_id(conn, ledger_id)
+}
+
+/// Delete a ledger that has never been used in a voucher.
+///
+/// A ledger with entries cannot be deleted: the entries would have to disappear too,
+/// and the books never lose an entry — not even a cancelled one. The fix for a wrong
+/// opening balance or a typo is [`update`]; the fix for a wrong balance is a journal
+/// voucher.
+pub fn delete(conn: &Connection, ledger_id: i64) -> Result<()> {
+    let ledger = get_by_id(conn, ledger_id)?;
+    let lines = entry_count(conn, ledger_id)?;
+    if lines > 0 {
+        return Err(BookselfError::validation(format!(
+            "ledger {:?} is used by {lines} voucher line(s), so it cannot be deleted — \
+             cancelling a voucher keeps its lines too. Nil the balance with a journal voucher \
+             instead.",
+            ledger.name
+        )));
+    }
+    conn.execute("DELETE FROM ledger WHERE id = ?1", [ledger_id])?;
+    Ok(())
+}

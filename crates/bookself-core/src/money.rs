@@ -124,6 +124,17 @@ pub fn format_paise(paise: i64) -> String {
     format!("{sign}{}.{fraction:02}", group_indian(whole))
 }
 
+/// Paise as a plain decimal: `1234.56`, `-0.05`.
+///
+/// No currency symbol and no digit grouping, so a spreadsheet reads the cell as a
+/// number rather than text. Use [`format_paise`] when a human is reading it.
+pub fn format_plain(paise: i64) -> String {
+    let value = i128::from(paise);
+    let sign = if value < 0 { "-" } else { "" };
+    let absolute = value.abs();
+    format!("{sign}{}.{:02}", absolute / 100, absolute % 100)
+}
+
 /// Format paise for display, with the currency symbol: `₹1,23,456.78`.
 ///
 /// Set `BOOKSELF_ASCII=1` to get `Rs 1,23,456.78` instead (old Windows consoles,

@@ -1,0 +1,344 @@
+//! Report export: CSV for spreadsheets, JSON for other tools.
+//!
+//! Nothing here touches the disk — the caller decides where the bytes go, so the
+//! engine stays UI-free and free of filesystem surprises.
+//!
+//! Amounts are the one place the two formats deliberately differ:
+//!
+//! * **CSV** writes plain decimal rupees (`1234.56`): no digit grouping, no currency
+//!   symbol, so a spreadsheet reads a number instead of text.
+//! * **JSON** keeps the exact integer paise the engine works in, with no rounding
+//!   step in between.
+
+use crate::error::{BookselfError, Result};
+use crate::models::{LedgerBalance, Side, Voucher};
+use crate::money;
+use crate::reports::{
+    side_label, BalanceSheet, GstSummary, LedgerStatement, ProfitAndLoss, TrialBalance,
+};
+use serde::Serialize;
+
+/// Windows editors and Excel expect CRLF; LibreOffice and every other CSV reader
+/// accept it too.
+const EOL: &str = "\r\n";
+
+/// A finished report, ready to be exported.
+#[derive(Debug, Clone)]
+pub enum Report {
+    TrialBalance(TrialBalance),
+    DayBook(Vec<Voucher>),
+    LedgerStatement(LedgerStatement),
+    ProfitAndLoss(ProfitAndLoss),
+    BalanceSheet(BalanceSheet),
+    GstSummary(GstSummary),
+}
+
+impl Report {
+    /// Stable identifier, used in the JSON envelope and for file names
+    /// (`trial_balance-2026-12-26.csv`).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::TrialBalance(_) => "trial_balance",
+            Self::DayBook(_) => "day_book",
+            Self::LedgerStatement(_) => "ledger_statement",
+            Self::ProfitAndLoss(_) => "profit_and_loss",
+            Self::BalanceSheet(_) => "balance_sheet",
+            Self::GstSummary(_) => "gst_summary",
+        }
+    }
+
+    /// Tabular CSV: one header row, then one row per line of the report.
+    pub fn to_csv(&self) -> String {
+        match self {
+            Self::TrialBalance(tb) => trial_balance_csv(tb),
+            Self::DayBook(vouchers) => day_book_csv(vouchers),
+            Self::LedgerStatement(statement) => ledger_statement_csv(statement),
+            Self::ProfitAndLoss(pnl) => profit_and_loss_csv(pnl),
+            Self::BalanceSheet(sheet) => balance_sheet_csv(sheet),
+            Self::GstSummary(gst) => gst_summary_csv(gst),
+        }
+    }
+
+    /// `{"kind": "...", "data": {...}}`, pretty-printed, amounts as integer paise.
+    pub fn to_json(&self) -> Result<String> {
+        let data = match self {
+            Self::TrialBalance(tb) => serde_json::to_value(tb),
+            Self::DayBook(vouchers) => serde_json::to_value(vouchers),
+            Self::LedgerStatement(statement) => serde_json::to_value(statement),
+            Self::ProfitAndLoss(pnl) => serde_json::to_value(pnl),
+            Self::BalanceSheet(sheet) => serde_json::to_value(sheet),
+            Self::GstSummary(gst) => serde_json::to_value(gst),
+        }
+        .map_err(json_error)?;
+        let envelope = Envelope {
+            kind: self.kind(),
+            data,
+        };
+        serde_json::to_string_pretty(&envelope).map_err(json_error)
+    }
+}
+
+fn json_error(error: serde_json::Error) -> BookselfError {
+    BookselfError::json(error.to_string())
+}
+
+/// The JSON shape every export shares: a stable `kind` plus the report itself.
+#[derive(Serialize)]
+struct Envelope<'a> {
+    kind: &'a str,
+    data: serde_json::Value,
+}
+
+// ---------------------------------------------------------------------------
+// CSV building blocks
+// ---------------------------------------------------------------------------
+
+/// One CSV record. Fields are quoted only when they have to be, the way RFC 4180
+/// expects, so most rows stay readable in a text editor.
+fn row(cells: &[&str]) -> String {
+    let mut line = cells
+        .iter()
+        .map(|cell| escape(cell))
+        .collect::<Vec<_>>()
+        .join(",");
+    line.push_str(EOL);
+    line
+}
+
+fn escape(field: &str) -> String {
+    let needs_quotes = field.contains([',', '"', '\n', '\r']);
+    if needs_quotes {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
+/// `Section,Ledger,Group,Amount` rows for a list of balances, using whichever
+/// movement makes the figure read the way the report presents it.
+fn section_rows(label: &str, rows: &[LedgerBalance], credit_side: bool) -> String {
+    let mut out = String::new();
+    for balance in rows {
+        let amount = if credit_side {
+            balance.credit_movement()
+        } else {
+            balance.debit_movement()
+        };
+        out.push_str(&row(&[
+            label,
+            &balance.name,
+            &balance.group_name,
+            &money::format_plain(amount),
+        ]));
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// one builder per report
+// ---------------------------------------------------------------------------
+
+fn trial_balance_csv(tb: &TrialBalance) -> String {
+    let mut out = row(&["Ledger", "Group", "Nature", "Debit", "Credit"]);
+    for balance in &tb.rows {
+        out.push_str(&row(&[
+            &balance.name,
+            &balance.group_name,
+            &balance.nature,
+            &money::format_plain(balance.debit_balance()),
+            &money::format_plain(balance.credit_balance()),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total",
+        "",
+        "",
+        &money::format_plain(tb.total_debit),
+        &money::format_plain(tb.total_credit),
+    ]));
+    out
+}
+
+/// One row per entry line, not per voucher: that is what makes a day book sortable
+/// and pivotable in a spreadsheet.
+fn day_book_csv(vouchers: &[Voucher]) -> String {
+    let mut out = row(&[
+        "Date",
+        "Voucher",
+        "Type",
+        "Ledger",
+        "Debit",
+        "Credit",
+        "Narration",
+    ]);
+    for voucher in vouchers {
+        for entry in &voucher.entries {
+            let (debit, credit) = match entry.side {
+                Side::Debit => (money::format_plain(entry.amount), String::new()),
+                Side::Credit => (String::new(), money::format_plain(entry.amount)),
+            };
+            out.push_str(&row(&[
+                &voucher.date,
+                &voucher.number,
+                voucher.voucher_type.as_str(),
+                &entry.ledger_name,
+                &debit,
+                &credit,
+                &voucher.narration,
+            ]));
+        }
+    }
+    out
+}
+
+fn ledger_statement_csv(statement: &LedgerStatement) -> String {
+    let mut out = row(&[
+        "Date",
+        "Voucher",
+        "Particulars",
+        "Debit",
+        "Credit",
+        "Balance",
+    ]);
+    out.push_str(&row(&[
+        "",
+        "",
+        "Opening balance",
+        "",
+        "",
+        &money::format_plain(statement.opening),
+    ]));
+    for line in &statement.rows {
+        out.push_str(&row(&[
+            &line.date,
+            &line.number,
+            &line.particulars,
+            &money::format_plain(line.debit),
+            &money::format_plain(line.credit),
+            &money::format_plain(line.running),
+        ]));
+    }
+    out.push_str(&row(&[
+        "",
+        "",
+        "Closing balance",
+        "",
+        "",
+        &money::format_plain(statement.closing),
+    ]));
+    out
+}
+
+fn profit_and_loss_csv(pnl: &ProfitAndLoss) -> String {
+    let mut out = row(&["Section", "Ledger", "Group", "Amount"]);
+    out.push_str(&section_rows("Income", &pnl.income, true));
+    out.push_str(&row(&[
+        "Total income",
+        "",
+        "",
+        &money::format_plain(pnl.total_income),
+    ]));
+    out.push_str(&section_rows("Expense", &pnl.expense, false));
+    out.push_str(&row(&[
+        "Total expense",
+        "",
+        "",
+        &money::format_plain(pnl.total_expense),
+    ]));
+    let label = if pnl.is_profit() {
+        "Net profit"
+    } else {
+        "Net loss"
+    };
+    out.push_str(&row(&[label, "", "", &money::format_plain(pnl.profit())]));
+    out
+}
+
+fn balance_sheet_csv(sheet: &BalanceSheet) -> String {
+    let mut out = row(&["Section", "Ledger", "Group", "Amount"]);
+    for balance in &sheet.assets {
+        out.push_str(&row(&[
+            "Asset",
+            &balance.name,
+            &balance.group_name,
+            &money::format_plain(balance.net()),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total assets",
+        "",
+        "",
+        &money::format_plain(sheet.total_assets),
+    ]));
+    for balance in &sheet.liabilities {
+        out.push_str(&row(&[
+            "Liability",
+            &balance.name,
+            &balance.group_name,
+            &money::format_plain(-balance.net()),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total liabilities",
+        "",
+        "",
+        &money::format_plain(sheet.total_liabilities),
+    ]));
+    out.push_str(&row(&[
+        "Profit for the period",
+        "",
+        "",
+        &money::format_plain(sheet.profit),
+    ]));
+    out
+}
+
+fn gst_summary_csv(gst: &GstSummary) -> String {
+    let mut out = row(&["Section", "Ledger", "Group", "Amount"]);
+    for balance in &gst.output {
+        out.push_str(&row(&[
+            "Output",
+            &balance.name,
+            &balance.group_name,
+            &money::format_plain(-balance.net()),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total output",
+        "",
+        "",
+        &money::format_plain(gst.total_output),
+    ]));
+    for balance in &gst.input {
+        out.push_str(&row(&[
+            "Input",
+            &balance.name,
+            &balance.group_name,
+            &money::format_plain(balance.net()),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total input",
+        "",
+        "",
+        &money::format_plain(gst.total_input),
+    ]));
+    let label = if gst.net_payable() >= 0 {
+        "Net payable"
+    } else {
+        "Credit carried forward"
+    };
+    out.push_str(&row(&[
+        label,
+        "",
+        "",
+        &money::format_plain(gst.net_payable().abs()),
+    ]));
+    out
+}
+
+/// A ledger balance as `(Dr|Cr, amount)`, for callers that want the same convention
+/// the on-screen reports use.
+pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
+    side_label(balance.net())
+}

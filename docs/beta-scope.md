@@ -44,8 +44,8 @@ Hindi UI · multi-currency · attachments · encrypted DB · cloud/login/telemet
 |---|---|---|
 | 1 | ✅ done — `voucher::cancel(conn, id, reason)` + `cancelled_at`/`cancel_reason` columns | `schema.sql` (v3), `voucher.rs`, `models.rs`, `db.rs` (migration) |
 | 2 | ✅ done — reports + day book respect cancelled vouchers | `reports.rs`, `voucher.rs` (`list`, `count`, `cancelled`) |
-| 3 | `ledger::update`, `ledger::delete` (blocked when entries exist) | `ledger.rs` |
-| 4 | `reports::export_csv` / `export_json` | `reports.rs` (or new `export.rs`) |
+| 3 | ✅ done — `ledger::update`, `ledger::delete` (blocked when entries exist), `ledger::entry_count` | `ledger.rs`, `tests/masters.rs` |
+| 4 | ✅ done — CSV + JSON export | `export.rs` (new), `money.rs` (`format_plain`), `error.rs`, `tests/export.rs` |
 | 5 | `company::list` (for switcher) | `company.rs` |
 | 6 | i18n string table (English) — no code-level hardcoded labels in UI | new `crates/bookself-app/src/i18n.rs` |
 
