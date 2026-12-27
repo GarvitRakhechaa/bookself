@@ -27,13 +27,13 @@ Output:
 
 ```
 == Version
-   [ok]   Bookself 0.8.0
+   [ok]   Bookself 0.9.0
 == Release build
    [ok]   C:\Dev\bookself\target\release\bookself.exe (12,345 KB)
 == Inno Setup
    [ok]   C:\Program Files (x86)\Inno Setup 6\ISCC.exe
 == Installer
-   [ok]   Bookself-0.8.0-setup.exe  (4.3 MB)
+   [ok]   Bookself-0.9.0-setup.exe  (4.3 MB)
 ```
 
 The script reads the version from the workspace `Cargo.toml`, so the installer name
@@ -57,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1 `
 
 ## Install it
 
-Double-click `dist\Bookself-0.8.0-setup.exe`.
+Double-click `dist\Bookself-0.9.0-setup.exe`.
 
 1. Licence page (Apache-2.0), then a folder — `%LOCALAPPDATA%\Programs\Bookself` by
    default. No UAC prompt appears, because nothing outside your own profile is touched.
@@ -67,7 +67,7 @@ Double-click `dist\Bookself-0.8.0-setup.exe`.
 Silent install, for a scripted rollout:
 
 ```powershell
-.\Bookself-0.8.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\Bookself-0.9.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 ## Where things end up
@@ -139,8 +139,8 @@ against the freshly built target, and attaches `Bookself-<version>-setup.exe` to
 GitHub release. A `workflow_dispatch` run without publishing is available for testing:
 
 ```powershell
-git tag -s v0.8.0 -m "v0.8.0"
-git push origin v0.8.0
+git tag -s v0.9.0 -m "v0.9.0"
+git push origin v0.9.0
 ```
 
 The verify job refuses to publish when the tag, `Cargo.toml` and `CHANGELOG.md` disagree.

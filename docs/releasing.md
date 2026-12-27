@@ -1,6 +1,6 @@
 # Cutting a release
 
-A release here is a **tag**, and the tag does the publishing. Pushing `v0.8.0` starts
+A release here is a **tag**, and the tag does the publishing. Pushing `v0.9.0` starts
 `.github/workflows/release.yml`, which builds three platforms, compiles the Windows
 installer, writes the release page from this repository's own `CHANGELOG.md` and attaches
 the binaries. The release is published by `github-actions[bot]`.
@@ -23,7 +23,7 @@ If any of the four disagrees, `verify` stops the run inside a minute and **nothi
 published**. That is the design: a release that cannot be traced to a commit on `main`, to
 a version in the manifest and to a written changelog entry is not a release.
 
-The version numbering is the usual one: a **minor** bump for features (`0.7.0 → 0.8.0`), a
+The version numbering is the usual one: a **minor** bump for features (`0.8.0 → 0.9.0`), a
 **patch** bump for fixes only (`0.6.0 → 0.6.1`). A schema change does not change the rule —
 the migration is what makes an old books file open, not the version number.
 

@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.8.0` · **tests:** 387
+**Last updated:** 2026-12-27 · **tag:** `v0.9.0` · **tests:** 387
 
 ```
 MVP      [##########] 11 / 11   done
@@ -126,6 +126,7 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
       one button that carries a document's goods into a bill (or an order's into a challan),
       and the three papers a document gets -- A4, 58 mm roll, plain text -- with the line that
       says on the face of every one of them that it is not a bill.
+      Shipped in `0.9.0`; `docs/order-scope.md` records the five decisions.
 - [x] **The printed bill** (6 of 6). A bill is printed from the books, never retyped:
       the shop's own details are in the books as of schema v5 (address, phone, email and a
       footer for terms or bank details, trimmed and validated, carried forward from `0.7.0`),

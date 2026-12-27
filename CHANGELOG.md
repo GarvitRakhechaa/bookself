@@ -7,6 +7,20 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.9.0] - 2026-12-27
+
+The paper that comes before the bill. A shop can now record an **order** (either way), send the
+goods on a **delivery challan**, and turn either of them into the bill with one button -- and
+the challan is named on the bill the moment it posts, so the same quantity never leaves the
+shelf twice. A document posts **no money**: it carries goods and a party, never a tax, a
+discount or a total, which is why the return, the GST summary and every report read the bill
+and nothing else. Orders and challans have a screen of their own (`Ctrl+9`) and print on the
+same **three papers** a bill does -- A4, a 58 mm roll, a plain-text copy -- each of them saying
+on its face that it is not a bill. Schema **v7** adds the three kinds, the party and the
+billed-as number. **387 tests.**
+
 ### Added
 - **Orders and delivery challans, on the engine's side (F3b, first patch).** A shop can now
   record what it asked for and what it sent before the bill was written: a **purchase order**,
@@ -43,6 +57,21 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   by sending the goods. And cancelling now asks **why** -- the reason goes into the audit trail,
   and a blank one is refused by the engine, in its own words. Four strings both ways, two tests.
   The paper itself is the last patch.
+- **The paper the goods travel with (F3b, fourth and last patch).** An order or a challan now
+  prints the same three papers a bill does -- the **A4 sheet** a shop files, the **58 mm roll**
+  the driver carries, and the plain-text copy for a printer that wants bytes -- into
+  `exports\documents\`, under the document's own number. The paper carries the shop, the party,
+  the goods, what they are worth, and one line at the foot that a bill never has: *not a bill:
+  no tax has been charged on this paper.* A cancelled document still prints and says so with
+  its reason: a challan is the record of goods that moved, and the shop has to be able to show
+  both. F3b is complete -- the orders and challans that were missing since 0.4.0 are now in the
+  books, on the screen and on paper.
+
+### Upgrading
+A books file from `0.8.0` opens unchanged and gains what this release needs -- the three
+document kinds, `party` on a voucher and `billed_as` on a challan (schema **v7**) -- the next
+time it is opened: nothing is retyped, no bill already printed says anything different, and no
+report moves, because a document posts no money. Nothing is taken away.
 
 ## [0.8.0] - 2026-12-27
 
@@ -56,16 +85,6 @@ wide with no rupee sign for a printer whose driver nobody has -- in English or H
 shopkeeper's own warnings kept on the screen and off the customer's copy. **359 tests.**
 
 ### Added
-- **The paper the goods travel with (F3b, fourth and last patch).** An order or a challan now
-  prints the same three papers a bill does -- the **A4 sheet** a shop files, the **58 mm roll**
-  the driver carries, and the plain-text copy for a printer that wants bytes -- into
-  `exports\documents\`, under the document's own number. The paper carries the shop, the party,
-  the goods, what they are worth, and one line at the foot that a bill never has: *not a bill:
-  no tax has been charged on this paper.* A cancelled document still prints and says so with
-  its reason: a challan is the record of goods that moved, and the shop has to be able to show
-  both. F3b is complete -- the orders and challans that were missing since 0.4.0 are now in the
-  books, on the screen and on paper.
-
 - **The bill in the shop's own hands: a 58 mm thermal roll and a plain-text copy.** A bill now
   prints on three papers from the same books: the A4 GST sheet, a **58 mm roll** laid out for a
   thermal head (`@page { size: 58mm auto }`, one narrow column, the amount in words kept), and
@@ -545,7 +564,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.9.0
 [0.8.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.8.0
 [0.7.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.7.0
 [0.6.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.6.0
