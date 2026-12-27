@@ -8,6 +8,28 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Bank statement in, reconciled, never posted.** The Bank screen reads the CSV a bank
+  hands you and lines it up against one ledger. The reader is forgiving about shape and
+  strict about meaning: it finds the header below the account number and the period, keeps
+  `"UPI/RAM TRADERS, JAIPUR"` one cell, takes two columns (withdrawal / deposit) or one
+  with a `Dr`/`Cr` marker, and accepts `1,234.56`, `(500.00)` and `500.00 Dr` as amounts
+  and `dd/mm/yyyy` as dates -- but a file with no date column or no amount column is
+  refused with a reason, never guessed at. The reconciliation matches on amount with a
+  date window (three days by default: a cheque written on Friday clears on Monday), and
+  gives the three lists that matter -- **matched**, **only in the statement** (a bank
+  charge nobody posted), **only in the books** (a cheque still in the post) -- plus the
+  two closing balances and their difference. **Nothing is posted:** which ledger
+  `UPI/RAM TRADERS/4471` belongs to is a judgement about the shop, not about the file, so
+  the screen shows the two sides and the voucher forms stay the only way in. Twelve tests:
+  nine in `tests/bank_statement.rs` over real bank shapes and a real ledger statement,
+  two in the reader, one for `dates::days_between`.
+
+## [0.4.0] - 2026-12-27
+
+Every screen TallyPrime's Gateway has, except the four items that need a decision (Hindi,
+GSTR-1/3B, inventory, bank/AI import). 184 tests.
+
+### Added
 - **Masters in:** a `bookself.masters` document can now be brought into a company, through
   the engine's own rules rather than the window's -- **empty books only** (a company with
   vouchers, cancelled ones included, is refused, because masters are the vocabulary those
@@ -290,7 +312,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.4.0
 [0.3.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.3.0
 [0.2.1]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.2.1
 [0.2.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.2.0

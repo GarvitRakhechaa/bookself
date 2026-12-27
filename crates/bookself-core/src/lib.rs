@@ -30,6 +30,7 @@
 
 pub mod appdirs;
 pub mod backup;
+pub mod bank_statement;
 pub mod chart;
 pub mod company;
 pub mod dates;

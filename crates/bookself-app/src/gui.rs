@@ -5,6 +5,7 @@
 //! and every label comes from [`crate::i18n`], so the window is a view over the
 //! engine rather than a second implementation of it.
 
+use crate::bank::Bank;
 use crate::books;
 use crate::diagnostics;
 use crate::entry::{Entry, Kind};
@@ -52,6 +53,8 @@ enum Screen {
     Vouchers,
     /// The reports: what the books add up to, and the export buttons.
     Reports,
+    /// The bank statement: read a file, match it against one ledger, list the three sides.
+    Bank,
     /// Backups, restore and "check my books".
     Safety,
     /// Where the files are, what version this is, and the crash logs.
@@ -86,6 +89,7 @@ struct Books {
     entry: Entry,
     vouchers: Vouchers,
     reports: ReportView,
+    bank: Bank,
     safety: Safety,
     settings: Settings,
     show_help: bool,
@@ -119,6 +123,7 @@ impl Books {
             entry: Entry::new(),
             vouchers: Vouchers::new(),
             reports: ReportView::new(),
+            bank: Bank::new(),
             safety: Safety::new(),
             settings: Settings::new(),
             show_help: false,
@@ -344,6 +349,12 @@ impl Books {
                 self.screen = Screen::Reports;
             }
             if ui
+                .selectable_label(self.screen == Screen::Bank, lang.t(Key::NavBank))
+                .clicked()
+            {
+                self.screen = Screen::Bank;
+            }
+            if ui
                 .selectable_label(self.screen == Screen::Safety, lang.t(Key::NavSafety))
                 .clicked()
             {
@@ -378,6 +389,7 @@ impl Books {
                 egui::Key::Num4,
                 egui::Key::Num5,
                 egui::Key::Num6,
+                egui::Key::Num7,
             ]
             .map(|key| input.key_pressed(key));
             (
@@ -403,6 +415,7 @@ impl Books {
                 Screen::Reports,
                 Screen::Safety,
                 Screen::Settings,
+                Screen::Bank,
             ];
             for (pressed, screen) in jump.iter().zip(screens) {
                 if *pressed {
@@ -833,6 +846,12 @@ impl eframe::App for Books {
                     if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
                     {
                         self.reports.ui(ui, conn, &company, self.lang);
+                    }
+                }
+                Screen::Bank => {
+                    if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
+                    {
+                        self.bank.ui(ui, conn, &company, self.lang);
                     }
                 }
                 Screen::Dashboard => self.dashboard(ui),

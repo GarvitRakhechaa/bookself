@@ -12,6 +12,7 @@
 //!   cash or bank. Pure functions over engine rows, so a window is not needed to test
 //!   them.
 
+pub mod bank;
 pub mod books;
 pub mod i18n;
 pub mod preview;

@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.3.0` · **tests:** 184
+**Last updated:** 2026-12-27 · **tag:** `v0.4.0` · **tests:** 196
 
 ```
 MVP      [##########] 11 / 11   done
@@ -13,9 +13,9 @@ Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
 Stage C  [##########]  2 / 2    notes post, and they have forms
 Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
-Stage F  [..........]  0 / 4    every one of these needs a decision, not code
+Stage F  [##........]  1 / 5    bank statements reconcile; the rest needs a decision
 ---------------------------------------------------------------
-OVERALL  27 / 31 milestones   87%      4 patches left, every one of them gated on a decision
+OVERALL  28 / 32 milestones   87%      4 patches left, every one of them gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -90,16 +90,26 @@ OVERALL  27 / 31 milestones   87%      4 patches left, every one of them gated o
       `tests/masters_import.rs`. Transactions as JSON are still out of scope: vouchers
       bring dates, numbers and GST that deserve their own decision.
 
-## Stage F - decisions, not code (0 / 4)
+## Stage F - what is left (1 / 5)
 
 - [ ] **Hindi UI** (1-2 patches). The string table is ready; the ASCII test has to become
-      language-aware first.
+      language-aware first. Blocked on a font: egui's default fonts have no Devanagari
+      glyphs, so either ~250 KB of Noto Devanagari is bundled or the UI leans on Windows'
+      Nirmala UI and shows tofu everywhere else.
 - [ ] **GSTR-1 / GSTR-3B** (3-4 patches). Out of the beta on purpose; needs statutory
       sign-off.
 - [ ] **Inventory and order documents** (4-6 patches). A subsystem: stock ledgers, order
       and delivery documents, a valuation method.
-- [ ] **Bank statement and AI invoice import** (5+ patches). Needs a paid OCR/LLM service,
-      and an answer to where a shop's invoices may be sent.
+- [x] **Bank statement, read and reconciled** (the half of the old fourth item that needs
+      no service and no decision). A bank's CSV is read through its preamble, matched
+      against one ledger on amount and a three-day date window, and shown as three lists
+      -- matched, only in the statement, only in the books -- with both closing balances
+      and their difference. Nine tests in `tests/bank_statement.rs`, two in the reader,
+      one for `dates::days_between`. **It posts nothing:** a bank line is a fact, and
+      which ledger it belongs to is the shopkeeper's call, so the voucher forms stay the
+      only way into the books.
+- [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
+      where a shop's invoices may be sent before anything leaves the machine.
 
 ## How this file gets updated
 

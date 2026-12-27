@@ -20,7 +20,7 @@ or keep on a pen drive. No login, no subscription, no internet connection requir
 | Part | State |
 |---|---|
 | **Accounting engine** (`crates/bookself-core`) | ✅ **Ready** — vouchers, GST, reports, backups, integrity checks, full test suite |
-| **Desktop UI** (`crates/bookself-app`, egui) | ✅ **Built** — company setup, voucher entry, voucher list with cancel, reports with CSV/JSON export, ledger masters, backup/restore/doctor, settings, crash logs |
+| **Desktop UI** (`crates/bookself-app`, egui) | ✅ **Built** — company setup, voucher entry, voucher list with cancel, reports with CSV/JSON export, ledger masters, backup/restore/doctor, bank statement reconciliation, settings, crash logs |
 | Installer (`.exe`, per-user) | ✅ **Ready** — `scripts/build-installer.ps1`, see [docs/installer.md](docs/installer.md) |
 
 This is an early alpha. The engine is where correctness matters, so it was built and
@@ -94,7 +94,7 @@ through the screens, where the data lives, and the keyboard shortcuts.
 | **Ledgers** | create/list, signed opening balances, party GST state, standard chart of accounts |
 | **Vouchers** | sale, purchase, payment, receipt, contra, journal, plus arbitrary multi-line posting |
 | **GST** | `gst_rate_bp` (1800 = 18%) auto-splits CGST + SGST intra-state, IGST inter-state; odd paisa goes to SGST, never lost |
-| **Reports** | trial balance, day book, ledger statement, P&L, balance sheet, GST summary, dashboard snapshot |
+| **Reports** | trial balance, day book, ledger statement, P&L, balance sheet, GST summary, ratios, cash flow, funds flow, dashboard snapshot |
 | **Safety** | `doctor` integrity checks (file, references, orphans, voucher balance, numbering), backup/restore/rotate |
 
 Amounts are passed as paise, and `money::parse_amount("1,23,456.78")` converts user
@@ -129,8 +129,9 @@ crates/bookself-core/     the accounting engine — no UI, no network
   src/reports.rs          every report, derived from one balance query
   src/backup.rs           VACUUM INTO backups, rotation, safe restore
   src/integrity.rs        doctor checks
+  src/bank_statement.rs   a bank's CSV, matched against one ledger (reads only)
   src/schema.sql          6 tables + app_meta
-  tests/                  5 integration suites (~65 tests)
+  tests/                  18 integration suites, one per area
 crates/bookself-app/      desktop UI (egui)
 docs/                     guides + ADRs
 ```

@@ -272,16 +272,32 @@ strings! {
     MsgNoteWritten => "Note written:",
     HeadingShortcuts => "Keyboard shortcuts",
     KeysF1 => "F1",
-    KeysCtrlDigits => "Ctrl+1 to Ctrl+6",
+    KeysCtrlDigits => "Ctrl+1 to Ctrl+7",
     KeysCtrlN => "Ctrl+N",
     KeysAltS => "Alt+S",
     KeysEsc => "Esc",
     ShortcutHelp => "Show or hide this list.",
-    ShortcutScreens => "Dashboard, books, vouchers, reports, backup, settings.",
+    ShortcutScreens => "Dashboard, books, vouchers, reports, backup, settings, bank.",
     ShortcutNew => "Start a new voucher.",
     ShortcutPost => "Post the voucher (entry screen).",
     ShortcutClose => "Close this list.",
     MsgVoucherPosted => "Posted",
+
+    NavBank => "Bank",
+    HeadingBankStatement => "Bank statement",
+    FieldStatementFile => "Statement file:",
+    ActionReadFile => "Read the file",
+    FieldWindowDays => "Days of drift:",
+    ActionReconcile => "Reconcile",
+    HeadingMatched => "Matched",
+    HeadingOnlyStatement => "Only in the statement",
+    HeadingOnlyBooks => "Only in the books",
+    ColumnGapDays => "Days apart",
+    FieldStatementClosing => "The bank says",
+    FieldBookClosing => "The books say",
+    MsgStatementFirst => "Read a statement file and pick the bank ledger, then reconcile.",
+    MsgWindowDays => "Days of drift wants a whole number from 0 to 90.",
+    MsgNothingOnSide => "Nothing on this side.",
 }
 
 /// The `kind()` values `bookself_core::export::Report` can produce.
@@ -309,6 +325,36 @@ impl Lang {
     pub fn masters_imported(self, added: usize, unchanged: usize) -> String {
         match self {
             Lang::En => format!("Masters imported: {added} new, {unchanged} already here"),
+        }
+    }
+
+    /// "Statement read: 3 lines, 5,000.00 in, 1,259.00 out."
+    ///
+    /// The amounts arrive already formatted: the table stays a table, and the money
+    /// formatting stays in `money.rs` where every other figure comes from.
+    pub fn statement_read(self, lines: usize, money_in: &str, money_out: &str) -> String {
+        match self {
+            Lang::En => format!("Statement read: {lines} lines, {money_in} in, {money_out} out."),
+        }
+    }
+
+    /// "3 matched, 1 only in the statement, 0 only in the books."
+    pub fn reconciled(self, matched: usize, only_statement: usize, only_books: usize) -> String {
+        match self {
+            Lang::En => format!(
+                "{matched} matched, {only_statement} only in the statement, {only_books} only in the books."
+            ),
+        }
+    }
+
+    /// What the gap between the two closing balances means, or that there is no gap to
+    /// measure because the file did not say what the bank holds.
+    pub fn difference_line(self, difference: &str) -> String {
+        match self {
+            Lang::En if difference.is_empty() => {
+                "The file has no closing balance, so the two sides cannot be compared.".to_string()
+            }
+            Lang::En => format!("Statement closing less book closing: {difference}."),
         }
     }
 

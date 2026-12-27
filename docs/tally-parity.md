@@ -34,6 +34,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Group Vouchers** | Every voucher touching a group | none | **medium** — needs a group-scoped query |
 | **Sales / Purchase / Payment / Receipt / Contra / Journal Register** | The voucher list, filtered by type | the register picker on the voucher list, all eight types | **have** |
 | **Debit Note / Credit Note Register** | Same for notes | forms and registers both work: the notes tab posts, the register picker lists them | **have** |
+| **Bank Reconciliation** | A bank statement lined up against one ledger: what matched, what the bank has, what the books have | the Bank tab: read the CSV, pick the account, reconcile; nothing is posted | **have** |
 | **Voucher Clarification** | Tally's "why is this voucher like this" notes | cancellation reason + doctor detail | **cheap** |
 
 ## Voucher types in Tally vs Bookself
@@ -92,14 +93,16 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 11. Hindi UI (1–2 patches) — the string table is ready for it.
 12. GSTR-1/3B (3–4 patches) — deliberately out of the beta; needs statutory sign-off.
 13. Inventory and orders (4–6 patches) — a subsystem, not a screen.
-14. Bank statement / AI invoice import (5+ patches) — external service, cost, privacy.
+14. AI invoice import (4+ patches) — external service, cost, privacy. (Bank statements
+    now reconcile against a ledger; it is the import that needs the decision.)
 
 ## What "MVP" means here
 
 The beta scope (`docs/beta-scope.md`) lists eleven P0 items. All eleven are built:
 company setup, multi-company, ledger masters, six voucher types with GST and live
-preview, cancel with reason, six reports, CSV/JSON export, backup/restore/doctor,
-settings, a per-user Windows installer, and a crash log — 138 tests, `v0.3.0` tagged.
+preview, cancel with reason, nine reports, CSV/JSON export, backup/restore/doctor,
+settings, a per-user Windows installer, a crash log, and bank reconciliation against a
+ledger — 196 tests, `v0.4.0` tagged.
 
 That is a usable MVP for a small trader who keeps books on one machine. Stages A–C add
 the parts of Tally a shopkeeper notices first; D–E make it a serious tool; F is a

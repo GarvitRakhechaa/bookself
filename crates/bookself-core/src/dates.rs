@@ -54,6 +54,19 @@ pub fn fiscal_year_start_for(reference: &str) -> Result<String> {
     Ok(format!("{year:04}-04-01"))
 }
 
+/// How many days lie between two ISO dates, signed: `to - from`.
+///
+/// Bank reconciliation is the reason this exists -- a cheque presented two days after it
+/// was written is still the same cheque, and the gap has to be measured before it can be
+/// forgiven.
+pub fn days_between(from: &str, to: &str) -> Result<i64> {
+    let start = parse(&validate(from)?)
+        .ok_or_else(|| crate::error::BookselfError::validation(format!("bad date {from:?}")))?;
+    let end = parse(&validate(to)?)
+        .ok_or_else(|| crate::error::BookselfError::validation(format!("bad date {to:?}")))?;
+    Ok(days_from_civil(end.0, end.1, end.2) - days_from_civil(start.0, start.1, start.2))
+}
+
 /// True when the date falls inside `start..=end` (both ISO).
 pub fn within(value: &str, start: &str, end: &str) -> bool {
     value >= start && value <= end
@@ -172,6 +185,17 @@ fn local_offset_seconds() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_between_counts_the_days_a_cheque_took_to_clear() {
+        assert_eq!(days_between("2026-12-03", "2026-12-05").unwrap(), 2);
+        assert_eq!(days_between("2026-12-05", "2026-12-03").unwrap(), -2);
+        assert_eq!(days_between("2026-12-03", "2026-12-03").unwrap(), 0);
+        // Across a month end, then across a leap day.
+        assert_eq!(days_between("2026-11-30", "2026-12-01").unwrap(), 1);
+        assert_eq!(days_between("2028-02-28", "2028-03-01").unwrap(), 2);
+        assert!(days_between("2026-12-03", "not a date").is_err());
+    }
 
     #[test]
     fn round_trips_civil_days() {
