@@ -26,6 +26,8 @@ are the reason the patch is short and the arithmetic is not in the window:
 | 4 | Does the total round? | **Yes, to the nearest rupee, always**, the difference going to the **Round Off** ledger | A shop bill ends in whole rupees; the paisa has to sit somewhere an accountant can find it, and a ledger is that place |
 | 5 | Where does the discount sit? | **On the bill as a whole**, as a percentage or a figure | "2% off above 10,000" is the discount shops actually give; a per-line discount belongs to the next decision, not this one |
 | 6 | Before or after the tax? | **Before**: the taxable value falls and the tax falls with it | That is what a trade discount is, and it is what the return has to report; a discount taken after the tax would leave the GST summary claiming tax on money nobody paid |
+| 7 | How does the 58 mm roll print? | **A second HTML file with `@page { size: 58mm auto; }`**, opened in the same browser | The printer's own driver already knows the roll; a thermal driver of ours would be escape codes per brand. Two files also mean the counter printer is configured once, not chosen at every bill |
+| 8 | What about a printer nobody has a driver for? | **A plain-text copy**, 32 columns, `Rs` instead of the rupee sign | A kirana shop with a serial printer can send a `.txt` to the share; a bill that cannot be printed at all is the one failure this feature exists to prevent |
 
 ## 2. What the bill is made of
 
@@ -49,7 +51,7 @@ are the reason the patch is short and the arithmetic is not in the window:
 | **m44** | `money::words` (lakh/crore, "... Only") and `bill::Bill`: one voucher read as the customer's copy — the shop from the file, the buyer and its GSTIN, the goods with HSN and quantity, one rate-wise tax row, the total, and the words. A lump-sum bill prints one line and says it was never itemised; an item taxed at a rate the bill did not charge is named in the notes, never silently corrected |
 | **m45** | `bill_html::to_html`: the A4 sheet (labels handed in, so it prints in either language), every typed character escaped, the shopkeeper's warnings on screen only, and **Print bill** on the voucher list writing `exports\bills\<number>-<date>.html` and opening it in the shop's browser. No thermal sheet yet |
 | **m46** | schema v6 (`discount_paise`, `round_off_paise`), `voucher::Discount` and `Discount::resolve`, `money::round_to_rupee`, the round-off leg on the **Round Off** ledger, the two figures on `bill::Bill` and on the sheet, Table 12 spreading a bill discount over its HSN rows, and the entry form's percentage-or-rupees field |
-| m47 | thermal 58 mm, and the escape-hatch: a plain-text copy for a printer that wants bytes |
+| **m47** | the 58 mm roll (`bill_html::to_thermal`, its own file) and the plain-text copy (`bill_html::to_text`, 32 columns, ASCII), the two buttons beside **Print bill**, and `print::write_thermal` / `write_text` |
 
 ## 4. What this will not do
 
@@ -68,6 +70,11 @@ are the reason the patch is short and the arithmetic is not in the window:
   and an older books file gaining the columns on open.
 - m45 adds its own, in the module it belongs to. `bill::Bill` holds figures only -- text
   formatting and the sheet are the printing side's job.
+- m47: nine tests in `crates/bookself-core/tests/bill_paper.rs` -- the roll declares its paper,
+  says what the sheet says, and keeps the warnings off the customer's copy; the text copy stays
+  inside 32 columns, carries no rupee sign, and says the discount, the round-off and the words;
+  a lump-sum bill invents no rate; and all three papers have a name a shopkeeper can find
+  again. One more in `print.rs` for the two new files.
 - m46: fourteen tests in `crates/bookself-core/tests/bill_adjust.rs` and one for
   `money::round_to_rupee` -- the discount taken
   before the tax, a percentage to the paisa, the round-off credited up and debited down, a

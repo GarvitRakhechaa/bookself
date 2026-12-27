@@ -287,6 +287,15 @@ impl Vouchers {
                     {
                         self.print_bill(conn, company, chosen.id, lang);
                     }
+                    if is_document(chosen.kind)
+                        && ui.button(lang.t(Key::ActionPrintThermal)).clicked()
+                    {
+                        self.print_thermal(conn, company, chosen.id, lang);
+                    }
+                    if is_document(chosen.kind) && ui.button(lang.t(Key::ActionSaveText)).clicked()
+                    {
+                        self.save_text(conn, company, chosen.id, lang);
+                    }
                 });
                 if clicked {
                     cancelled_one = self.cancel(conn, chosen.id, &chosen.number, lang);
@@ -307,12 +316,8 @@ impl Vouchers {
     /// went, or repeats the engine's reason for refusing one -- a cancelled voucher, or a
     /// payment voucher, which has no bill to print.
     fn print_bill(&mut self, conn: &Connection, company: &Company, id: i64, lang: Lang) {
-        let bill = match Bill::build(conn, company, id) {
-            Ok(bill) => bill,
-            Err(error) => {
-                self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
-                return;
-            }
+        let Some(bill) = self.bill_of(conn, company, id, lang) else {
+            return;
         };
         match print::write_bill(&bill, &print::labels(lang)) {
             Ok(path) => {
@@ -322,6 +327,61 @@ impl Vouchers {
                     line.push_str(&format!(" -- {error}"));
                 }
                 self.outcome = Some(line);
+            }
+            Err(error) => {
+                self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
+            }
+        }
+    }
+
+    /// The bill for a voucher, or the engine's reason for refusing one.
+    fn bill_of(
+        &mut self,
+        conn: &Connection,
+        company: &Company,
+        id: i64,
+        lang: Lang,
+    ) -> Option<Bill> {
+        match Bill::build(conn, company, id) {
+            Ok(bill) => Some(bill),
+            Err(error) => {
+                self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
+                None
+            }
+        }
+    }
+
+    /// Write the 58 mm sheet and hand it to the browser, the same way the A4 sheet goes.
+    fn print_thermal(&mut self, conn: &Connection, company: &Company, id: i64, lang: Lang) {
+        let Some(bill) = self.bill_of(conn, company, id, lang) else {
+            return;
+        };
+        match print::write_thermal(&bill, &print::labels(lang)) {
+            Ok(path) => {
+                let mut line = format!("{} {}", lang.t(Key::MsgThermalWritten), path.display());
+                if let Err(error) = print::open_in_browser(&path) {
+                    line.push_str(&format!(" -- {error}"));
+                }
+                self.outcome = Some(line);
+            }
+            Err(error) => {
+                self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
+            }
+        }
+    }
+
+    /// Write the plain-text copy. It is not opened: the file is for a printer, not a person.
+    fn save_text(&mut self, conn: &Connection, company: &Company, id: i64, lang: Lang) {
+        let Some(bill) = self.bill_of(conn, company, id, lang) else {
+            return;
+        };
+        match print::write_text(&bill, &print::labels(lang)) {
+            Ok(path) => {
+                self.outcome = Some(format!(
+                    "{} {}",
+                    lang.t(Key::MsgTextWritten),
+                    path.display()
+                ));
             }
             Err(error) => {
                 self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));

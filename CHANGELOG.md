@@ -8,6 +8,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **The bill in the shop's own hands: a 58 mm thermal roll and a plain-text copy.** A bill now
+  prints on three papers from the same books: the A4 GST sheet, a **58 mm roll** laid out for a
+  thermal head (`@page { size: 58mm auto }`, one narrow column, the amount in words kept), and
+  a **plain-text copy** 32 characters wide with no rupee sign, for a printer whose driver
+  nobody has. The roll is its own file (`SAL-0001-2026-04-01-58mm.html`) so the counter printer
+  is set up once instead of a paper size chosen at every bill; the text copy is written and
+  never opened. Both carry every figure the sheet carries -- gross, discount, taxable,
+  rate-wise tax, round-off, total -- because all three read the same `bill::Bill`, and the
+  shopkeeper's warnings stay on the screen on all three. Two buttons beside **Print bill**:
+  **58 mm roll** and **Text copy**. No new dependency, no thermal driver.
 - **A discount and a round-off, taken where they belong.** A bill can now carry a discount --
   a percentage or a figure in rupees -- taken off the **top**, before the tax, so ten percent
   off a 10,000 bill is a 9,000 bill with 9,000 worth of GST on it: money the shop never asked

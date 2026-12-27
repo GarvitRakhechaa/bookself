@@ -74,6 +74,39 @@ pub fn write_bill_to(dir: &Path, bill: &Bill, labels: &Labels) -> std::io::Resul
     Ok(path)
 }
 
+/// The same bill for a 58 mm roll, in a file of its own.
+///
+/// A separate file, not a second stylesheet in the same page: the counter printer is set up
+/// once, and nobody wants to pick a paper size while a customer waits.
+pub fn write_thermal(bill: &Bill, labels: &Labels) -> std::io::Result<PathBuf> {
+    write_thermal_to(&bills_dir(), bill, labels)
+}
+
+/// The same, into a folder the caller names.
+pub fn write_thermal_to(dir: &Path, bill: &Bill, labels: &Labels) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(bill_html::thermal_file_name(bill));
+    std::fs::write(&path, bill_html::to_thermal(bill, labels))?;
+    Ok(path)
+}
+
+/// The plain-text copy: written, never opened.
+///
+/// It is the escape hatch for a printer that wants bytes and a driver nobody has: the file is
+/// 32 columns wide, pure ASCII apart from the shop's own words, and it can be sent straight
+/// to the printer's share (`copy /b bill.txt \\counter\thermal`).
+pub fn write_text(bill: &Bill, labels: &Labels) -> std::io::Result<PathBuf> {
+    write_text_to(&bills_dir(), bill, labels)
+}
+
+/// The same, into a folder the caller names.
+pub fn write_text_to(dir: &Path, bill: &Bill, labels: &Labels) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(bill_html::text_file_name(bill));
+    std::fs::write(&path, bill_html::to_text(bill, labels))?;
+    Ok(path)
+}
+
 /// Open a file in whatever the machine uses to read HTML.
 ///
 /// No new dependency: `start` on Windows, `open` on macOS, `xdg-open` elsewhere. The
@@ -216,6 +249,32 @@ mod tests {
         write_bill_to(&dir, &a_bill(), &labels(Lang::En)).expect("written again");
         let files = std::fs::read_dir(&dir).expect("folder").count();
         assert_eq!(files, 1, "one bill, one file");
+
+        std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn the_roll_and_the_text_copy_are_written_under_their_own_names() {
+        let dir = std::env::temp_dir().join(format!("bookself-roll-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bill = a_bill();
+        let labels = labels(Lang::En);
+
+        let roll = write_thermal_to(&dir, &bill, &labels).expect("58 mm sheet");
+        let text = write_text_to(&dir, &bill, &labels).expect("text copy");
+        assert!(roll.ends_with("SAL-0001-2026-04-01-58mm.html"));
+        assert!(text.ends_with("SAL-0001-2026-04-01.txt"));
+
+        let page = std::fs::read_to_string(&roll).expect("read the roll");
+        assert!(
+            page.contains("size: 58mm auto"),
+            "the roll declares its paper"
+        );
+        let copy = std::fs::read_to_string(&text).expect("read the copy");
+        assert!(
+            !copy.contains('\u{20b9}'),
+            "no rupee sign on an old printer"
+        );
 
         std::fs::remove_dir_all(&dir).expect("clean up");
     }

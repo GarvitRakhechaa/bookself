@@ -111,6 +111,201 @@ pub fn file_name(bill: &Bill) -> String {
     format!("{}-{}.html", bill.number, bill.date)
 }
 
+/// The same bill for a 58 mm roll: `SAL-0001-2026-04-01-58mm.html`.
+///
+/// A separate file rather than a separate stylesheet inside one file: a thermal printer is
+/// set up once on the counter, and the shopkeeper should not have to choose a paper size in
+/// a print dialog every time a customer waits.
+pub fn thermal_file_name(bill: &Bill) -> String {
+    format!("{}-{}-58mm.html", bill.number, bill.date)
+}
+
+/// The plain-text copy: `SAL-0001-2026-04-01.txt`.
+pub fn text_file_name(bill: &Bill) -> String {
+    format!("{}-{}.txt", bill.number, bill.date)
+}
+
+/// How wide the roll is, in characters, when a bill is written as plain text.
+///
+/// A 58 mm roll holds roughly 32 characters of a monospaced face at 9-10 point, which is
+/// what every counter printer and every till receipt is set to. Nothing here is measured in
+/// millimetres: the printer decides how big a character is, so the text copy counts
+/// characters and lets the paper catch up.
+pub const TEXT_WIDTH: usize = 32;
+
+/// The bill as plain text for a printer that wants bytes, not a page.
+///
+/// This is the escape hatch `docs/bill-scope.md` promised: no browser, no styling, no rupee
+/// sign (an old console code page cannot draw one), one amount per row, and every line
+/// exactly [`TEXT_WIDTH`] characters or narrower so nothing wraps into a second line.
+pub fn to_text(bill: &Bill, labels: &Labels) -> String {
+    let mut out = String::with_capacity(1_500);
+
+    // The heading, centred by hand: text has no alignment but the padding a person types.
+    for line in wrap(&format!("*** {} ***", labels.title(bill.kind)), TEXT_WIDTH) {
+        push_line(&mut out, &centre(&line, TEXT_WIDTH));
+    }
+    push_line(&mut out, "");
+    push_line(&mut out, bill.seller.name.as_str());
+    if let Some(address) = &bill.seller.address {
+        for line in address.lines().filter(|line| !line.trim().is_empty()) {
+            for wrapped in wrap(line.trim(), TEXT_WIDTH) {
+                push_line(&mut out, &wrapped);
+            }
+        }
+    }
+    let mut contact: Vec<String> = Vec::new();
+    if let Some(phone) = &bill.seller.phone {
+        contact.push(phone.clone());
+    }
+    if let Some(email) = &bill.seller.email {
+        contact.push(email.clone());
+    }
+    if !contact.is_empty() {
+        for wrapped in wrap(&contact.join(" "), TEXT_WIDTH) {
+            push_line(&mut out, &wrapped);
+        }
+    }
+    if let Some(gstin) = &bill.seller.gstin {
+        push_line(&mut out, &format!("{}: {}", labels.gstin, gstin));
+    }
+    push_line(&mut out, &rule(TEXT_WIDTH));
+
+    push_line(
+        &mut out,
+        &amount_row(TEXT_WIDTH, labels.invoice_no, &bill.number),
+    );
+    push_line(&mut out, &amount_row(TEXT_WIDTH, labels.date, &bill.date));
+    push_line(&mut out, labels.bill_to);
+    for wrapped in wrap(&bill.buyer.name, TEXT_WIDTH) {
+        push_line(&mut out, &wrapped);
+    }
+    if let Some(gstin) = &bill.buyer.gstin {
+        push_line(&mut out, &format!("{}: {}", labels.gstin, gstin));
+    }
+    push_line(&mut out, &rule(TEXT_WIDTH));
+
+    // The goods: a line of description, then the quantity and rate under it when the bill was
+    // itemised. A lump-sum bill prints its one line and no invented figures, as on the sheet.
+    for line in &bill.lines {
+        let mut name = line.description.clone();
+        if let Some(hsn) = &line.hsn {
+            name.push_str(&format!(" ({hsn})"));
+        }
+        for wrapped in wrap(&name, TEXT_WIDTH) {
+            push_line(&mut out, &wrapped);
+        }
+        match (line.quantity, line.rate) {
+            (Some(quantity), Some(rate)) => {
+                let detail = format!(
+                    "  {} {} x {}",
+                    quantity_text(quantity),
+                    line.unit.as_deref().unwrap_or(""),
+                    text_amount(rate)
+                );
+                push_line(
+                    &mut out,
+                    &amount_row(TEXT_WIDTH, &detail, &text_amount(line.amount)),
+                );
+            }
+            _ => push_line(
+                &mut out,
+                &amount_row(TEXT_WIDTH, "  ", &text_amount(line.amount)),
+            ),
+        }
+    }
+    push_line(&mut out, &rule(TEXT_WIDTH));
+
+    // The figures, in the order a bill reads them.
+    if bill.discount > 0 {
+        push_line(
+            &mut out,
+            &amount_row(TEXT_WIDTH, labels.gross, &text_amount(bill.gross)),
+        );
+        push_line(
+            &mut out,
+            &amount_row(
+                TEXT_WIDTH,
+                labels.less_discount,
+                &format!("-{}", text_amount(bill.discount)),
+            ),
+        );
+    }
+    push_line(
+        &mut out,
+        &amount_row(TEXT_WIDTH, labels.taxable, &text_amount(bill.taxable)),
+    );
+    for row in &bill.tax_rows {
+        if bill.intra_state {
+            if row.cgst > 0 {
+                push_line(
+                    &mut out,
+                    &amount_row(
+                        TEXT_WIDTH,
+                        &format!("{} {}", labels.cgst, money::rate_text(row.rate_bp / 2)),
+                        &text_amount(row.cgst),
+                    ),
+                );
+            }
+            if row.sgst > 0 {
+                push_line(
+                    &mut out,
+                    &amount_row(
+                        TEXT_WIDTH,
+                        &format!("{} {}", labels.sgst, money::rate_text(row.rate_bp / 2)),
+                        &text_amount(row.sgst),
+                    ),
+                );
+            }
+        } else if row.igst > 0 {
+            push_line(
+                &mut out,
+                &amount_row(
+                    TEXT_WIDTH,
+                    &format!("{} {}", labels.igst, money::rate_text(row.rate_bp)),
+                    &text_amount(row.igst),
+                ),
+            );
+        }
+    }
+    if bill.round_off != 0 {
+        push_line(
+            &mut out,
+            &amount_row(
+                TEXT_WIDTH,
+                labels.round_off,
+                &format!(
+                    "{}{}",
+                    sign_of(bill.round_off),
+                    text_amount(bill.round_off.abs())
+                ),
+            ),
+        );
+    }
+    push_line(&mut out, &rule(TEXT_WIDTH));
+    push_line(
+        &mut out,
+        &amount_row(TEXT_WIDTH, labels.total, &text_amount(bill.total)),
+    );
+    push_line(&mut out, &rule(TEXT_WIDTH));
+
+    for wrapped in wrap(
+        &format!("{}: {}", labels.in_words, bill.in_words),
+        TEXT_WIDTH,
+    ) {
+        push_line(&mut out, &wrapped);
+    }
+    if let Some(footer) = &bill.seller.footer {
+        push_line(&mut out, "");
+        for line in footer.lines().filter(|line| !line.trim().is_empty()) {
+            for wrapped in wrap(line.trim(), TEXT_WIDTH) {
+                push_line(&mut out, &wrapped);
+            }
+        }
+    }
+    out
+}
+
 /// The whole sheet, as one string to write to disk.
 pub fn to_html(bill: &Bill, labels: &Labels) -> String {
     let mut html = String::with_capacity(6_000);
@@ -370,6 +565,304 @@ fn escape(text: &str) -> String {
 }
 
 /// The sheet's own stylesheet: A4 on paper, readable on the screen it is checked on.
+/// The same bill for a 58 mm thermal roll.
+///
+/// One narrow column, no boxes, no colour: a thermal head either burns a dot or it does not.
+/// The roll size is declared to the browser (`@page { size: 58mm auto }`), so the printer's
+/// own driver does the rest and this file needs no thermal driver of its own -- which is the
+/// decision `docs/bill-scope.md` records. The words are the same [`Labels`], so the roll
+/// prints in Hindi too, and the amount in words is kept: a thermal bill that a customer
+/// cannot read out loud is not a bill.
+pub fn to_thermal(bill: &Bill, labels: &Labels) -> String {
+    let mut html = String::with_capacity(4_000);
+    html.push_str("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
+    html.push_str(&format!(
+        "<title>{}</title>\n",
+        escape(&format!("{} {} 58mm", bill.number, bill.seller.name))
+    ));
+    html.push_str(THERMAL_STYLE);
+    html.push_str("</head>\n<body>\n<div class=\"roll\">\n");
+
+    html.push_str(&format!(
+        "<div class=\"title\">{}</div>\n",
+        escape(labels.title(bill.kind))
+    ));
+    html.push_str(&format!(
+        "<div class=\"shop\">{}</div>\n",
+        escape(&bill.seller.name)
+    ));
+    if let Some(address) = &bill.seller.address {
+        html.push_str(&format!(
+            "<div class=\"small address\">{}</div>\n",
+            escape(address)
+        ));
+    }
+    let mut contact: Vec<String> = Vec::new();
+    if let Some(phone) = &bill.seller.phone {
+        contact.push(phone.clone());
+    }
+    if let Some(email) = &bill.seller.email {
+        contact.push(email.clone());
+    }
+    if !contact.is_empty() {
+        html.push_str(&format!(
+            "<div class=\"small\">{}</div>\n",
+            escape(&contact.join(" "))
+        ));
+    }
+    if let Some(gstin) = &bill.seller.gstin {
+        html.push_str(&format!(
+            "<div class=\"small\">{}: {}</div>\n",
+            escape(labels.gstin),
+            escape(gstin)
+        ));
+    }
+    html.push_str("<div class=\"rule\"></div>\n");
+
+    for (label, value) in [
+        (labels.invoice_no, bill.number.as_str()),
+        (labels.date, bill.date.as_str()),
+    ] {
+        html.push_str(&format!(
+            "<div class=\"row\"><span>{}</span><strong>{}</strong></div>\n",
+            escape(label),
+            escape(value)
+        ));
+    }
+    html.push_str(&format!(
+        "<div class=\"small\">{}: {}</div>\n",
+        escape(labels.bill_to),
+        escape(&bill.buyer.name)
+    ));
+    if let Some(gstin) = &bill.buyer.gstin {
+        html.push_str(&format!(
+            "<div class=\"small\">{}: {}</div>\n",
+            escape(labels.gstin),
+            escape(gstin)
+        ));
+    }
+    html.push_str("<div class=\"rule\"></div>\n");
+
+    for line in &bill.lines {
+        let mut name = line.description.clone();
+        if let Some(hsn) = &line.hsn {
+            name.push_str(&format!(" ({hsn})"));
+        }
+        html.push_str(&format!("<div>{}</div>\n", escape(&name)));
+        match (line.quantity, line.rate) {
+            (Some(quantity), Some(rate)) => {
+                html.push_str(&format!(
+                    "<div class=\"row small\"><span>{} {} x {}</span><span>{}</span></div>\n",
+                    escape(&quantity_text(quantity)),
+                    escape(line.unit.as_deref().unwrap_or("")),
+                    escape(&money::format_paise(rate)),
+                    escape(&money::format_paise(line.amount))
+                ));
+            }
+            _ => html.push_str(&format!(
+                "<div class=\"row small\"><span></span><span>{}</span></div>\n",
+                escape(&money::format_paise(line.amount))
+            )),
+        }
+    }
+    html.push_str("<div class=\"rule\"></div>\n");
+
+    if bill.discount > 0 {
+        thermal_row(&mut html, labels.gross, &money::format_paise(bill.gross));
+        thermal_row(
+            &mut html,
+            labels.less_discount,
+            &format!("-{}", money::format_paise(bill.discount)),
+        );
+    }
+    thermal_row(
+        &mut html,
+        labels.taxable,
+        &money::format_paise(bill.taxable),
+    );
+    for row in &bill.tax_rows {
+        let half = money::rate_text(row.rate_bp / 2);
+        let whole = money::rate_text(row.rate_bp);
+        if bill.intra_state {
+            if row.cgst > 0 {
+                thermal_row(
+                    &mut html,
+                    &format!("{} {}", labels.cgst, half),
+                    &money::format_paise(row.cgst),
+                );
+            }
+            if row.sgst > 0 {
+                thermal_row(
+                    &mut html,
+                    &format!("{} {}", labels.sgst, half),
+                    &money::format_paise(row.sgst),
+                );
+            }
+        } else if row.igst > 0 {
+            thermal_row(
+                &mut html,
+                &format!("{} {}", labels.igst, whole),
+                &money::format_paise(row.igst),
+            );
+        }
+    }
+    if bill.round_off != 0 {
+        thermal_row(
+            &mut html,
+            labels.round_off,
+            &format!(
+                "{}{}",
+                sign_of(bill.round_off),
+                money::format_paise(bill.round_off.abs())
+            ),
+        );
+    }
+    html.push_str("<div class=\"rule\"></div>\n");
+    html.push_str(&format!(
+        "<div class=\"row total\"><span>{}</span><span>{}</span></div>\n",
+        escape(labels.total),
+        escape(&money::format_paise(bill.total))
+    ));
+
+    html.push_str(&format!(
+        "<div class=\"small words\">{}: {}</div>\n",
+        escape(labels.in_words),
+        escape(&bill.in_words)
+    ));
+    if let Some(footer) = &bill.seller.footer {
+        html.push_str(&format!(
+            "<div class=\"small footer\">{}</div>\n",
+            escape(footer)
+        ));
+    }
+    html.push_str(&format!(
+        "<button class=\"no-print\" onclick=\"window.print()\">{}</button>\n",
+        escape(labels.print)
+    ));
+    html.push_str("</div>\n</body>\n</html>\n");
+    html
+}
+
+/// The roll's stylesheet: 58 mm wide, monospaced, and every row a label and a figure.
+const THERMAL_STYLE: &str = r#"<style>
+* { box-sizing: border-box; }
+@page { size: 58mm auto; margin: 2mm; }
+body { margin: 0; padding: 2mm; font-family: "Consolas", "Courier New", monospace; font-size: 10px; color: #000; background: #fff; }
+.roll { width: 54mm; }
+.title { text-align: center; font-weight: 700; letter-spacing: .06em; }
+.shop { text-align: center; font-weight: 700; }
+.small { font-size: 9px; }
+.address { white-space: pre-line; }
+.rule { border-top: 1px dashed #000; margin: 1.5mm 0; }
+.row { display: flex; justify-content: space-between; gap: 2mm; }
+.row.total { font-weight: 700; }
+.words { margin-top: 1.5mm; }
+.footer { margin-top: 1.5mm; white-space: pre-line; }
+button { margin-top: 3mm; width: 100%; padding: 1.5mm; font-size: 10px; border: 1px solid #000; background: #000; color: #fff; }
+@media print { .no-print { display: none !important; } }
+</style>
+"#;
+
+/// One label-and-figure row on the thermal sheet, escaped.
+fn thermal_row(html: &mut String, label: &str, amount: &str) {
+    html.push_str(&format!(
+        "<div class=\"row\"><span>{}</span><span>{}</span></div>\n",
+        escape(label),
+        escape(amount)
+    ));
+}
+
+/// The sign a round-off moved by, the way a bill writes it.
+fn sign_of(paise: i64) -> &'static str {
+    if paise < 0 {
+        "-"
+    } else {
+        "+"
+    }
+}
+
+/// An amount as a text printer can draw it: no rupee sign, Indian grouping, two paise.
+fn text_amount(paise: i64) -> String {
+    format!("Rs {}", money::format_paise(paise))
+}
+
+/// One line, the label on the left and the figure on the right, never wider than `width`.
+fn amount_row(width: usize, label: &str, amount: &str) -> String {
+    let room = width.saturating_sub(amount.chars().count() + 1);
+    let label = trim_to(label, room);
+    let padding = width.saturating_sub(label.chars().count() + amount.chars().count());
+    format!("{label}{}{amount}", " ".repeat(padding))
+}
+
+/// One line of text and its newline. A function, not a closure: a closure holding `&mut out`
+/// cannot hand the string back when it is done.
+fn push_line(out: &mut String, line: &str) {
+    out.push_str(line);
+    out.push('\n');
+}
+
+/// A line of dashes, the full width of the roll.
+fn rule(width: usize) -> String {
+    "-".repeat(width)
+}
+
+/// `text` with the middle spaces squeezed to one, cut to `width` characters and marked with
+/// `...` when something had to go: a wrapped address is better than a lost one, but a lost
+/// word has to be visible.
+fn trim_to(text: &str, width: usize) -> String {
+    let squeezed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if squeezed.chars().count() <= width {
+        return squeezed;
+    }
+    if width <= 3 {
+        return ".".repeat(width);
+    }
+    let mut cut: String = squeezed.chars().take(width - 3).collect();
+    cut.push_str("...");
+    cut
+}
+
+/// Break text into lines no wider than `width`, on word boundaries where there are any.
+///
+/// A long word (a Hindi shop name, a GSTIN, an email) is cut rather than allowed to push the
+/// line past the roll: a wrapped line on a 58 mm bill is a figure a customer cannot read.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let word = if word.chars().count() > width {
+            word.chars().take(width).collect::<String>()
+        } else {
+            word.to_string()
+        };
+        if current.is_empty() {
+            current = word;
+            continue;
+        }
+        if current.chars().count() + 1 + word.chars().count() <= width {
+            current.push(' ');
+            current.push_str(&word);
+        } else {
+            lines.push(current);
+            current = word;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+/// Text centred in `width`, or left as it is when it is already wider.
+fn centre(text: &str, width: usize) -> String {
+    let room = width.saturating_sub(text.chars().count());
+    let left = room / 2;
+    format!("{}{text}", " ".repeat(left))
+}
+
 const STYLE: &str = r#"<style>
 * { box-sizing: border-box; }
 @page { size: A4; margin: 12mm; }
