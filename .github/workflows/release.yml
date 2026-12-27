@@ -24,7 +24,7 @@ jobs:
     name: Verify tag and version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Tag must be reachable from main
@@ -63,7 +63,7 @@ jobs:
             artifact: bookself-macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -106,8 +106,8 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - name: Extract this version's CHANGELOG section
@@ -116,7 +116,7 @@ jobs:
           awk -v v="$VERSION" 'index($0,"## ["v"]"){f=1} f&&/^## \[/&&!index($0,"["v"]"){exit} f' CHANGELOG.md > notes.md || true
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
       - name: Attach build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "artifacts/**/*"
       - uses: softprops/action-gh-release@v2

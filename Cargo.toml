@@ -14,7 +14,6 @@ authors = ["Bookself contributors"]
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "1"
 
 # Keep release binaries small and fast for a desktop app.
 [profile.release]

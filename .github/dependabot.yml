@@ -15,10 +15,18 @@ updates:
       prefix: "chore(deps)"
 
   # Keep CI itself patched — actions are a supply-chain surface.
+  #
+  # All the action bumps come as ONE pull request, not six: they touch three workflow
+  # files that share a single runtime, and reviewing "checkout 4 to 7, artifacts 4 to 8,
+  # provenance 2 to 4" together is one decision, not six. The versions below are what
+  # that one PR asked for.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
     labels: ["dependencies", "ci"]
+    groups:
+      actions:
+        patterns: ["*"]
     commit-message:
       prefix: "ci(deps)"

@@ -7,7 +7,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+- **The dependencies that were asking to be updated.** The five GitHub Actions the CI, the
+  release and the security scan run on are now on their current majors -- `checkout` 7,
+  `download-artifact` 8, `attest-build-provenance` 4, `dependency-review-action` 5 and
+  `gitleaks-action` 3 -- and Dependabot asks for them as **one** pull request from now on
+  instead of six, because they touch three workflow files that share one runtime. And
+  `thiserror`, declared in the workspace on the very first day and **never used in a single
+  line of Rust** (the error type writes its own `Display` and `Error`), is gone: a dependency
+  nobody calls is a supply chain nobody reads.
 
 ## [0.9.0] - 2026-12-27
 
