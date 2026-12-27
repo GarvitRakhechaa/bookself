@@ -42,3 +42,11 @@ pub mod settings;
 /// The panic hook that leaves a note on disk when the window dies.
 #[cfg(feature = "gui")]
 pub mod diagnostics;
+
+/// The first run: name the company before there are any books to show.
+#[cfg(feature = "gui")]
+pub mod wizard;
+
+/// Ledger masters: create, edit and delete a ledger with the engine's guard rails.
+#[cfg(feature = "gui")]
+pub mod masters;

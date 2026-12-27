@@ -8,10 +8,12 @@
 use crate::diagnostics;
 use crate::entry::{Entry, Kind};
 use crate::i18n::{Key, Lang};
+use crate::masters::Masters;
 use crate::reportview::ReportView;
 use crate::safety::{self, Safety};
 use crate::settings::Settings;
 use crate::vouchers::Vouchers;
+use crate::wizard::Wizard;
 use bookself_core::models::{Company, Group, Ledger};
 use bookself_core::reports::TrialBalance;
 use bookself_core::{appdirs, backup, company, db, ledger, money, reports, CompanyOptions};
@@ -48,6 +50,8 @@ enum Screen {
     Safety,
     /// Where the files are, what version this is, and the crash logs.
     Settings,
+    /// The ledger masters: create, edit and delete a ledger.
+    Masters,
 }
 
 struct Books {
@@ -60,9 +64,8 @@ struct Books {
     groups: Vec<Group>,
     group: String,
     trial_balance: Option<TrialBalance>,
-    new_company: String,
-    new_state: String,
-    new_fy: String,
+    wizard: Wizard,
+    masters: Masters,
     new_ledger: String,
     status: String,
     screen: Screen,
@@ -88,9 +91,8 @@ impl Books {
             groups: Vec::new(),
             group: String::new(),
             trial_balance: None,
-            new_company: String::new(),
-            new_state: String::new(),
-            new_fy: String::new(),
+            wizard: Wizard::new(),
+            masters: Masters::new(),
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
             screen: Screen::Books,
@@ -164,17 +166,7 @@ impl Books {
         }
     }
 
-    fn create_company(&mut self) {
-        let name = self.new_company.trim().to_string();
-        if name.is_empty() {
-            self.status = self.lang.t(Key::MsgNameRequired).to_string();
-            return;
-        }
-        let options = CompanyOptions {
-            fiscal_year_start: optional(&self.new_fy),
-            state_code: optional(&self.new_state),
-            ..Default::default()
-        };
+    fn create_company(&mut self, name: String, options: CompanyOptions) {
         let result = match self.conn.as_ref() {
             Some(conn) => company::create(conn, &name, &options),
             None => return,
@@ -183,12 +175,11 @@ impl Books {
             Ok(company) => {
                 self.status = format!("{} {}", self.lang.t(Key::MsgCompanyCreated), company.name);
                 self.current = Some(company);
-                self.new_company.clear();
-                self.new_state.clear();
-                self.new_fy.clear();
+                self.wizard = Wizard::new();
+                self.masters.invalidate();
                 self.reload();
             }
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.wizard.say(error.to_string()),
         }
     }
 
@@ -274,6 +265,13 @@ impl Books {
                 .clicked()
             {
                 self.screen = Screen::Books;
+            }
+            if ui
+                .selectable_label(self.screen == Screen::Masters, lang.t(Key::NavLedgers))
+                .clicked()
+            {
+                self.screen = Screen::Masters;
+                self.masters.invalidate();
             }
             if ui
                 .selectable_label(self.screen == Screen::Vouchers, lang.t(Key::NavVouchers))
@@ -481,29 +479,9 @@ impl Books {
     }
 
     fn company_form(&mut self, ui: &mut egui::Ui) {
-        let lang = self.lang;
-        ui.heading(lang.t(Key::NewCompanyHeading));
-        ui.add_space(4.0);
-        egui::Grid::new("new-company")
-            .num_columns(2)
-            .spacing([8.0, 6.0])
-            .show(ui, |ui| {
-                ui.label(lang.t(Key::FieldCompanyName));
-                ui.add(egui::TextEdit::singleline(&mut self.new_company).desired_width(260.0));
-                ui.end_row();
-                ui.label(lang.t(Key::FieldStateCode));
-                ui.add(egui::TextEdit::singleline(&mut self.new_state).desired_width(80.0));
-                ui.end_row();
-                ui.label(lang.t(Key::FieldFiscalYearStart));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_fy)
-                        .hint_text("2026-04-01")
-                        .desired_width(120.0),
-                );
-                ui.end_row();
-            });
-        if ui.button(lang.t(Key::ActionCreate)).clicked() {
-            self.create_company();
+        let request = self.wizard.ui(ui, self.lang);
+        if let Some((name, options)) = request {
+            self.create_company(name, options);
         }
     }
 
@@ -625,6 +603,17 @@ impl eframe::App for Books {
                         self.handle_safety(action);
                     }
                 }
+                Screen::Masters => {
+                    let changed = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => {
+                            self.masters.ui(ui, conn, &company, self.lang)
+                        }
+                        _ => false,
+                    };
+                    if changed {
+                        self.reload();
+                    }
+                }
                 Screen::Settings => {
                     self.settings.ui(ui, self.lang, self.path.as_path());
                 }
@@ -655,14 +644,4 @@ fn database_path() -> PathBuf {
     }
     let _ = appdirs::ensure_dirs();
     appdirs::data_dir().join("books.db")
-}
-
-/// A trimmed optional text field: blank means "not set", not `Some("")`.
-fn optional(value: &str) -> Option<String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
 }
