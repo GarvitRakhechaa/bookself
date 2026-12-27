@@ -7,7 +7,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet: the first patch after `v0.5.0` opens a new section here._
+### Added
+- **The returns, built from the books (engine half).** `gstr1.rs` writes a month's GSTR-1 in
+  the shape the GSTN offline tool reads -- Tables 4A, 5A, 7, 8, 9B and 13 -- and `gstr3b.rs`
+  writes the 3B worksheet keyed by the portal's own table numbers (3.1(a), 3.1(c), 3.2,
+  4A(5)). The rate is not guessed: the seven slabs are tried with the same function the
+  posting used and the one that reproduces the tax legs wins. Both refuse to write a file
+  whose own tax does not equal the GST summary's, to the paisa, and both leave out what the
+  books cannot express (HSN, reverse charge, amendments, exports, advances) rather than
+  inventing a zero. No screen yet: the Reports tab and the Hindi strings are the next patch.
+  Twenty-six tests.
 
 ## [0.5.0] - 2026-12-27
 

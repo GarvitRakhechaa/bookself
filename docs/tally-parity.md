@@ -20,7 +20,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Ratio Analysis** | Gross margin, net margin, current/quick ratio, debtor and creditor days | a report of its own | **have** |
 | **Cash Flow** | Operating, investing and financing sections, opening and closing cash and bank | a report of its own, classified by group | **have** |
 | **Funds Flow** | Sources and uses of working capital | a report of its own: long-term accounts, plus the period's profit | **have** |
-| **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | only the internal GST summary | **out of scope** |
+| **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | GSTR-1 JSON and the 3B worksheet, from the books, with a self-check | HSN summary needs the item master |
 | **Exception Reports** | Negative cash, unbalanced vouchers, missing GSTIN | `integrity::doctor` covers 5 checks | **cheap** (surface it) |
 | **Analysis & Verification** | Same, with detail | as above | **cheap** |
 
@@ -92,7 +92,8 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 **Stage F — only with a decision**
 11. Hindi UI — done in 0.4: 244 strings in Devanagari, with the font borrowed from the
     machine instead of bundled.
-12. GSTR-1/3B (3–4 patches) — deliberately out of the beta; needs statutory sign-off.
+12. GSTR-1/3B — the engine is in (`gstr1.rs`, `gstr3b.rs`, 26 tests, decisions in
+    `docs/gstr1-scope.md`); the Reports screen and the Hindi strings are next.
 13. Inventory and orders (4–6 patches) — a subsystem, not a screen.
 14. AI invoice import (4+ patches) — external service, cost, privacy. (Bank statements
     now reconcile against a ledger; it is the import that needs the decision.)
@@ -103,7 +104,7 @@ The beta scope (`docs/beta-scope.md`) lists eleven P0 items. All eleven are buil
 company setup, multi-company, ledger masters, six voucher types with GST and live
 preview, cancel with reason, nine reports, CSV/JSON export, backup/restore/doctor,
 settings, a per-user Windows installer, a crash log, bank reconciliation against a ledger,
-and a Hindi window — 202 tests, `v0.5.0` tagged.
+and a Hindi window — 228 tests, `v0.5.0` tagged.
 
 That is a usable MVP for a small trader who keeps books on one machine. Stages A–C add
 the parts of Tally a shopkeeper notices first; D–E make it a serious tool; F is a

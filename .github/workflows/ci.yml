@@ -77,7 +77,7 @@ jobs:
           import tomllib, sys
           data = tomllib.load(open("crates/bookself-core/Cargo.toml", "rb"))
           deps = sorted(data["dependencies"])
-          allowed = {"rusqlite", "serde", "thiserror"}
+          allowed = {"rusqlite", "serde", "serde_json", "thiserror"}
           extra = [d for d in deps if d.split()[0].strip('"') not in allowed]
           print("engine dependencies:", deps)
           if extra:

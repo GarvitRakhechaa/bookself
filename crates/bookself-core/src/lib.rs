@@ -37,6 +37,8 @@ pub mod dates;
 pub mod db;
 pub mod error;
 pub mod export;
+pub mod gstr1;
+pub mod gstr3b;
 pub mod integrity;
 pub mod ledger;
 pub mod masters;

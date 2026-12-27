@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.5.0` · **tests:** 202
+**Last updated:** 2026-12-27 · **tag:** `v0.5.0` · **tests:** 228
 
 ```
 MVP      [##########] 11 / 11   done
@@ -100,8 +100,12 @@ OVERALL  29 / 32 milestones   90%      3 patches left, every one of them gated o
       keeps egui's face. No font on the machine means the Hindi option waits, switched off,
       with the reason on screen. Five tests for the font lookup, one for the language codes,
       and the string tests walk both tables now.
-- [ ] **GSTR-1 / GSTR-3B** (3-4 patches). Out of the beta on purpose; needs statutory
-      sign-off.
+- [ ] **GSTR-1 / GSTR-3B** — *the engine half is in, the screen is next.* `gstr1.rs` writes
+      the offline tool's JSON (Tables 4A, 5A, 7, 8, 9B, 13) and `gstr3b.rs` writes the
+      worksheet (3.1(a), 3.1(c), 3.2, 4A(5)); both refuse to write anything when their own
+      tax does not equal the GST summary's to the paisa. Twenty-six tests. The six scope
+      decisions are recorded in `docs/gstr1-scope.md`. Still to do: the Reports screen, the
+      month picker and the Hindi strings.
 - [ ] **Inventory and order documents** (4-6 patches). A subsystem: stock ledgers, order
       and delivery documents, a valuation method.
 - [x] **Bank statement, read and reconciled** (the half of the old fourth item that needs
