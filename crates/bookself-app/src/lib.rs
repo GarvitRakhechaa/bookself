@@ -30,3 +30,15 @@ pub mod vouchers;
 /// The reports screen: pick a report, read it, export it as CSV or JSON.
 #[cfg(feature = "gui")]
 pub mod reportview;
+
+/// Backup, restore and "check my books": the safety net behind the books file.
+#[cfg(feature = "gui")]
+pub mod safety;
+
+/// Where the files live, what version this is, and where the crash logs go.
+#[cfg(feature = "gui")]
+pub mod settings;
+
+/// The panic hook that leaves a note on disk when the window dies.
+#[cfg(feature = "gui")]
+pub mod diagnostics;

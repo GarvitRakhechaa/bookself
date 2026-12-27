@@ -8,6 +8,8 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Settings and crash logs:** one screen that names the books file and every folder around it (with an Open button), and a panic hook that writes `logs/crash-*.log` instead of dying silently -- plus F1 for the shortcut list and Ctrl+1 to Ctrl+5 to jump between screens.
+- **Backup screen:** write a backup now, read the list with sizes, restore with an automatic safety copy, and a one-click check of the books -- plus a backup each time the app starts, with how many to keep.
 - **Reports screen with CSV and JSON export (M3.1)** — a "Reports" tab picks any of the
   six reports, takes a date range (and a ledger for the ledger statement) and draws the
   result as a table: trial balance with its Dr/Cr totals, day book, ledger statement with

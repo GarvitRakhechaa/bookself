@@ -1,0 +1,148 @@
+//! Where things live: the books file, the folders, the version and the crash logs.
+//!
+//! Deliberately small. Anything that changes the books themselves -- company name,
+//! GSTIN, state code, financial year -- belongs to the company, not to a preferences
+//! screen, so it is not here. What is here is the set of facts a person needs when
+//! something goes wrong: which file is open, where the backups and exports went, and
+//! what version of the program wrote them.
+
+use crate::diagnostics;
+use crate::i18n::{Key, Lang};
+use bookself_core::appdirs;
+use eframe::egui;
+use std::path::Path;
+
+pub struct Settings {
+    loaded: bool,
+    crash_count: usize,
+    newest_crash: Option<String>,
+    outcome: Option<String>,
+}
+
+impl Settings {
+    pub fn new() -> Self {
+        Self {
+            loaded: false,
+            crash_count: 0,
+            newest_crash: None,
+            outcome: None,
+        }
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, lang: Lang, books_path: &Path) {
+        if !self.loaded {
+            self.refresh();
+        }
+
+        let data = appdirs::data_dir();
+        let backups = appdirs::backup_dir();
+        let exports = data.join("exports");
+        let logs = diagnostics::log_dir();
+
+        let mut open: Option<std::path::PathBuf> = None;
+        let mut note = false;
+
+        ui.heading(lang.t(Key::HeadingSettings));
+        ui.add_space(6.0);
+
+        egui::Grid::new("settings-paths")
+            .num_columns(3)
+            .striped(true)
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                ui.strong(lang.t(Key::FieldAppVersion));
+                ui.monospace(env!("CARGO_PKG_VERSION"));
+                ui.label("");
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldLanguage));
+                ui.label(lang.t(Key::MsgLanguageNote));
+                ui.label("");
+                ui.end_row();
+
+                for (label, path) in [
+                    (lang.t(Key::BooksFile), books_path.to_path_buf()),
+                    (lang.t(Key::FieldDataFolder), data.clone()),
+                    (lang.t(Key::FieldBackupsFolder), backups.clone()),
+                    (lang.t(Key::FieldExportsFolder), exports.clone()),
+                    (lang.t(Key::FieldCrashLogs), logs.clone()),
+                ] {
+                    ui.strong(label);
+                    ui.monospace(path.display().to_string());
+                    if ui.button(lang.t(Key::ActionOpenFolder)).clicked() {
+                        open = Some(path);
+                    }
+                    ui.end_row();
+                }
+            });
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.strong(lang.t(Key::FieldCrashFiles));
+            match self.newest_crash.as_deref() {
+                Some(newest) => {
+                    ui.monospace(format!("{} ({})", self.crash_count, newest));
+                }
+                None => {
+                    ui.label(lang.t(Key::MsgNoCrashLogs));
+                }
+            }
+            if ui.button(lang.t(Key::ActionTestNote)).clicked() {
+                note = true;
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(lang.t(Key::MsgCrashNote));
+        ui.label(lang.t(Key::MsgBackupSettingsNote));
+
+        if let Some(path) = open {
+            open_folder(path.as_path());
+        }
+        if note {
+            match diagnostics::note_now("Written from the settings screen as a test.") {
+                Ok(path) => {
+                    self.refresh();
+                    self.outcome = Some(format!(
+                        "{} {}",
+                        lang.t(Key::MsgNoteWritten),
+                        path.display()
+                    ));
+                }
+                Err(error) => self.outcome = Some(error.to_string()),
+            }
+        }
+        if let Some(outcome) = self.outcome.as_deref() {
+            ui.add_space(6.0);
+            ui.label(outcome);
+        }
+    }
+
+    fn refresh(&mut self) {
+        let logs = diagnostics::crash_logs();
+        self.crash_count = logs.len();
+        self.newest_crash = logs
+            .first()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().to_string());
+        self.loaded = true;
+    }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Open a folder in the system file manager. Best effort: a machine without one
+/// simply gets nothing, and the path is still on screen to copy.
+pub fn open_folder(path: &Path) {
+    let _ = std::fs::create_dir_all(path);
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let program = "xdg-open";
+    let _ = std::process::Command::new(program).arg(path).spawn();
+}

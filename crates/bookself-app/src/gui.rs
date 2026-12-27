@@ -5,19 +5,24 @@
 //! and every label comes from [`crate::i18n`], so the window is a view over the
 //! engine rather than a second implementation of it.
 
+use crate::diagnostics;
 use crate::entry::{Entry, Kind};
 use crate::i18n::{Key, Lang};
 use crate::reportview::ReportView;
+use crate::safety::{self, Safety};
+use crate::settings::Settings;
 use crate::vouchers::Vouchers;
 use bookself_core::models::{Company, Group, Ledger};
 use bookself_core::reports::TrialBalance;
-use bookself_core::{appdirs, company, db, ledger, money, reports, CompanyOptions};
+use bookself_core::{appdirs, backup, company, db, ledger, money, reports, CompanyOptions};
 use eframe::egui;
 use rusqlite::Connection;
 use std::path::PathBuf;
 
 /// Open the window. Called by the `bookself` binary.
 pub fn run() -> Result<(), eframe::Error> {
+    // Before the window: a crash while the window is opening deserves a note too.
+    diagnostics::install_hook();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1040.0, 720.0])
@@ -39,6 +44,10 @@ enum Screen {
     Vouchers,
     /// The reports: what the books add up to, and the export buttons.
     Reports,
+    /// Backups, restore and "check my books".
+    Safety,
+    /// Where the files are, what version this is, and the crash logs.
+    Settings,
 }
 
 struct Books {
@@ -60,6 +69,9 @@ struct Books {
     entry: Entry,
     vouchers: Vouchers,
     reports: ReportView,
+    safety: Safety,
+    settings: Settings,
+    show_help: bool,
 }
 
 impl Books {
@@ -85,10 +97,14 @@ impl Books {
             entry: Entry::new(),
             vouchers: Vouchers::new(),
             reports: ReportView::new(),
+            safety: Safety::new(),
+            settings: Settings::new(),
+            show_help: false,
         };
         match db::init(&books.path) {
             Ok(conn) => {
                 books.conn = Some(conn);
+                books.auto_backup();
                 books.reload();
             }
             Err(error) => books.status = error.to_string(),
@@ -271,6 +287,18 @@ impl Books {
             {
                 self.screen = Screen::Reports;
             }
+            if ui
+                .selectable_label(self.screen == Screen::Safety, lang.t(Key::NavSafety))
+                .clicked()
+            {
+                self.screen = Screen::Safety;
+            }
+            if ui
+                .selectable_label(self.screen == Screen::Settings, lang.t(Key::NavSettings))
+                .clicked()
+            {
+                self.screen = Screen::Settings;
+            }
             ui.separator();
             for kind in Kind::ALL {
                 let showing = self.screen == Screen::Entry && self.entry.kind() == kind;
@@ -280,6 +308,87 @@ impl Books {
                 }
             }
         });
+    }
+
+    /// Keyboard: F1 for the list, Ctrl+1 to Ctrl+5 for the screens, Ctrl+N to start a
+    /// voucher, Esc to close the list. Nothing here writes to the books.
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let (help, escape, ctrl, jump, new) = ctx.input(|input| {
+            let ctrl = input.modifiers.command || input.modifiers.ctrl;
+            let jump = [
+                egui::Key::Num1,
+                egui::Key::Num2,
+                egui::Key::Num3,
+                egui::Key::Num4,
+                egui::Key::Num5,
+            ]
+            .map(|key| input.key_pressed(key));
+            (
+                input.key_pressed(egui::Key::F1),
+                input.key_pressed(egui::Key::Escape),
+                ctrl,
+                jump,
+                input.key_pressed(egui::Key::N),
+            )
+        });
+
+        if help {
+            self.show_help = !self.show_help;
+        }
+        if escape {
+            self.show_help = false;
+        }
+        if ctrl {
+            let screens = [
+                Screen::Books,
+                Screen::Vouchers,
+                Screen::Reports,
+                Screen::Safety,
+                Screen::Settings,
+            ];
+            for (pressed, screen) in jump.iter().zip(screens) {
+                if *pressed {
+                    self.screen = screen;
+                }
+            }
+            if new {
+                self.screen = Screen::Entry;
+            }
+        }
+    }
+
+    /// The list F1 brings up: the shortcuts that actually work, and nothing else.
+    fn help_window(&mut self, ctx: &egui::Context) {
+        if !self.show_help {
+            return;
+        }
+        let lang = self.lang;
+        let mut open = true;
+        egui::Window::new(lang.t(Key::HeadingShortcuts))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                egui::Grid::new("shortcuts")
+                    .num_columns(2)
+                    .spacing([16.0, 6.0])
+                    .show(ui, |ui| {
+                        for (keys, what) in [
+                            (lang.t(Key::KeysF1), lang.t(Key::ShortcutHelp)),
+                            (lang.t(Key::KeysCtrlDigits), lang.t(Key::ShortcutScreens)),
+                            (lang.t(Key::KeysCtrlN), lang.t(Key::ShortcutNew)),
+                            (lang.t(Key::KeysEsc), lang.t(Key::ShortcutClose)),
+                        ] {
+                            ui.monospace(keys);
+                            ui.label(what);
+                            ui.end_row();
+                        }
+                    });
+            });
+        if !open {
+            self.show_help = false;
+        }
     }
 
     fn ledgers_panel(&mut self, ui: &mut egui::Ui) {
@@ -297,6 +406,78 @@ impl Books {
                     ui.label(format!("{}  ({})", stored.name, stored.group_name));
                 }
             });
+    }
+
+    /// Write a backup as the app opens, unless that was turned off in Settings.
+    fn auto_backup(&self) {
+        let Some(conn) = self.conn.as_ref() else {
+            return;
+        };
+        let on = db::meta_get(conn, "backup_auto")
+            .ok()
+            .flatten()
+            .map(|value| value != "0")
+            .unwrap_or(true);
+        if !on {
+            return;
+        }
+        let folder = safety::backup_dir();
+        if backup::create(conn, &folder).is_err() {
+            return;
+        }
+        let keep = db::meta_get(conn, "backup_keep")
+            .ok()
+            .flatten()
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .unwrap_or(backup::DEFAULT_KEEP)
+            .max(1);
+        let _ = backup::rotate(&folder, keep);
+    }
+
+    /// Backup and restore touch the open connection and the books file, so they happen
+    /// here rather than inside the screen.
+    fn handle_safety(&mut self, action: safety::Action) {
+        match action {
+            safety::Action::BackUp { keep } => {
+                let folder = safety::backup_dir();
+                let created = match self.conn.as_ref() {
+                    Some(conn) => backup::create(conn, &folder),
+                    None => return,
+                };
+                match created {
+                    Ok(path) => {
+                        let removed = backup::rotate(&folder, keep).unwrap_or(0);
+                        self.safety.report(format!(
+                            "{} {}   (-{removed})",
+                            self.lang.t(Key::MsgBackupDone),
+                            path.display()
+                        ));
+                        self.safety.invalidate();
+                    }
+                    Err(error) => self.safety.report(error.to_string()),
+                }
+            }
+            safety::Action::Restore(path) => {
+                // Close the file before replacing it, then reopen the restored copy.
+                self.conn = None;
+                match backup::restore(&path, &self.path) {
+                    Ok(safety_copy) => {
+                        self.conn = db::init(&self.path).ok();
+                        self.safety.report(format!(
+                            "{} {}",
+                            self.lang.t(Key::MsgRestored),
+                            safety_copy.display()
+                        ));
+                        self.safety.invalidate();
+                        self.reload();
+                    }
+                    Err(error) => {
+                        self.conn = db::init(&self.path).ok();
+                        self.safety.report(error.to_string());
+                    }
+                }
+            }
+        }
     }
 
     fn company_form(&mut self, ui: &mut egui::Ui) {
@@ -393,6 +574,7 @@ impl Books {
 
 impl eframe::App for Books {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.shortcuts(ctx);
         egui::TopBottomPanel::top("top").show(ctx, |ui| self.top_bar(ui));
         egui::TopBottomPanel::top("nav").show(ctx, |ui| self.nav_bar(ui));
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
@@ -432,6 +614,20 @@ impl eframe::App for Books {
                         self.reload();
                     }
                 }
+                Screen::Safety => {
+                    let action = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => {
+                            self.safety.ui(ui, conn, &company, self.lang)
+                        }
+                        _ => None,
+                    };
+                    if let Some(action) = action {
+                        self.handle_safety(action);
+                    }
+                }
+                Screen::Settings => {
+                    self.settings.ui(ui, self.lang, self.path.as_path());
+                }
                 Screen::Reports => {
                     if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
                     {
@@ -447,6 +643,7 @@ impl eframe::App for Books {
                 }
             }
         });
+        self.help_window(ctx);
     }
 }
 
