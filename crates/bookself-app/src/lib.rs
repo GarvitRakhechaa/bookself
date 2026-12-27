@@ -72,6 +72,11 @@ pub mod masters;
 #[cfg(feature = "gui")]
 pub mod items;
 
+/// The recurring vouchers screen: the templates that come round again, and the one button
+/// that posts what has come due. Nothing here posts by itself.
+#[cfg(feature = "gui")]
+pub mod recurring;
+
 /// The shop's own details: the lines that print at the top and the bottom of every bill.
 #[cfg(feature = "gui")]
 pub mod shop;

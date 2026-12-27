@@ -479,6 +479,19 @@ strings! {
     MsgLineAlreadyThere => "That item is already on this bill. Add the quantities into one line.",
     HintLineQty => "e.g. 2.5",
     HintLineRate => "per unit",
+    NavRecurring => "Recurring",
+    HeadingRecurring => "Vouchers that come round again",
+    HeadingRecurringForm => "New template",
+    ActionPostDue => "Post what is due",
+    ActionPause => "Pause",
+    ActionResume => "Resume",
+    FieldRecurringLabel => "Name",
+    FieldEveryDays => "Every (days)",
+    FieldNextDue => "Next due",
+    HintRecurringLabel => "Shop rent",
+    MsgNothingDue => "Nothing is due today",
+    MsgNoRecurring => "No templates yet. Add one below: the rent, the milk bill, the cheque you write every month.",
+    MsgRecurringDeleted => "Template deleted. The vouchers it posted stay in the books.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -865,6 +878,19 @@ hindi! {
     MsgLineAlreadyThere => "यह वस्तु पहले से इस बिल पर है। मात्राएँ एक ही पंक्ति में जोड़ें।",
     HintLineQty => "जैसे 2.5",
     HintLineRate => "प्रति इकाई",
+    NavRecurring => "आवर्ती",
+    HeadingRecurring => "वाउचर जो बार-बार आते हैं",
+    HeadingRecurringForm => "नया टेम्पलेट",
+    ActionPostDue => "जो देय है वह दर्ज करें",
+    ActionPause => "रोकें",
+    ActionResume => "फिर शुरू करें",
+    FieldRecurringLabel => "नाम",
+    FieldEveryDays => "हर (दिन)",
+    FieldNextDue => "अगली तारीख़",
+    HintRecurringLabel => "दुकान का किराया",
+    MsgNothingDue => "आज कुछ देय नहीं है",
+    MsgNoRecurring => "अभी कोई टेम्पलेट नहीं। नीचे से जोड़ें: किराया, दूध का बिल, हर महीने का चेक।",
+    MsgRecurringDeleted => "टेम्पलेट हट गया। इससे बने वाउचर बही में बने रहते हैं।",
 }
 
 impl Lang {
@@ -921,6 +947,46 @@ impl Lang {
                 "मास्टर आयात हुए: {added} खाते नए, {unchanged} पहले से मौजूद; \
                  {items_added} वस्तुएँ नई, {items_unchanged} पहले से मौजूद"
             ),
+        }
+    }
+
+    /// "2 due today" -- the count beside the Post button.
+    pub fn recurring_due(self, due: usize) -> String {
+        match self {
+            Lang::En => format!("{due} due today"),
+            Lang::Hi => format!("आज {due} देय"),
+        }
+    }
+
+    /// "Posted 2 vouchers, nothing refused" -- what the button did, refusals and all.
+    pub fn recurring_posted(self, posted: usize, refused: usize) -> String {
+        if refused == 0 {
+            return match self {
+                Lang::En => format!("Posted {posted} voucher(s), nothing refused"),
+                Lang::Hi => format!("{posted} वाउचर दर्ज हुए, कुछ भी नामंज़ूर नहीं"),
+            };
+        }
+        match self {
+            Lang::En => format!("Posted {posted}; {refused} refused, and they keep their date"),
+            Lang::Hi => format!("{posted} दर्ज हुए; {refused} नामंज़ूर, उनकी तारीख़ वही रहती है"),
+        }
+    }
+
+    /// "{label} is paused; its date and history stay" -- what the pause button did.
+    pub fn recurring_paused(self, label: &str, active: bool) -> String {
+        match (self, active) {
+            (Lang::En, true) => format!("{label} will post again"),
+            (Lang::En, false) => format!("{label} is paused; its date and history stay"),
+            (Lang::Hi, true) => format!("{label} फिर से दर्ज होगा"),
+            (Lang::Hi, false) => format!("{label} रुका हुआ है; तारीख़ और इतिहास वही रहते हैं"),
+        }
+    }
+
+    /// "Template added: Shop rent".
+    pub fn recurring_created(self, label: &str) -> String {
+        match self {
+            Lang::En => format!("Template added: {label}"),
+            Lang::Hi => format!("टेम्पलेट जुड़ा: {label}"),
         }
     }
 

@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.9.0` · **tests:** 414
+**Last updated:** 2026-12-28 · **tag:** `v0.9.0` · **tests:** 377 in the engine
 
 ```
 MVP      [##########] 11 / 11   done
@@ -174,8 +174,10 @@ already posts it today, and names the patch when one is still needed.
       **reported and left behind**, because they hold no money (`docs/vouchers-file-scope.md`).
 - [ ] **Multi-currency (forex)** -- **missing**: needs a currency and a rate on the voucher, and
       a rework of every report that assumes one currency. The largest item on the list.
-- [x] **Recurring vouchers** -- schema **v8**, `docs/recurring-scope.md`, eight tests; the
-      screen (`Ctrl+Shift+R`) is the next patch.
+- [x] **Recurring vouchers** -- **done**: schema **v8**, the engine (`recurring::post_due`
+      posts through the entry form's own door, nothing posts by itself, a missed month posts
+      once), eight engine tests, and the **Recurring** tab that shows the templates, posts
+      what is due, pauses one and lists the refusals. `docs/recurring-scope.md`.
 
 ## How this file gets updated
 

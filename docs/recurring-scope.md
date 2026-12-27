@@ -99,5 +99,22 @@ refusal of a document, due-ness, posting through the engine, the single catch-up
 per-template refusal, and pause/delete — and one in `dates.rs` for `add_days` across month ends
 and a leap day.
 
-The screen is the next patch: a `Ctrl+Shift+R` tab listing the templates due-first, with a
-**Post due** button, a pause checkbox and the refusal list under it.
+## The screen
+
+`crates/bookself-app/src/recurring.rs`, reached from the **Recurring** tab in the nav bar. It
+shows every template -- due first, then by label -- with its type, its ledgers, its amount, its
+cadence, its next date and the voucher it made last time, and it offers four things:
+
+* **Post what is due.** One press, `recurring::post_due` with today's date. The line above the
+  table says what happened (*"Posted 2 voucher(s), nothing refused"*), and every template the
+  engine refused is listed underneath with the engine's own reason, so a renamed ledger is
+  visible in the window rather than swallowed.
+* **Pause / Resume**, which sets `is_active` and keeps the date and the history.
+* **Delete**, which removes the template and keeps the vouchers it posted.
+* **New template**, a form with the name, the type (the six money vouchers only), the first
+  ledger -- and the second when the type is two-legged -- the amount, the cadence in days, the
+  date it is first due and a narration.
+
+The screen adds **no rule of its own**: a blank amount parses to zero and the engine refuses it
+by name, a cadence of 400 days is refused by the engine, and a date outside the financial year
+is refused when the template posts. There is no keyboard shortcut: the tab is the way in.

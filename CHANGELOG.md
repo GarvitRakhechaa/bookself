@@ -23,6 +23,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `recurring` table (one table, one index, no rebuild); `docs/recurring-scope.md` records the
   nine decisions, including why "monthly" is thirty days. Eight tests. The screen is next.
 
+- **The Recurring tab.** The engine from the patch before it now has a face: a **Recurring**
+  screen in the nav bar that lists every template -- the ones that have come due first -- with
+  its type, its ledgers, its amount, its cadence, its next date and the voucher it made last
+  time. **Post what is due** is one press and says what happened (*"Posted 2 voucher(s),
+  nothing refused"*); every template the engine refused is listed underneath with the engine's
+  own reason, so a renamed ledger shows up in the window instead of being swallowed. **Pause**
+  keeps a template's date and its history, **Delete** keeps the vouchers it posted, and the form
+  below makes a new one out of a name, one of the six money vouchers, its ledgers, an amount, a
+  cadence in days and the date it first falls due. The screen adds no rule of its own: a blank
+  amount and a 400-day cadence are refused by the engine, in the engine's words.
 - **The vouchers file: the transactions out, and back in.** The masters carried a shop's
   vocabulary; nothing carried what the shop *did* with it. `bookself.vouchers` is that file:
   every voucher with its type, number, date and narration, its **ledger legs by name** with

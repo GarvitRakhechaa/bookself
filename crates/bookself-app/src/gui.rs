@@ -14,6 +14,7 @@ use crate::fonts;
 use crate::i18n::{Key, Lang};
 use crate::items::Items;
 use crate::masters::Masters;
+use crate::recurring::Recurring;
 use crate::reportview::ReportView;
 use crate::returns::Returns;
 use crate::safety::{self, Safety};
@@ -78,6 +79,8 @@ enum Screen {
     Masters,
     /// The item master, and what the stock book says is on the shelf.
     Items,
+    /// The vouchers that come round again: the templates, and the button that posts them.
+    Recurring,
     /// The orders and the delivery challans: goods on a paper, no money in the books.
     Documents,
     /// The shop's own details, the ones that print on a bill.
@@ -110,6 +113,7 @@ struct Books {
     wizard: Wizard,
     masters: Masters,
     items: Items,
+    recurring: Recurring,
     documents: Documents,
     shop: Shop,
     new_ledger: String,
@@ -149,6 +153,7 @@ impl Books {
             wizard: Wizard::new(),
             masters: Masters::new(),
             items: Items::new(),
+            recurring: Recurring::new(),
             documents: Documents::new(),
             shop: Shop::new(),
             new_ledger: String::new(),
@@ -381,6 +386,13 @@ impl Books {
             {
                 self.screen = Screen::Items;
                 self.items.invalidate();
+            }
+            if ui
+                .selectable_label(self.screen == Screen::Recurring, lang.t(Key::NavRecurring))
+                .clicked()
+            {
+                self.screen = Screen::Recurring;
+                self.recurring.invalidate();
             }
             if ui
                 .selectable_label(self.screen == Screen::Documents, lang.t(Key::NavDocuments))
@@ -953,6 +965,17 @@ impl eframe::App for Books {
                 Screen::Items => {
                     let changed = match (self.current.clone(), self.conn.as_ref()) {
                         (Some(company), Some(conn)) => self.items.ui(ui, conn, &company, self.lang),
+                        _ => false,
+                    };
+                    if changed {
+                        self.reload();
+                    }
+                }
+                Screen::Recurring => {
+                    let changed = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => {
+                            self.recurring.ui(ui, conn, &company, self.lang)
+                        }
                         _ => false,
                     };
                     if changed {
