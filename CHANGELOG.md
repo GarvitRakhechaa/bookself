@@ -21,6 +21,17 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the list the shop chases. Schema **v7** adds the three kinds, `party` and `billed_as` -- one
   table rebuild, and an older books file is carried forward on open. Seventeen tests, and the
   three documents have names in both languages. The screens and the paper are the next patches.
+- **The Orders & challans screen (F3b, second patch).** A tab of its own, `Ctrl+9`, with two
+  lists in one place: **Orders** (a sales order or a purchase order, picked in the form) and
+  **Challans**. Both take a party, a date, a narration and item lines -- pick an item, type the
+  quantity and the rate, **Add line** -- and the table shows what each line is worth, in the
+  engine's own arithmetic. Posting hands the document to `voucher::document` and says the
+  number it got (`SO-0001`, `PO-0001`, `DC-0001`); a short shelf on a challan comes back as a
+  note and never as a refusal. The list underneath is what the books hold, live and cancelled,
+  with the goods value, the line count and the status a shop cares about -- **waiting for a
+  bill**, or **billed as SAL-0007** -- and a cancel button that keeps the audit trail. Nothing
+  on this screen posts money: that is the point of it. Nine strings in both languages, two
+  tests. Turning an order into a bill and the paper itself are the next patches.
 
 ## [0.8.0] - 2026-12-27
 

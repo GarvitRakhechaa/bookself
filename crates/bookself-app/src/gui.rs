@@ -8,6 +8,7 @@
 use crate::bank::Bank;
 use crate::books;
 use crate::diagnostics;
+use crate::documents::Documents;
 use crate::entry::{Entry, Kind};
 use crate::fonts;
 use crate::i18n::{Key, Lang};
@@ -77,6 +78,8 @@ enum Screen {
     Masters,
     /// The item master, and what the stock book says is on the shelf.
     Items,
+    /// The orders and the delivery challans: goods on a paper, no money in the books.
+    Documents,
     /// The shop's own details, the ones that print on a bill.
     Shop,
 }
@@ -107,6 +110,7 @@ struct Books {
     wizard: Wizard,
     masters: Masters,
     items: Items,
+    documents: Documents,
     shop: Shop,
     new_ledger: String,
     status: String,
@@ -145,6 +149,7 @@ impl Books {
             wizard: Wizard::new(),
             masters: Masters::new(),
             items: Items::new(),
+            documents: Documents::new(),
             shop: Shop::new(),
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
@@ -199,6 +204,7 @@ impl Books {
         self.entry.sync_date(&company);
         self.vouchers.invalidate();
         self.items.invalidate();
+        self.documents.invalidate();
         self.shop.invalidate();
         match ledger::list(conn, company.id, None) {
             Ok(list) => self.ledgers = list,
@@ -377,6 +383,13 @@ impl Books {
                 self.items.invalidate();
             }
             if ui
+                .selectable_label(self.screen == Screen::Documents, lang.t(Key::NavDocuments))
+                .clicked()
+            {
+                self.screen = Screen::Documents;
+                self.documents.invalidate();
+            }
+            if ui
                 .selectable_label(self.screen == Screen::Shop, lang.t(Key::NavShop))
                 .clicked()
             {
@@ -444,6 +457,7 @@ impl Books {
                 egui::Key::Num6,
                 egui::Key::Num7,
                 egui::Key::Num8,
+                egui::Key::Num9,
             ]
             .map(|key| input.key_pressed(key));
             (
@@ -471,6 +485,7 @@ impl Books {
                 Screen::Settings,
                 Screen::Bank,
                 Screen::Returns,
+                Screen::Documents,
             ];
             for (pressed, screen) in jump.iter().zip(screens) {
                 if *pressed {
@@ -938,6 +953,17 @@ impl eframe::App for Books {
                 Screen::Items => {
                     let changed = match (self.current.clone(), self.conn.as_ref()) {
                         (Some(company), Some(conn)) => self.items.ui(ui, conn, &company, self.lang),
+                        _ => false,
+                    };
+                    if changed {
+                        self.reload();
+                    }
+                }
+                Screen::Documents => {
+                    let changed = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => {
+                            self.documents.ui(ui, conn, &company, self.lang)
+                        }
                         _ => false,
                     };
                     if changed {

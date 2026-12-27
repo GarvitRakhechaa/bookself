@@ -57,6 +57,7 @@ pub mod settings;
 /// The panic hook that leaves a note on disk when the window dies.
 #[cfg(feature = "gui")]
 pub mod diagnostics;
+pub mod documents;
 
 /// The first run: name the company before there are any books to show.
 #[cfg(feature = "gui")]
