@@ -8,7 +8,7 @@
 use crate::bank::Bank;
 use crate::books;
 use crate::diagnostics;
-use crate::documents::Documents;
+use crate::documents::{DocRequest, Documents};
 use crate::entry::{Entry, Kind};
 use crate::fonts;
 use crate::i18n::{Key, Lang};
@@ -960,14 +960,24 @@ impl eframe::App for Books {
                     }
                 }
                 Screen::Documents => {
-                    let changed = match (self.current.clone(), self.conn.as_ref()) {
-                        (Some(company), Some(conn)) => {
-                            self.documents.ui(ui, conn, &company, self.lang)
+                    let mut reload = false;
+                    let mut carry_bill = false;
+                    if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
+                    {
+                        let outcome = self.documents.ui(ui, conn, &company, self.lang);
+                        reload = outcome.changed;
+                        // A bill is the entry form's paper, not this screen's: the form is
+                        // filled from the document and the window goes there.
+                        if let Some(DocRequest::BillFrom(document)) = outcome.request {
+                            self.entry.prefill_from_document(conn, &document, self.lang);
+                            carry_bill = true;
                         }
-                        _ => false,
-                    };
-                    if changed {
+                    }
+                    if reload {
                         self.reload();
+                    }
+                    if carry_bill {
+                        self.screen = Screen::Entry;
                     }
                 }
                 Screen::Shop => {

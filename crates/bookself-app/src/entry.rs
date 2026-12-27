@@ -19,7 +19,7 @@
 //! the form only decides what to ask for.
 
 use crate::i18n::{Key, Lang};
-use bookself_core::models::{Company, Side, VoucherType};
+use bookself_core::models::{Company, Side, Voucher, VoucherType};
 use bookself_core::voucher::{
     self, Discount, GstQuote, JournalInput, LegQuote, Posted, PurchaseInput, SaleInput,
     TransferInput,
@@ -190,6 +190,19 @@ struct Draft {
     rate: i64,
 }
 
+/// Which form a document turns into when its paper is carried here.
+///
+/// A sales order and a delivery challan both become a **sale** -- that is the money those
+/// goods are waiting for -- and a purchase order becomes a purchase. Nothing else has a
+/// document to come from.
+fn bill_kind_for(document: VoucherType) -> Option<Kind> {
+    match document {
+        VoucherType::SalesOrder | VoucherType::DeliveryChallan => Some(Kind::Sale),
+        VoucherType::PurchaseOrder => Some(Kind::Purchase),
+        _ => None,
+    }
+}
+
 /// The entry form's own state. The database is the truth for everything else.
 pub struct Entry {
     kind: Kind,
@@ -222,6 +235,10 @@ pub struct Entry {
     outcome: Option<String>,
     /// Which company the date was seeded from, so typing is never overwritten.
     seeded_for: Option<i64>,
+    /// The delivery challan this bill is being written for, when the shop came here from one.
+    /// Once the voucher posts, the challan is named on it and stops moving the goods
+    /// (`docs/order-scope.md`, decision 4).
+    source_challan: Option<i64>,
 }
 
 impl Entry {
@@ -245,6 +262,7 @@ impl Entry {
             notes: Vec::new(),
             outcome: None,
             seeded_for: None,
+            source_challan: None,
         }
     }
 
@@ -259,6 +277,47 @@ impl Entry {
             self.notes.clear();
             self.outcome = None;
         }
+    }
+
+    /// Fill this form from an order or a challan.
+    ///
+    /// The party and the goods come off the paper and nothing else does: the money is the
+    /// shopkeeper's to type, so the taxable figure and the discount are left alone. The
+    /// engine takes the taxable value from the lines once there are any, so the two cannot
+    /// disagree. A challan is remembered here and named on the voucher the moment it posts.
+    pub fn prefill_from_document(&mut self, conn: &Connection, document: &Voucher, lang: Lang) {
+        let Some(kind) = bill_kind_for(document.voucher_type) else {
+            self.outcome = Some(format!(
+                "{} is a {}",
+                document.number,
+                document.voucher_type.as_str().replace('_', " ")
+            ));
+            return;
+        };
+        self.kind = kind;
+        self.first = document.party.clone().unwrap_or_default();
+        self.narration = document.number.clone();
+        self.lines = stock::lines_of(conn, document.id)
+            .unwrap_or_default()
+            .iter()
+            .map(|line| Draft {
+                item: line.item_name.clone(),
+                quantity: line.quantity.abs(),
+                rate: line.rate,
+            })
+            .collect();
+        self.amount.clear();
+        self.notes.clear();
+        self.source_challan = if document.voucher_type.is_challan() {
+            Some(document.id)
+        } else {
+            None
+        };
+        self.outcome = Some(format!(
+            "{} {}",
+            lang.t(Key::MsgLinesFromDocument),
+            document.number
+        ));
     }
 
     /// Seed the date once per company: the first day of its financial year unless
@@ -693,12 +752,27 @@ impl Entry {
         };
         match posted {
             Ok(posted) => {
-                self.outcome = Some(format!(
+                let mut line = format!(
                     "{} {}   {}",
                     lang.t(Key::MsgVoucherPosted),
                     posted.voucher.number,
                     money::format_amount(posted.voucher.total())
-                ));
+                );
+                // The bill that bills a challan is named on the challan here, in the same
+                // breath as the post: the goods have already left the shelf, and from now on
+                // the bill is the paper that moves them (docs/order-scope.md, decision 4).
+                if let Some(challan_id) = self.source_challan.take() {
+                    match voucher::mark_billed(conn, company.id, challan_id, &posted.voucher.number)
+                    {
+                        Ok(challan) => line.push_str(&format!(
+                            " -- {} {}",
+                            lang.t(Key::MsgChallanBilled),
+                            challan.number
+                        )),
+                        Err(error) => line.push_str(&format!(" -- {error}")),
+                    }
+                }
+                self.outcome = Some(line);
                 self.notes = posted.notes;
                 self.amount.clear();
                 self.narration.clear();
@@ -1341,6 +1415,21 @@ mod tests {
         entry.add_line(Lang::En);
         assert_eq!(entry.lines.len(), 1);
         assert!(entry.outcome.is_some());
+    }
+
+    #[test]
+    fn a_document_turns_into_the_form_its_money_belongs_in() {
+        assert_eq!(bill_kind_for(VoucherType::SalesOrder), Some(Kind::Sale));
+        assert_eq!(
+            bill_kind_for(VoucherType::DeliveryChallan),
+            Some(Kind::Sale),
+            "goods that left without a bill are waiting for a sale"
+        );
+        assert_eq!(
+            bill_kind_for(VoucherType::PurchaseOrder),
+            Some(Kind::Purchase)
+        );
+        assert_eq!(bill_kind_for(VoucherType::Sale), None);
     }
 
     #[test]

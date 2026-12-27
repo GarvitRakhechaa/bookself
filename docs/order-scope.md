@@ -47,8 +47,8 @@ F3b is four patches, because a scope decision does not become a screen by itself
 | Patch | What it adds | State |
 |---|---|---|
 | **m49** | schema **v7** (the three kinds, `party`, `billed_as`, one table rebuild), `VoucherType::{is_document, is_order, is_challan, posts_ledger}`, `voucher::document`, `mark_billed`, `unbilled_challans`, the stock filter, the doctor's exemption, and the three names in both languages | **landed** (`b8e585c`) |
-| **m50** | the window: an **Orders** tab (order each way) and a **Challans** tab, with the item lines, the numbering, the status and the notes -- `Ctrl+9` | **this patch** |
-| m51 | one button: an order into a bill or a challan, and a challan into a bill (`mark_billed`) | next |
+| **m50** | the window: an **Orders** tab (order each way) and a **Challans** tab, with the item lines, the numbering, the status and the notes -- `Ctrl+9` | **landed** (`2e0411e`) |
+| **m51** | one button: an order into a bill or a challan, and a challan into a bill (`mark_billed`), plus a reason for a cancel | **this patch** |
 | m52 | the paper: an order and a challan print on the same three papers a bill does (A4, 58 mm roll, text copy), and the record in `docs/progress.md` | last |
 
 ## 3. What this will not do

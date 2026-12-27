@@ -32,6 +32,17 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bill**, or **billed as SAL-0007** -- and a cancel button that keeps the audit trail. Nothing
   on this screen posts money: that is the point of it. Nine strings in both languages, two
   tests. Turning an order into a bill and the paper itself are the next patches.
+- **One button from a paper to the money (F3b, third patch).** Every live document in the list
+  now carries the buttons the next step needs. **Make a bill** on an order or a challan carries
+  its party and its goods to the entry form -- a sales order and a challan become a **sale**, a
+  purchase order becomes a **purchase** -- with the taxable value left to the lines and the
+  discount left alone. When the voucher posts, a challan is named on the bill in the same breath
+  (`voucher::mark_billed`), so its status in the list turns from **waiting for a bill** to
+  **billed as SAL-0007** and the goods stop being taken off the shelf twice. **Make a challan**
+  on an order puts its lines into the challan draft on the same screen: an order is not consumed
+  by sending the goods. And cancelling now asks **why** -- the reason goes into the audit trail,
+  and a blank one is refused by the engine, in its own words. Four strings both ways, two tests.
+  The paper itself is the last patch.
 
 ## [0.8.0] - 2026-12-27
 

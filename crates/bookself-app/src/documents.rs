@@ -39,6 +39,24 @@ impl DraftLine {
     }
 }
 
+/// What the screen is asking the window to do next.
+///
+/// Only one request leaves this file: a **bill** is the entry form's business, so the form is
+/// filled from the paper and the window switches to it. Turning an order into a challan stays
+/// here, because a challan is this screen's own document.
+#[derive(Debug, Clone)]
+pub enum DocRequest {
+    /// Fill the bill form from this document and go there.
+    BillFrom(Voucher),
+}
+
+/// One frame's result: whether the books changed, and what to do next.
+#[derive(Debug, Clone, Default)]
+pub struct DocOutcome {
+    pub changed: bool,
+    pub request: Option<DocRequest>,
+}
+
 /// One row of the list under the form.
 struct Row {
     voucher: Voucher,
@@ -60,8 +78,27 @@ pub struct Documents {
     rate: String,
     drafts: Vec<DraftLine>,
     rows: Vec<Row>,
+    /// Why the next cancel happens. The engine refuses a blank reason, so a shopkeeper who
+    /// leaves the box empty is told by the books themselves rather than by a silent no-op.
+    cancel_reason: String,
     outcome: Option<String>,
     loaded_for: Option<i64>,
+}
+
+/// The draft lines of a document, read off another paper's lines.
+///
+/// A document stores its goods signed -- a challan's lines are negative, an order's positive --
+/// but the form always types a positive quantity: the kind of document decides the direction,
+/// never the number in the box.
+fn drafts_from(lines: &[stock::ItemLine]) -> Vec<DraftLine> {
+    lines
+        .iter()
+        .map(|line| DraftLine {
+            item: line.item_name.clone(),
+            quantity: line.quantity.abs(),
+            rate: line.rate,
+        })
+        .collect()
 }
 
 impl Documents {
@@ -77,6 +114,7 @@ impl Documents {
             rate: String::new(),
             drafts: Vec::new(),
             rows: Vec::new(),
+            cancel_reason: String::new(),
             outcome: None,
             loaded_for: None,
         }
@@ -87,14 +125,15 @@ impl Documents {
         self.loaded_for = None;
     }
 
-    /// `true` when something was written, so the caller can reload the books.
+    /// Draw the screen. The outcome says whether the books changed, and whether the window
+    /// should carry a paper across to the bill form.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         conn: &Connection,
         company: &Company,
         lang: Lang,
-    ) -> bool {
+    ) -> DocOutcome {
         if self.loaded_for != Some(company.id) {
             self.refresh(conn, company);
         }
@@ -106,6 +145,8 @@ impl Documents {
         let mut remove: Option<usize> = None;
         let mut post = false;
         let mut cancel: Option<i64> = None;
+        let mut bill_from: Option<Voucher> = None;
+        let mut challan_from: Option<Voucher> = None;
 
         ui.horizontal(|ui| {
             ui.heading(lang.t(Key::NavDocuments));
@@ -177,14 +218,37 @@ impl Documents {
                                 };
                                 ui.label(status);
                                 let live = row.voucher.cancelled_at.is_none();
-                                if live && ui.button(lang.t(Key::ActionCancelVoucher)).clicked() {
-                                    cancel = Some(row.voucher.id);
-                                }
+                                ui.horizontal(|ui| {
+                                    if live {
+                                        if ui.button(lang.t(Key::ActionMakeBill)).clicked() {
+                                            bill_from = Some(row.voucher.clone());
+                                        }
+                                        if row.voucher.voucher_type.is_order()
+                                            && ui.button(lang.t(Key::ActionMakeChallan)).clicked()
+                                        {
+                                            challan_from = Some(row.voucher.clone());
+                                        }
+                                        if ui.button(lang.t(Key::ActionCancelVoucher)).clicked() {
+                                            cancel = Some(row.voucher.id);
+                                        }
+                                    }
+                                });
                                 ui.end_row();
                             }
                         });
                 });
         }
+
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(lang.t(Key::FieldCancelReason));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.cancel_reason)
+                    .hint_text(lang.t(Key::HintCancelReason))
+                    .desired_width(260.0),
+            );
+            ui.label(lang.t(Key::MsgDocumentNoMoney));
+        });
 
         ui.separator();
         ui.horizontal(|ui| {
@@ -316,7 +380,6 @@ impl Documents {
             if ui.button(post_label).clicked() {
                 post = true;
             }
-            ui.label(lang.t(Key::MsgDocumentNoMoney));
         });
 
         if clear {
@@ -331,13 +394,17 @@ impl Documents {
             }
         }
         if let Some(id) = cancel {
-            match voucher::cancel(conn, id, "cancelled from the documents screen") {
+            match voucher::cancel(conn, id, self.cancel_reason.trim()) {
                 Ok(()) => {
                     self.outcome = Some(lang.t(Key::MsgCancelled).to_string());
+                    self.cancel_reason.clear();
                     changed = true;
                 }
                 Err(error) => self.outcome = Some(error.to_string()),
             }
+        }
+        if let Some(order) = challan_from {
+            self.draft_from_order(conn, &order, lang);
         }
         if post && self.post(conn, company, lang) {
             changed = true;
@@ -349,7 +416,26 @@ impl Documents {
             ui.add_space(6.0);
             ui.label(outcome);
         }
-        changed
+        DocOutcome {
+            changed,
+            request: bill_from.map(DocRequest::BillFrom),
+        }
+    }
+
+    /// Take an order's paper and put its goods in the challan draft: the shop sends what it
+    /// asked for, and the order is left where it is -- an order is not consumed by sending
+    /// the goods (`docs/order-scope.md`, decision 2).
+    fn draft_from_order(&mut self, conn: &Connection, order: &Voucher, lang: Lang) {
+        let lines = stock::lines_of(conn, order.id).unwrap_or_default();
+        self.tab = Tab::Challans;
+        self.party = order.party.clone().unwrap_or_default();
+        self.narration = order.number.clone();
+        self.drafts = drafts_from(&lines);
+        self.outcome = Some(format!(
+            "{} {}",
+            lang.t(Key::MsgLinesFromDocument),
+            order.number
+        ));
     }
 
     /// The kind this screen posts right now: the challan, or whichever order is chosen.
@@ -494,6 +580,26 @@ mod tests {
             rate: 4_500,
         };
         assert_eq!(line.amount(), 11_250, "2.5 kg at 45.00");
+    }
+
+    #[test]
+    fn a_challan_line_comes_back_into_the_form_as_a_positive_quantity() {
+        let lines = vec![stock::ItemLine {
+            item_id: 1,
+            item_name: "Sugar 1kg".to_string(),
+            unit: "kg".to_string(),
+            quantity: -2_000,
+            rate: 4_500,
+            amount: 9_000,
+        }];
+        let drafts = drafts_from(&lines);
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(
+            drafts[0].quantity, 2_000,
+            "the form types the goods, not the sign"
+        );
+        assert_eq!(drafts[0].rate, 4_500);
+        assert_eq!(drafts[0].item, "Sugar 1kg");
     }
 
     #[test]
