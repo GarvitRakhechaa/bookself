@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.4.0` · **tests:** 202
+**Last updated:** 2026-12-27 · **tag:** `v0.5.0` · **tests:** 202
 
 ```
 MVP      [##########] 11 / 11   done

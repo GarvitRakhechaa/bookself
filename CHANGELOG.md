@@ -7,6 +7,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_Nothing yet: the first patch after `v0.5.0` opens a new section here._
+
+## [0.5.0] - 2026-12-27
+
+The window in Hindi -- same books, same numbers, one screen of Devanagari -- with the
+font borrowed from the machine instead of bundled. 202 tests.
+
 ### Added
 - **Hindi.** 244 strings in Devanagari, one exhaustive table (a key without Hindi text is
   a compile error, not a gap a test has to find), a language picker on the Settings screen,
@@ -21,6 +28,14 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   boxes; and English stays pure ASCII, because the terminal preview still prints it to a
   Windows console. Five tests for the font lookup, one for the language codes, and the
   string tests walk both tables now.
+
+### Fixed
+- **The release build without the window.** `bank.rs` draws with egui, but the module was
+  compiled into the engine build as well, so `cargo build --workspace --release` (no
+  features) stopped on `unresolved import eframe` -- the release job in CI had been red
+  since the bank screen landed, while the test job stayed green because it builds
+  `--all-features`. The screen now sits behind `gui` like every other screen, and the
+  default build is the engine again.
 
 ## [0.4.0] - 2026-12-27
 
@@ -326,7 +341,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.5.0
 [0.4.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.4.0
 [0.3.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.3.0
 [0.2.1]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.2.1

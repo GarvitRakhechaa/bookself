@@ -12,7 +12,12 @@
 //!   cash or bank. Pure functions over engine rows, so a window is not needed to test
 //!   them.
 
+/// The bank screen: read a statement file, match it against one ledger, read the three
+/// lists. It draws, so it lives behind the same feature as the rest of the window -- an
+/// ungated `use eframe::egui` here was what broke the plain release build.
+#[cfg(feature = "gui")]
 pub mod bank;
+
 pub mod books;
 pub mod fonts;
 pub mod i18n;
