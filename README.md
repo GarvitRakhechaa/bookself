@@ -145,6 +145,10 @@ Design decisions are recorded in [`docs/adr/`](docs/adr/): the
 [Rust + egui choice](docs/adr/0004-rust-core-and-egui.md), and why the engine took
 the shape it did in [architecture](docs/architecture.md).
 
+Cutting a release is a checklist, not a memory test: [docs/releasing.md](docs/releasing.md)
+has the gate (tag, `Cargo.toml` and `CHANGELOG.md` agreeing), the one command that publishes
+it, and what to do when the workflow goes red.
+
 ## Contributing
 
 Contributions of every size are welcome — bug reports, docs, tests, code. Read

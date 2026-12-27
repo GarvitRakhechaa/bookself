@@ -144,6 +144,8 @@ git push origin v0.7.0
 ```
 
 The verify job refuses to publish when the tag, `Cargo.toml` and `CHANGELOG.md` disagree.
+The whole recipe -- the gate, the tag, and what to do when a run goes red -- is in
+[releasing.md](releasing.md).
 
 ## Troubleshooting
 
