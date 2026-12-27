@@ -18,8 +18,9 @@ shopkeeper prints. Nothing on the paper is typed twice.
 | 3 | What is on the bill by default? | **The full GST bill**: HSN column, quantity, rate, amount, rate-wise tax summary, amount in words | A bill a CA cannot read is not a bill |
 
 Round-off and a bill-level discount were **not** in the first slice: they change what posts,
-so they came after the printing worked, in m46. Three decisions were taken for them, and they
-are the reason the patch is short and the arithmetic is not in the window:
+so they came after the printing worked, in m46 -- and the two papers beyond A4, the roll and
+the text copy, in m47. **Five decisions** were taken for them, and they are the reason the
+patch is short and the arithmetic is not in the window:
 
 | # | Question | Decision | Why |
 |---|---|---|---|

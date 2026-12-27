@@ -7,6 +7,19 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.8.0] - 2026-12-27
+
+The bill as the shop finally hands it over. A bill now carries a **discount** -- a percentage
+or a figure in rupees -- taken off the **top, before the tax**, so the taxable value and the
+GST on it fall together; and the total **rounds to the rupee**, the odd paisa going to the
+**Round Off** ledger so the voucher still balances to the paisa (schema **v6**). And the bill
+prints on **three papers from one `bill::Bill`**: the A4 GST sheet, a **58 mm thermal roll** in
+a file of its own so the counter printer is set up once, and a **plain-text copy** 32 columns
+wide with no rupee sign for a printer whose driver nobody has -- in English or Hindi, with the
+shopkeeper's own warnings kept on the screen and off the customer's copy. **359 tests.**
+
 ### Added
 - **The bill in the shop's own hands: a 58 mm thermal roll and a plain-text copy.** A bill now
   prints on three papers from the same books: the A4 GST sheet, a **58 mm roll** laid out for a
@@ -32,6 +45,11 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   spreads a bill-level discount over the bill's HSN rows in proportion to what each row is
   worth, so the return and the bill agree to the paisa. A discount larger than the bill, or
   one that takes the whole bill, is refused in the shopkeeper's own figures.
+
+### Upgrading
+A books file from `0.7.0` opens unchanged and gains the two columns this release needs
+(`discount_paise`, `round_off_paise`, schema **v6**) the next time it is opened: nothing is
+retyped and no bill already printed says anything different. Nothing is taken away.
 
 ## [0.7.0] - 2026-12-27
 
@@ -482,7 +500,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.8.0
 [0.7.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.7.0
 [0.6.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.6.0
 [0.5.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.5.0

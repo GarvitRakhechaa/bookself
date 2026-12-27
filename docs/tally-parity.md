@@ -105,7 +105,7 @@ company setup, multi-company, ledger masters, six voucher types with GST and liv
 preview, cancel with reason, nine reports, CSV/JSON export, backup/restore/doctor,
 settings, a per-user Windows installer, a crash log, bank reconciliation against a ledger,
 a Hindi window and inventory and a bill on three papers (A4, a 58 mm roll and a text copy) —
-359 tests, `v0.7.0` tagged, `0.8.0` next.
+359 tests, tagged `v0.8.0`.
 
 That is a usable MVP for a small trader who keeps books on one machine. Stages A–C add
 the parts of Tally a shopkeeper notices first; D–E make it a serious tool; F is a

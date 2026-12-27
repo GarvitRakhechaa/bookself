@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.7.0` · **tests:** 359
+**Last updated:** 2026-12-27 · **tag:** `v0.8.0` · **tests:** 359
 
 ```
 MVP      [##########] 11 / 11   done
@@ -136,7 +136,7 @@ OVERALL  32 / 32 milestones  100%      every milestone is in; F3b waits on its o
       (`@page { size: 58mm auto }`, its own file, so the counter printer is set up once) and a
       **plain-text copy** 32 columns wide with no rupee sign for a printer whose driver nobody
       has, both from the same `bill::Bill` and both keeping the warnings on screen.
-      `docs/bill-scope.md` records the eight decisions.
+      Shipped in `0.8.0`; `docs/bill-scope.md` records the eight decisions.
 - [x] **Bank statement, read and reconciled** (the half of the old fourth item that needs
       no service and no decision). A bank's CSV is read through its preamble, matched
       against one ledger on amount and a three-day date window, and shown as three lists
