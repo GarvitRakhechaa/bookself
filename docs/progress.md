@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.9.0` · **tests:** 387
+**Last updated:** 2026-12-27 · **tag:** `v0.9.0` · **tests:** 395
 
 ```
 MVP      [##########] 11 / 11   done
@@ -152,6 +152,25 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
       only way into the books.
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
+
+## Then -- the shop's own list, read against the code
+
+The seven kinds of voucher, in the order the shop named them. A line says **have** when the app
+already posts it today, and names the patch when one is still needed.
+
+- [x] **Sale and purchase with GST** -- **have** since the MVP: `SaleInput` carries taxable
+      value, rate in basis points, a discount, a round-off, place of supply and the party's
+      GSTIN, and the odd paisa goes to SGST.
+- [x] **Payment, receipt, contra** -- **have** since the MVP: `TransferInput`, with the
+      two-legs rule and the preview before posting.
+- [x] **Journal, credit and debit notes** -- **have**: the notes post, and they have forms.
+- [x] **Inventory lines** -- **have**: the `item` master and `voucher_line`, schema **v4**.
+- [ ] **Integration** -- **half**: masters leave as JSON (`bookself.masters`) and come back in
+      through the engine's rules; **vouchers** do not yet, which is the medium remaining piece.
+- [ ] **Multi-currency (forex)** -- **missing**: needs a currency and a rate on the voucher, and
+      a rework of every report that assumes one currency. The largest item on the list.
+- [x] **Recurring vouchers** -- schema **v8**, `docs/recurring-scope.md`, eight tests; the
+      screen (`Ctrl+Shift+R`) is the next patch.
 
 ## How this file gets updated
 

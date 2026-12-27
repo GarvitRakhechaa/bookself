@@ -33,6 +33,16 @@ pub fn previous_day(value: &str) -> Result<String> {
     Ok(to_iso(civil_from_days(days_from_civil(y, m, d) - 1)))
 }
 
+/// Add whole days to a date, forwards or backwards.
+///
+/// A recurring voucher asks the calendar for its next date every time it posts, and "every
+/// thirty days" has to survive a February and a month end without being asked twice.
+pub fn add_days(value: &str, days: i64) -> Result<String> {
+    let (y, m, d) =
+        parse(value).ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}")))?;
+    Ok(to_iso(civil_from_days(days_from_civil(y, m, d) + days)))
+}
+
 /// Add whole years to a date, clamping 29 February to the 28th.
 pub fn add_years(value: &str, years: i32) -> Result<String> {
     let (y, m, d) =
@@ -219,6 +229,19 @@ mod tests {
         assert_eq!(fiscal_year_start_for("2026-12-26").unwrap(), "2026-04-01");
         assert_eq!(fiscal_year_start_for("2026-01-15").unwrap(), "2025-04-01");
         assert_eq!(fiscal_year_start_for("2026-04-01").unwrap(), "2026-04-01");
+    }
+
+    #[test]
+    fn adds_days_across_month_ends_and_leap_days() {
+        assert_eq!(add_days("2026-04-05", 30).unwrap(), "2026-05-05");
+        assert_eq!(add_days("2026-11-30", 1).unwrap(), "2026-12-01");
+        assert_eq!(add_days("2026-12-31", 1).unwrap(), "2027-01-01");
+        assert_eq!(add_days("2028-02-28", 1).unwrap(), "2028-02-29");
+        assert_eq!(add_days("2026-04-05", 0).unwrap(), "2026-04-05");
+        assert_eq!(add_days("2026-04-05", -5).unwrap(), "2026-03-31");
+        // A 366-day cadence lands on the same date next year, leap year or not.
+        assert_eq!(add_days("2027-04-05", 366).unwrap(), "2028-04-05");
+        assert!(add_days("not a date", 30).is_err());
     }
 
     #[test]

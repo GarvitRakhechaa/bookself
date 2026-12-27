@@ -111,6 +111,29 @@ CREATE TABLE IF NOT EXISTS voucher_line (
     position   INTEGER NOT NULL DEFAULT 0
 );
 
+-- The vouchers that come round again: the rent, the milk bill, the accountant's cheque.
+-- A template, never a voucher -- the shop presses a button and the engine posts the real
+-- one, so nothing here is in the books until it is. Ledgers are held by name, as they are
+-- everywhere else, so renaming an account is a rename and not a broken template.
+CREATE TABLE IF NOT EXISTS recurring (
+    id            INTEGER PRIMARY KEY,
+    company_id    INTEGER NOT NULL REFERENCES company(id) ON DELETE CASCADE,
+    label         TEXT NOT NULL,                          -- what the shop calls it
+    voucher_type  TEXT NOT NULL,                          -- one of the six money vouchers
+    first_ledger  TEXT NOT NULL,                          -- party, from-account or debit
+    second_ledger TEXT NOT NULL DEFAULT '',               -- to-account or credit ('' if none)
+    state_code    TEXT,                                   -- place of supply, goods only
+    rate_bp       INTEGER NOT NULL DEFAULT 0,             -- GST in basis points, goods only
+    amount_paise  INTEGER NOT NULL CHECK (amount_paise > 0),
+    narration     TEXT NOT NULL DEFAULT '',
+    every_days    INTEGER NOT NULL CHECK (every_days > 0),
+    next_due      TEXT NOT NULL,                          -- ISO date
+    last_posted   TEXT,                                   -- ISO date of the last voucher
+    last_voucher  TEXT,                                   -- and its number
+    is_active     INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL
+);
+
 -- App-level settings that must travel with the file (desktop app preferences,
 -- last backup time, schema bookkeeping). One row per key.
 CREATE TABLE IF NOT EXISTS app_meta (
@@ -127,3 +150,4 @@ CREATE INDEX IF NOT EXISTS idx_ledger_company ON ledger (company_id);
 CREATE INDEX IF NOT EXISTS idx_item_company ON item (company_id);
 CREATE INDEX IF NOT EXISTS idx_line_voucher ON voucher_line (voucher_id);
 CREATE INDEX IF NOT EXISTS idx_line_item ON voucher_line (item_id);
+CREATE INDEX IF NOT EXISTS idx_recurring_company ON recurring (company_id, is_active, next_due);

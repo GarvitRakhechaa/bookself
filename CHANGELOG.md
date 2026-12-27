@@ -7,6 +7,23 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Vouchers that come round again.** The rent, the milk bill, the accountant's cheque -- a shop
+  types the same six vouchers every month, and now it types them once. A **recurring voucher**
+  is a template: one of the six money vouchers (a sale, a purchase, a receipt, a payment, a
+  contra, a journal -- never a document and never a note), its ledgers by name, its amount, its
+  cadence in days and the date it next falls due. `recurring::post_due` posts what has come due
+  **through the entry form's own door**, so the number series, the GST split, the round-off, the
+  financial-year guard and the audit trail are the engine's, and `recurring.rs` contains no
+  arithmetic at all. Three rules are deliberate: **nothing posts itself** (the shop presses a
+  button -- a books file that invented vouchers overnight is a books file nobody could defend),
+  **a missed month posts once and lands in the future** instead of five catch-up vouchers the
+  accountant has to reverse, and **a template the engine refuses keeps its date** while the
+  others post, so the shopkeeper is told which one it was and can fix it. Schema **v8** adds the
+  `recurring` table (one table, one index, no rebuild); `docs/recurring-scope.md` records the
+  nine decisions, including why "monthly" is thirty days. Eight tests. The screen is next.
+
+
 ### Changed
 - **The dependencies that were asking to be updated.** The five GitHub Actions the CI, the
   release and the security scan run on are now on their current majors -- `checkout` 7,

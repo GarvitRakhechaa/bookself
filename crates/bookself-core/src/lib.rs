@@ -53,6 +53,7 @@ pub mod ledger;
 pub mod masters;
 pub mod models;
 pub mod money;
+pub mod recurring;
 pub mod reports;
 pub mod stock;
 pub mod voucher;

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 7;
+pub const SCHEMA_VERSION: i32 = 8;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -109,6 +109,18 @@ fn migrate(conn: &Connection) -> Result<()> {
     // rewrites a table, which is why it is one transaction with foreign keys held off.
     if version < 7 {
         rebuild_voucher_for_documents(conn)?;
+    }
+
+    // v7 -> v8: the vouchers that come round again. `recurring` arrives complete in
+    // schema.sql (every CREATE there is IF NOT EXISTS, so an older books file gains it on
+    // open) and there is nothing to backfill -- a shop with no templates has none, and that
+    // is a correct state. The step exists to stamp the version, and to be the place where a
+    // future backfill would go.
+    if version < 8 {
+        debug_assert!(
+            table_exists(conn, "recurring").unwrap_or(false),
+            "schema.sql must create `recurring` before migrate runs"
+        );
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
