@@ -10,6 +10,12 @@ updates:
     groups:
       patch-updates:
         update-types: ["patch"]
+    ignore:
+      # eframe/egui move in breaking steps, and 0.33 -> 0.38 is five of them at once,
+      # across every screen we own. That is a migration with a compiler in the loop, not
+      # a Dependabot merge: see docs/egui-migration.md. Everything else still comes in.
+      - dependency-name: "eframe"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     labels: ["dependencies", "rust"]
     commit-message:
       prefix: "chore(deps)"

@@ -17,6 +17,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   line of Rust** (the error type writes its own `Display` and `Error`), is gone: a dependency
   nobody calls is a supply chain nobody reads.
 
+### Fixed
+- **`docs/tally-parity.md` was describing a younger app.** It still said credit and debit
+  notes were "enum only", that sales orders, purchase orders and delivery challans were
+  out of scope, that masters could not leave the app, and that a bank statement could not
+  come in -- all four were built between `0.6.0` and `0.9.0`. The tables now say what the
+  code does, and a new section says plainly what is actually left: vouchers as a document,
+  a group vouchers register, a reversing journal, and the one item that waits on a decision
+  (invoice import from a photograph).
+
 ## [0.9.0] - 2026-12-27
 
 The paper that comes before the bill. A shop can now record an **order** (either way), send the

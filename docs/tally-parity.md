@@ -1,7 +1,9 @@
 # Tally parity plan
 
 What TallyPrime shows in its Gateway, what Bookself already does, and what each missing
-item actually costs. Written for deciding what to build next, not for marketing.
+item actually costs. Written for deciding what to build next, not for marketing -- and
+**re-read against the code on 2026-12-27, at 0.9.0**, because a table that flatters the app
+is worse than no table.
 
 Status key: **have** (works today) · **cheap** (a view over data we already have) ·
 **medium** (a new engine function with tests) · **big** (a new subsystem) ·
@@ -20,9 +22,9 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Ratio Analysis** | Gross margin, net margin, current/quick ratio, debtor and creditor days | a report of its own | **have** |
 | **Cash Flow** | Operating, investing and financing sections, opening and closing cash and bank | a report of its own, classified by group | **have** |
 | **Funds Flow** | Sources and uses of working capital | a report of its own: long-term accounts, plus the period's profit | **have** |
-| **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | GSTR-1 JSON (all seven tables, Table 12 included), the 3B worksheet, with a self-check | Table 12 covers only itemised bills, and says so |
-| **Exception Reports** | Negative cash, unbalanced vouchers, missing GSTIN | `integrity::doctor` covers 5 checks | **cheap** (surface it) |
-| **Analysis & Verification** | Same, with detail | as above | **cheap** |
+| **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | GSTR-1 JSON (all seven tables, Table 12 included), the 3B worksheet, with a self-check | **have** — Table 12 covers only itemised bills, and says so |
+| **Exception Reports** | Negative cash, unbalanced vouchers, missing GSTIN | `integrity::doctor` runs 5 checks, and the dashboard shows their failures beside the figures they belong to | **have** |
+| **Analysis & Verification** | Same, with detail | the dashboard's exception cards, with the voucher each one points at | **have** |
 
 ## Account Books (the sub-menu in your screenshot)
 
@@ -35,16 +37,16 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Sales / Purchase / Payment / Receipt / Contra / Journal Register** | The voucher list, filtered by type | the register picker on the voucher list, all eight types | **have** |
 | **Debit Note / Credit Note Register** | Same for notes | forms and registers both work: the notes tab posts, the register picker lists them | **have** |
 | **Bank Reconciliation** | A bank statement lined up against one ledger: what matched, what the bank has, what the books have | the Bank tab: read the CSV, pick the account, reconcile; nothing is posted | **have** |
-| **Voucher Clarification** | Tally's "why is this voucher like this" notes | cancellation reason + doctor detail | **cheap** |
+| **Voucher Clarification** | Tally's "why is this voucher like this" notes | the cancel reason on every cancelled voucher, plus the doctor's detail | **have** (no separate screen) |
 
 ## Voucher types in Tally vs Bookself
 
 | Tally voucher type | Bookself | Note |
 |---|---|---|
 | Sales, Purchase, Payment, Receipt, Contra, Journal | **have** | full forms, GST split, live preview |
-| Credit Note, Debit Note | enum only | posting function and entry form are missing |
-| Delivery Note, Receipt Note, Rejections In/Out, Sales Order, Purchase Order | **out of scope** | order documents, not accounting entries; needs new tables |
-| Stock Journal, Physical Stock, Material In/Out, Job Work In/Out | **out of scope** | inventory, which the beta deliberately does not have |
+| Credit Note, Debit Note | **have** | their own forms, their own number series, their own registers, and the sale/purchase rules run backwards |
+| Sales Order, Purchase Order, Delivery Challan | **have** (0.9.0) | a document carries goods and a party and **no money**: its own number series (`SO-`,`PO-`,`DC-`), a challan takes the goods off the shelf, one button turns it into the bill, and it prints on the same three papers a bill does |
+| Receipt Note, Rejections In/Out, Stock Journal, Physical Stock, Material In/Out, Job Work In/Out | none | **medium** — the purchase side of the document story, and the stock journal; `docs/order-scope.md` decided not to take them in the first cut |
 | Memorandum | **out of scope** | non-accounting memo entries |
 | Reversing Journal | none | **medium** — a journal with a reversal date |
 | GST Purchase / GST Sales | **have** | that is what Sale and Purchase do with a GST rate |
@@ -54,11 +56,27 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | Tally item | Bookself today | Cost |
 |---|---|---|
 | Export → Reports (Current) | CSV + JSON per report | **have** |
-| Export → Masters / Transactions | none | **medium** — a JSON/CSV dump and re-import |
-| Import → Masters / Transactions | none | **medium** — same format, validated by the engine |
+| Export → Masters | a `bookself.masters` JSON document: chart, ledgers, GSTIN and state codes | **have** |
+| Export → Transactions | none | **medium** — vouchers carry dates, number series and GST, so they get their own format and their own validation |
+| Import → Masters | the same document back in, through the engine's rules: empty books only, the same shop, the chart from this build | **have** |
+| Import → Transactions | none | **medium** — the other half of the same patch |
 | Import → GST Returns | none | **out of scope** |
-| Import → Bank Statement (PDF/CSV) | none | **big** — parsing, matching, and a rules screen |
+| Import → Bank Statement (CSV) | the Bank tab: the CSV is read through its preamble, matched on amount inside a three-day window, and shown as matched / only in the statement / only in the books. **Nothing is posted** | **have** |
+| Import → Bank Statement (PDF) | none | **big** — a PDF is a layout, not data; it needs a rules screen and a decision about guessing |
 | Docs by Ira (AI invoice entry) | none | **big** — needs an OCR/LLM service, a cost, and a privacy decision |
+
+## Where this table actually stands
+
+Everything above was written before the work started, and it is kept as written so the plan
+can be read against the result. The result, as of **0.9.0**:
+
+- **Stages A, B, C, D and E are done**, and so are the big items of Stage F: Hindi,
+  GSTR-1/3B and inventory with orders and delivery challans (`docs/order-scope.md`).
+- **Stage E's second half is open**: masters travel as a document, **vouchers do not yet**.
+- **One Stage F item is still open and stays open until you decide**: AI invoice import
+  costs money per page and asks where a shop's bills may be sent (`docs/progress.md`).
+- **Two cheap/medium rows are still open**: a **group vouchers** register and a **reversing
+  journal**. Everything else in the tables above is built.
 
 ## What I would build, in this order
 
