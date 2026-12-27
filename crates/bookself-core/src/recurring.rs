@@ -193,7 +193,7 @@ pub fn get(conn: &Connection, company_id: i64, id: i64) -> Result<Recurring> {
 
 /// Every template, live ones first and each set in the order they come due.
 pub fn list(conn: &Connection, company_id: i64) -> Result<Vec<Recurring>> {
-    all(conn, company_id)?
+    all(conn, company_id)
 }
 
 /// The templates whose date has arrived on or before `date`.
@@ -288,7 +288,7 @@ fn post_one(
             conn,
             company,
             &PurchaseInput {
-                party: &template.first_ledger,
+                supplier: &template.first_ledger,
                 taxable: template.amount,
                 gst_rate_bp: template.rate_bp,
                 discount: Discount::None,
@@ -364,7 +364,7 @@ fn advance(conn: &Connection, template: &Recurring, posted_on: &str, number: &st
     // twenty-seven years of catch-up and far past anything a shop will do.
     for _ in 0..10_000 {
         next = dates::add_days(&next, template.every_days)?;
-        if next > posted_on {
+        if next.as_str() > posted_on {
             break;
         }
     }
