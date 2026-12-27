@@ -15,10 +15,10 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Profit & Loss A/c** | Income vs expense | Reports tab | **have** |
 | **Trial Balance** | Every ledger, Dr/Cr, must tally | Books tab | **have** |
 | **Day Book** | All vouchers for a day | Reports tab | **have** |
-| **Dashboard** | Counters, cash/bank, profit | `reports::snapshot` exists, **no screen** | **cheap** |
+| **Dashboard** | Counters, cash/bank, profit | the first tab, with the doctor's exceptions beside it | **have** |
 | **GST Summary** | Output vs input, net payable | Reports tab | **have** |
 | **Ratio Analysis** | Gross margin, net margin, current/quick ratio, debtor and creditor days | a report of its own | **have** |
-| **Cash Flow** | Cash movement by activity | none | **medium** |
+| **Cash Flow** | Operating, investing and financing sections, opening and closing cash and bank | a report of its own, classified by group | **have** |
 | **Funds Flow** | Sources and uses of funds | none | **medium** |
 | **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | only the internal GST summary | **out of scope** |
 | **Exception Reports** | Negative cash, unbalanced vouchers, missing GSTIN | `integrity::doctor` covers 5 checks | **cheap** (surface it) |
@@ -28,11 +28,11 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 
 | Tally item | What it is | Bookself today | Cost |
 |---|---|---|---|
-| **Cash/Bank Book(s)** | A day book restricted to cash and bank ledgers | `ledger_statement` already gives this per ledger | **cheap** — a picker over cash/bank ledgers |
+| **Cash/Bank Book(s)** | A day book restricted to cash and bank ledgers | the ledger statement's "Cash and bank only" box | **have** |
 | **Ledger** | Statement for one ledger with running balance | Reports tab (ledger statement) | **have** |
-| **Group Summary** | Total per account group | group totals exist inside the trial balance | **cheap** — a grouped view |
+| **Group Summary** | Total per account group | a box on the Books screen, over the trial balance's own rows | **have** |
 | **Group Vouchers** | Every voucher touching a group | none | **medium** — needs a group-scoped query |
-| **Sales / Purchase / Payment / Receipt / Contra / Journal Register** | The voucher list, filtered by type | Vouchers tab filters by date and searches text, but not by type | **cheap** — `VoucherFilter.kind` already exists |
+| **Sales / Purchase / Payment / Receipt / Contra / Journal Register** | The voucher list, filtered by type | the register picker on the voucher list, all eight types | **have** |
 | **Debit Note / Credit Note Register** | Same for notes | forms and registers both work: the notes tab posts, the register picker lists them | **have** |
 | **Voucher Clarification** | Tally's "why is this voucher like this" notes | cancellation reason + doctor detail | **cheap** |
 
@@ -79,8 +79,8 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
    purchase rules, reversed), then the entry forms and their registers.
 
 **Stage D — more reports (3 patches)**
-7. Ratio Analysis, 8. Cash Flow, 9. Funds Flow — each is an engine function, its tests,
-   and a section in the Reports tab.
+7. Ratio Analysis — done. 8. Cash Flow — done. 9. Funds Flow — next: each is an engine
+   function, its tests, and a section in the Reports tab.
 
 **Stage E — moving data in and out (2 patches)**
 10. Masters and transactions as JSON (export, then import with engine validation), so a

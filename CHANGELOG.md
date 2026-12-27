@@ -8,6 +8,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Cash flow:** an eighth report, the statement an accountant reads before a loan
+  application -- operating, investing and financing activities, the cash and bank
+  balance at the start, the net change and the balance at the end. Every line is a
+  voucher's other side read by its group, so each rupee on the statement traces back to
+  a voucher, and a contra is correctly not a cash flow at all. `opening + the three
+  sections = closing` holds by construction and is asserted against the cash and bank
+  ledgers themselves. Exported like the others (CSV `Section,Particulars,Group,Amount`,
+  JSON with `"kind": "cash_flow"` and `"class": "operating"`). Seven new tests in
+  `tests/cash_flow.rs`.
 - **Ratios:** a seventh report -- gross margin, net margin, current ratio, quick ratio,
   debtor days and creditor days -- read off the profit and loss account and the balance
   sheet, with the two figures behind each number so it can be checked by hand. A ratio

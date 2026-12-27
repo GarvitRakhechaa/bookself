@@ -11,7 +11,8 @@ use crate::vouchers::type_label;
 use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
-    BalanceSheet, GstSummary, LedgerStatement, ProfitAndLoss, RatioUnit, Ratios, TrialBalance,
+    BalanceSheet, CashFlow, GstSummary, LedgerStatement, ProfitAndLoss, RatioUnit, Ratios,
+    TrialBalance,
 };
 use bookself_core::{appdirs, dates, ledger, money};
 use eframe::egui;
@@ -270,11 +271,48 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang) {
         Report::BalanceSheet(sheet) => balance_sheet_table(ui, sheet, lang),
         Report::GstSummary(gst) => gst_table(ui, gst, lang),
         Report::Ratios(ratios) => ratios_table(ui, ratios, lang),
+        Report::CashFlow(flow) => cash_flow_table(ui, flow, lang),
     }
 }
 
 /// The six ratios, each with the two figures behind it so nobody has to trust a
 /// percentage they cannot check. A ratio with no divisor shows a dash, not a zero.
+/// The statement as an accountant reads it: where the cash started, what each section
+/// moved, and where it ended. The lines inside a section are the vouchers' other sides,
+/// so every rupee on screen can be traced back to a voucher.
+fn cash_flow_table(ui: &mut egui::Ui, flow: &CashFlow, lang: Lang) {
+    ui.label(format!("{}  ..  {}", flow.period_start, flow.period_end));
+    ui.add_space(4.0);
+    total(ui, lang.t(Key::CashOpening), flow.opening);
+    for section in &flow.sections {
+        ui.strong(lang.cash_class(section.class.name()));
+        if section.items.is_empty() {
+            ui.label(lang.t(Key::MsgNoRows));
+        } else {
+            egui::Grid::new(format!("report-cash-{}", section.class.name()))
+                .num_columns(3)
+                .striped(true)
+                .spacing([12.0, 4.0])
+                .show(ui, |ui| {
+                    for item in &section.items {
+                        ui.label(item.ledger.as_str());
+                        ui.label(item.group.as_str());
+                        ui.monospace(money::format_amount(item.amount));
+                        ui.end_row();
+                    }
+                });
+        }
+        total(ui, lang.t(Key::CashTotal), section.total);
+        ui.add_space(4.0);
+    }
+    total(ui, lang.t(Key::CashNetChange), flow.net_change);
+    ui.strong(format!(
+        "{}  {}",
+        lang.t(Key::CashClosing),
+        money::format_amount(flow.closing)
+    ));
+}
+
 fn ratios_table(ui: &mut egui::Ui, ratios: &Ratios, lang: Lang) {
     if ratios.items.is_empty() {
         empty(ui, lang);

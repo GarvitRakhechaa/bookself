@@ -73,6 +73,14 @@ strings! {
     ColumnRatio => "Ratio",
     ColumnValue => "Value",
     ColumnFigures => "Figures",
+    ReportCashFlow => "Cash flow",
+    CashOperating => "Operating activities",
+    CashInvesting => "Investing activities",
+    CashFinancing => "Financing activities",
+    CashOpening => "Cash and bank at the start",
+    CashNetChange => "Net change",
+    CashClosing => "Cash and bank at the end",
+    CashTotal => "Total",
     ReportUnknown => "Report",
 
     ColumnDate => "Date",
@@ -275,6 +283,7 @@ pub const REPORT_KINDS: &[&str] = &[
     "balance_sheet",
     "gst_summary",
     "ratios",
+    "cash_flow",
 ];
 
 impl Lang {
@@ -291,7 +300,18 @@ impl Lang {
             "balance_sheet" => self.t(Key::ReportBalanceSheet),
             "gst_summary" => self.t(Key::ReportGstSummary),
             "ratios" => self.t(Key::ReportRatios),
+            "cash_flow" => self.t(Key::ReportCashFlow),
             _ => self.t(Key::ReportUnknown),
+        }
+    }
+
+    /// A cash flow section's words, keyed by
+    /// [`bookself_core::reports::CashClass::name`].
+    pub fn cash_class(self, class: &str) -> &'static str {
+        match class {
+            "investing" => self.t(Key::CashInvesting),
+            "financing" => self.t(Key::CashFinancing),
+            _ => self.t(Key::CashOperating),
         }
     }
 

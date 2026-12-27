@@ -683,3 +683,244 @@ pub fn ratios(
         ],
     })
 }
+
+// ---------------------------------------------------------------------------
+// Cash flow: where the money came from and where it went
+// ---------------------------------------------------------------------------
+
+/// The three sections a cash flow statement is read in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CashClass {
+    Operating,
+    Investing,
+    Financing,
+}
+
+impl CashClass {
+    /// Every section, in the order the statement reads them.
+    pub const ALL: [CashClass; 3] = [
+        CashClass::Operating,
+        CashClass::Investing,
+        CashClass::Financing,
+    ];
+
+    /// Stable identifier: what the JSON carries and the i18n table labels.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Operating => "operating",
+            Self::Investing => "investing",
+            Self::Financing => "financing",
+        }
+    }
+
+    /// The words the statement heads a section with.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Operating => "Operating activities",
+            Self::Investing => "Investing activities",
+            Self::Financing => "Financing activities",
+        }
+    }
+}
+
+/// Which section a group's money belongs in.
+///
+/// Three groups move money without trading: fixed assets and investments are
+/// investing, capital and borrowings are financing. Everything else -- debtors,
+/// creditors, stock, duties, income and expense -- is the trading cycle, so it is
+/// operating. One function decides this, so the screen, the CSV and the JSON cannot
+/// disagree about where a line went.
+pub fn cash_class_for_group(group: &str) -> CashClass {
+    match group {
+        "Fixed Assets" | "Investments" => CashClass::Investing,
+        "Capital Account" | "Loans (Liability)" => CashClass::Financing,
+        _ => CashClass::Operating,
+    }
+}
+
+/// One line of the statement: a ledger, its group, and what it did to the cash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CashFlowItem {
+    pub ledger: String,
+    pub group: String,
+    /// Signed paise; positive means money came in.
+    pub amount: i64,
+}
+
+/// One section of the statement, with the total of its own lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CashFlowSection {
+    pub class: CashClass,
+    pub items: Vec<CashFlowItem>,
+    pub total: i64,
+}
+
+/// Cash and bank over a period: what it was, what moved it, what it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CashFlow {
+    pub period_start: String,
+    pub period_end: String,
+    /// Cash and bank the day before the period opened, in paise.
+    pub opening: i64,
+    /// Always three, in reading order, even when a section is empty.
+    pub sections: Vec<CashFlowSection>,
+    /// The three section totals added up: what the cash and bank ledgers did.
+    pub net_change: i64,
+    pub closing: i64,
+}
+
+impl CashFlow {
+    /// The total of one section; zero when the section has nothing in it.
+    pub fn total_for(&self, class: CashClass) -> i64 {
+        self.sections
+            .iter()
+            .find(|section| section.class == class)
+            .map(|section| section.total)
+            .unwrap_or(0)
+    }
+
+    /// Opening plus the three sections is the closing balance, and the sections add up
+    /// to the net change. Both hold by construction, which is the point: a statement
+    /// that does not reconcile is a statement nobody should send anywhere.
+    pub fn reconciles(&self) -> bool {
+        let sections: i64 = self.sections.iter().map(|section| section.total).sum();
+        self.opening + self.net_change == self.closing && sections == self.net_change
+    }
+}
+
+/// Money that moved, keyed by (section, ledger): the group the ledger sits in and what
+/// it did to the cash. A named type so the shape is readable and clippy stays quiet.
+type Moved = std::collections::HashMap<(CashClass, String), (String, i64)>;
+
+/// Is this group's money already cash? Cash and bank are where the statement *arrives*,
+/// not where it starts, so their own lines are not a cash flow.
+fn is_cash_or_bank(group: &str) -> bool {
+    group == crate::chart::GROUP_CASH || group == crate::chart::GROUP_BANK
+}
+
+/// Cash and bank over a period, read off the vouchers that moved them.
+///
+/// The method is the one an accountant uses with a bank statement in hand: take every
+/// voucher that touched cash or bank, and look at the *other* side of it. That other
+/// line says why the money moved, and its group says which section it belongs in. A
+/// voucher whose both sides are cash or bank (a contra) moved money between two pockets
+/// of the same pocket, so it is left out -- correctly, and without a special case: it
+/// has no outside line to read.
+///
+/// Every voucher in the window is loaded with its lines, which is milliseconds for the
+/// books this beta is built for and is a month-end read rather than a per-keystroke one.
+/// If a shop's year ever grows past a few thousand vouchers, the same classification
+/// belongs in one aggregate SQL pass; the shape above is what that pass has to produce.
+pub fn cash_flow(
+    conn: &Connection,
+    company: &Company,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<CashFlow> {
+    let (fy_start, fy_end) = fiscal_period(company)?;
+    let start = date_from
+        .filter(|s| !s.trim().is_empty())
+        .map(dates::validate)
+        .transpose()?
+        .unwrap_or(fy_start);
+    let end = date_to
+        .filter(|s| !s.trim().is_empty())
+        .map(dates::validate)
+        .transpose()?
+        .unwrap_or(fy_end);
+
+    // Where the cash stood the day before the period opened.
+    let day_before = dates::previous_day(&start)?;
+    let opening: i64 = ledger_balances(conn, company.id, None, Some(&day_before), true)?
+        .iter()
+        .filter(|balance| is_cash_or_bank(&balance.group_name))
+        .map(|balance| balance.net())
+        .sum();
+
+    // Where every ledger sits, so a line can be read by its group.
+    let ledgers = ledger_balances(conn, company.id, None, None, false)?;
+    let mut group_of: std::collections::HashMap<i64, (String, String)> =
+        std::collections::HashMap::new();
+    for balance in &ledgers {
+        group_of.insert(
+            balance.ledger_id,
+            (balance.name.clone(), balance.group_name.clone()),
+        );
+    }
+
+    let vouchers = voucher::list(
+        conn,
+        company.id,
+        &VoucherFilter {
+            kind: None,
+            date_from: Some(&start),
+            date_to: Some(&end),
+            limit: None,
+            include_cancelled: false,
+        },
+    )?;
+
+    // Money that moved, keyed by (section, ledger), carrying the group for the screen.
+    let mut moved: Moved = std::collections::HashMap::new();
+    for posted in &vouchers {
+        let touches_cash = posted.entries.iter().any(|entry| {
+            group_of
+                .get(&entry.ledger_id)
+                .map(|(_, group)| is_cash_or_bank(group))
+                .unwrap_or(false)
+        });
+        if !touches_cash {
+            continue;
+        }
+        for entry in &posted.entries {
+            let Some((name, group)) = group_of.get(&entry.ledger_id) else {
+                continue;
+            };
+            if is_cash_or_bank(group) {
+                continue;
+            }
+            let signed = match entry.side {
+                Side::Debit => entry.amount,
+                Side::Credit => -entry.amount,
+            };
+            // A voucher balances, so the cash side is the mirror image of this line.
+            let line = moved
+                .entry((cash_class_for_group(group), name.clone()))
+                .or_insert_with(|| (group.clone(), 0));
+            line.1 -= signed;
+        }
+    }
+
+    let mut sections = Vec::new();
+    let mut net_change: i64 = 0;
+    for class in CashClass::ALL {
+        let mut items: Vec<CashFlowItem> = moved
+            .iter()
+            .filter(|((bucket, _), _)| *bucket == class)
+            .map(|((_, ledger), (group, amount))| CashFlowItem {
+                ledger: ledger.clone(),
+                group: group.clone(),
+                amount: *amount,
+            })
+            .filter(|item| item.amount != 0)
+            .collect();
+        items.sort_by(|a, b| a.ledger.cmp(&b.ledger));
+        let total: i64 = items.iter().map(|item| item.amount).sum();
+        net_change += total;
+        sections.push(CashFlowSection {
+            class,
+            items,
+            total,
+        });
+    }
+
+    Ok(CashFlow {
+        period_start: start,
+        period_end: end,
+        opening,
+        sections,
+        net_change,
+        closing: opening + net_change,
+    })
+}
