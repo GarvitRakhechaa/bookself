@@ -49,7 +49,7 @@ set up before posting.
 | **Vouchers** | Everything already posted: a register picker (sale, purchase, payment, receipt, contra, journal, notes), date range, "show cancelled", a search box, the live total, and a cancel box that demands a reason |
 | **Reports** | Trial balance, day book, ledger statement, P&L, balance sheet, GST summary, ratios, cash flow and funds flow — each with a date range and **CSV / JSON** export. The ledger statement has a **Cash and bank only** box, which is the cash / bank book; the ratios show the two figures behind every number; the cash flow splits the money into operating, investing and financing and reconciles the opening balance to the closing one; the funds flow shows the sources and uses of working capital |
 | **Backup** | Back up now, read the list of backups with sizes, restore (with an automatic safety copy), and "Check my books" |
-| **Settings** | The books file, every folder around it with an Open button, the app version, and the crash logs |
+| **Settings** | The books file, every folder around it with an Open button, the app version, the language (English or Hindi), and the crash logs |
 
 Every number on screen comes from `bookself-core`. The window never computes money.
 
@@ -59,7 +59,7 @@ Every number on screen comes from `bookself-core`. The window never computes mon
 |---|---|
 | `F1` | Show or hide the shortcut list |
 | `Esc` | Close that list |
-| `Ctrl+1` … `Ctrl+6` | Jump to Dashboard, Books, Vouchers, Reports, Backup, Settings |
+| `Ctrl+1` … `Ctrl+7` | Jump to Dashboard, Books, Vouchers, Reports, Backup, Settings, Bank |
 | `Ctrl+N` | Start a new voucher |
 | `Alt+S` | Post the voucher you are filling in |
 
@@ -128,8 +128,8 @@ throwaway demo books in `%TEMP%`.
 ### Run the tests
 
 ```bash
-cargo test                       # 195 tests: engine + app strings, no window
-cargo test --workspace --all-features   # 196 tests: adds the crash-log test
+cargo test                       # 201 tests: engine + app strings, no window
+cargo test --workspace --all-features   # 202 tests: adds the crash-log test
 ```
 
 The one extra test needs the `gui` feature, because it lives in the code the window
@@ -196,8 +196,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 
 | Command | What it does |
 |---|---|
-| `cargo test` | All engine tests (195) |
-| `cargo test --workspace --all-features` | Everything, including the window's test (196) |
+| `cargo test` | All engine tests (201) |
+| `cargo test --workspace --all-features` | Everything, including the window's test (202) |
 | `cargo test money` | Only the money suite (substring match) |
 | `cargo test -- --nocapture` | Show `println!` output |
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Lints as errors, exactly as CI |

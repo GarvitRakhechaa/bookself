@@ -14,6 +14,7 @@
 
 pub mod bank;
 pub mod books;
+pub mod fonts;
 pub mod i18n;
 pub mod preview;
 

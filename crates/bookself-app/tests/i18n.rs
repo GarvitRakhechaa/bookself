@@ -7,17 +7,19 @@ use bookself_core::reports::TrialBalance;
 
 #[test]
 fn every_key_has_text() {
-    for key in Key::ALL {
-        let text = Lang::En.t(*key);
-        assert!(
-            !text.trim().is_empty(),
-            "key {key:?} has no text for English"
-        );
+    for lang in Lang::ALL {
+        for key in Key::ALL {
+            let text = lang.t(*key);
+            assert!(
+                !text.trim().is_empty(),
+                "key {key:?} has no text for {lang:?}"
+            );
+        }
     }
 }
 
 #[test]
-fn labels_stay_ascii_for_windows_consoles() {
+fn english_labels_stay_ascii_for_windows_consoles() {
     for key in Key::ALL {
         let text = Lang::En.t(*key);
         assert!(
@@ -28,14 +30,57 @@ fn labels_stay_ascii_for_windows_consoles() {
 }
 
 #[test]
-fn no_label_has_stray_whitespace() {
+fn hindi_is_written_in_devanagari() {
+    let mut devanagari = 0;
     for key in Key::ALL {
-        let text = Lang::En.t(*key);
-        assert_eq!(text.trim(), text, "key {key:?} has padding");
+        let text = Lang::Hi.t(*key);
+        if text
+            .chars()
+            .any(|ch| ('\u{0900}'..='\u{097f}').contains(&ch))
+        {
+            devanagari += 1;
+        }
+    }
+    // A handful of entries are names and key labels that Hindi keeps in Latin letters --
+    // GST, GSTIN, Bookself, F1 -- and everything else must be Devanagari, not English
+    // left behind under a Hindi name.
+    let total = Key::ALL.len();
+    assert!(
+        devanagari * 100 / total >= 90,
+        "only {devanagari} of {total} Hindi strings are Devanagari"
+    );
+}
+
+#[test]
+fn an_unknown_language_code_is_not_a_guess() {
+    assert_eq!(Lang::from_code("en"), Some(Lang::En));
+    assert_eq!(Lang::from_code("HI"), Some(Lang::Hi));
+    assert_eq!(Lang::from_code(" hi "), Some(Lang::Hi));
+    assert_eq!(Lang::from_code("fr"), None);
+    assert_eq!(Lang::from_code(""), None);
+
+    for lang in Lang::ALL {
+        assert_eq!(Lang::from_code(lang.code()), Some(*lang));
+        assert!(!lang.label().trim().is_empty());
         assert!(
-            !text.contains("  "),
-            "key {key:?} has a double space: {text:?}"
+            lang.label().is_ascii(),
+            "the picker reads before a font is loaded"
         );
+    }
+    assert_eq!(Lang::default(), Lang::En);
+}
+
+#[test]
+fn no_label_has_stray_whitespace() {
+    for lang in Lang::ALL {
+        for key in Key::ALL {
+            let text = lang.t(*key);
+            assert_eq!(text.trim(), text, "key {key:?} has padding in {lang:?}");
+            assert!(
+                !text.contains("  "),
+                "key {key:?} has a double space in {lang:?}: {text:?}"
+            );
+        }
     }
 }
 
@@ -64,11 +109,6 @@ fn an_unknown_report_kind_falls_back_instead_of_leaking_an_id() {
         Lang::En.report("not_a_report"),
         Lang::En.t(Key::ReportUnknown)
     );
-}
-
-#[test]
-fn english_is_the_default() {
-    assert_eq!(Lang::default(), Lang::En);
 }
 
 #[test]

@@ -1,22 +1,60 @@
 //! Every user-facing string, in one table.
 //!
-//! Three rules the tests hold us to:
+//! Four rules the tests hold us to:
 //!
-//! 1. Every key has text — a blank button is worse than a wrong word.
-//! 2. Text stays pure ASCII: a Windows console in a legacy code page cannot draw
-//!    `₹` or `—`, and this text is printed there first.
+//! 1. Every key has text in **every** language — a blank button is worse than a wrong
+//!    word. The Hindi table is one exhaustive `match`, so a key without Hindi text does
+//!    not compile.
+//! 2. English stays pure ASCII: the terminal preview writes it to a Windows console in a
+//!    legacy code page, which cannot draw `₹` or `—`. Hindi is Devanagari and is only
+//!    ever drawn by the window, which loads a Devanagari font for it.
 //! 3. Every report kind in `bookself_core::export` has its own label, so a new report
 //!    cannot ship with a raw identifier on screen.
+//! 4. A sentence with numbers in it is a method on [`Lang`], not a table entry: the word
+//!    order is the language's business.
 //!
-//! Adding Hindi in v0.4 means one more `strings!` block and one more arm in
+//! Adding a language means one more `hindi!`-style table and one more arm in
 //! [`Lang::t`]; no call site changes, because the app never types a label inline.
 
-/// A language. English is the only one until v0.4.
+/// A language of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Lang {
     /// English: the reference table every other language is checked against.
     #[default]
     En,
+    /// Hindi, in Devanagari. Needs a Devanagari font on the machine: see `fonts.rs`.
+    Hi,
+}
+
+impl Lang {
+    /// Every language the window offers, in the order the picker shows them.
+    pub const ALL: &'static [Lang] = &[Lang::En, Lang::Hi];
+
+    /// What to store in `app_meta`, and what the packager reads.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::Hi => "hi",
+        }
+    }
+
+    /// A stored code back to a language. An unknown code is `None`, never a guess.
+    pub fn from_code(code: &str) -> Option<Lang> {
+        match code.trim().to_ascii_lowercase().as_str() {
+            "en" => Some(Lang::En),
+            "hi" => Some(Lang::Hi),
+            _ => None,
+        }
+    }
+
+    /// The language's own name, in Latin letters so it reads on a machine that has no
+    /// Devanagari font yet -- the picker has to be usable before the font is chosen.
+    pub fn label(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Hi => "Hindi",
+        }
+    }
 }
 
 /// One variant per string. Ask for a [`Key`], never for a literal.
@@ -33,14 +71,22 @@ macro_rules! strings {
             pub const ALL: &'static [Key] = &[$(Key::$variant,)*];
         }
 
-        impl Lang {
-            /// The text for `key` in this language.
-            pub fn t(self, key: Key) -> &'static str {
-                match self {
-                    Lang::En => match key {
-                        $(Key::$variant => $text,)*
-                    },
-                }
+        /// The English text for `key`.
+        fn english_text(key: Key) -> &'static str {
+            match key {
+                $(Key::$variant => $text,)*
+            }
+        }
+    };
+}
+
+/// The Hindi table: one arm per [`Key`], and the compiler will not let one go missing.
+macro_rules! hindi {
+    ($($variant:ident => $text:literal),* $(,)?) => {
+        /// The Hindi text for `key`.
+        fn hindi_text(key: Key) -> &'static str {
+            match key {
+                $(Key::$variant => $text,)*
             }
         }
     };
@@ -265,7 +311,7 @@ strings! {
     FieldCrashFiles => "Crash files:",
     ActionOpenFolder => "Open",
     ActionTestNote => "Write a test note",
-    MsgLanguageNote => "English. Hindi is planned for v0.4.",
+    MsgLanguageNote => "English or Hindi. The window, its reports and its buttons follow this choice.",
     MsgCrashNote => "If the window ever closes on its own, one text file lands here. Nothing is sent anywhere.",
     MsgBackupSettingsNote => "How many backups to keep, and whether to take one at start, is on the Backup tab.",
     MsgNoCrashLogs => "none yet",
@@ -298,6 +344,271 @@ strings! {
     MsgStatementFirst => "Read a statement file and pick the bank ledger, then reconcile.",
     MsgWindowDays => "Days of drift wants a whole number from 0 to 90.",
     MsgNothingOnSide => "Nothing on this side.",
+    MsgLanguageNeedsFont => "Hindi needs a Devanagari font: set BOOKSELF_FONT to a .ttf file, or install Nirmala UI.",
+    FieldHindiFont => "Hindi font",
+}
+
+// The Hindi table, in the same order as the English one.
+//
+// Devanagari only: the window draws it with a Devanagari font loaded from the machine
+// (`fonts.rs`), never through an English console, which is why the ASCII rule applies to
+// `Lang::En` alone. Technical names -- GST, GSTIN, CSV, JSON, the key names -- stay in
+// Latin letters, the way a shopkeeper says them.
+hindi! {
+    AppName => "Bookself",
+    PreviewHeading => "बुकसेल्फ - बहीखाता पूर्वावलोकन",
+    Company => "कंपनी",
+    BooksFile => "बहीखाता फ़ाइल:",
+    FirstRun => "डेमो बहीखाता बन गया। अब अपनी एंट्री पोस्ट करें।",
+    Reopened => "पिछली बार वाला डेमो बहीखाता इस्तेमाल हो रहा है।",
+    CsvWritten => "CSV यहाँ लिखी गई:",
+    AmountInInr => "सभी राशियाँ INR में",
+    ReportTrialBalance => "तलपट",
+    ReportDayBook => "रोज़नामचा",
+    ReportLedgerStatement => "खाता विवरण",
+    ReportProfitAndLoss => "लाभ-हानि खाता",
+    ReportBalanceSheet => "चिट्ठा",
+    ReportGstSummary => "GST सारांश",
+    ReportRatios => "अनुपात",
+    RatioGrossMargin => "सकल मार्जिन",
+    RatioNetMargin => "शुद्ध मार्जिन",
+    RatioCurrentRatio => "चालू अनुपात",
+    RatioQuickRatio => "तरल अनुपात",
+    RatioDebtorDays => "देनदार दिन",
+    RatioCreditorDays => "लेनदार दिन",
+    ColumnRatio => "अनुपात",
+    ColumnValue => "मान",
+    ColumnFigures => "आँकड़े",
+    ReportCashFlow => "नकदी प्रवाह",
+    CashOperating => "परिचालन गतिविधियाँ",
+    CashInvesting => "निवेश गतिविधियाँ",
+    CashFinancing => "वित्तीय गतिविधियाँ",
+    CashOpening => "शुरू में नकद और बैंक",
+    CashNetChange => "शुद्ध परिवर्तन",
+    CashClosing => "अंत में नकद और बैंक",
+    CashTotal => "कुल",
+    ReportFundsFlow => "निधि प्रवाह",
+    FundsOpening => "शुरू में कार्यशील पूँजी",
+    FundsClosing => "अंत में कार्यशील पूँजी",
+    FundsProfit => "अवधि का लाभ",
+    FundsSources => "स्रोत",
+    FundsApplications => "उपयोग",
+    FundsTotalSources => "कुल स्रोत",
+    FundsTotalApplications => "कुल उपयोग",
+    FundsNetChange => "स्रोत घटा उपयोग",
+    ReportUnknown => "रिपोर्ट",
+    ColumnDate => "दिनांक",
+    ColumnVoucher => "वाउचर",
+    ColumnType => "प्रकार",
+    ColumnLedger => "खाता",
+    ColumnGroup => "समूह",
+    ColumnNature => "प्रकृति",
+    ColumnDebit => "नामे",
+    ColumnCredit => "जमा",
+    ColumnBalance => "शेष",
+    ColumnAmount => "राशि",
+    ColumnSection => "खंड",
+    ColumnNarration => "विवरण",
+    ColumnStatus => "स्थिति",
+    RowTotal => "कुल",
+    RowTotalIncome => "कुल आय",
+    RowTotalExpense => "कुल व्यय",
+    RowNetProfit => "शुद्ध लाभ",
+    RowNetLoss => "शुद्ध हानि",
+    RowTotalAssets => "कुल संपत्ति",
+    RowTotalLiabilities => "कुल देनदारी",
+    RowProfitForPeriod => "अवधि का लाभ",
+    RowTotalOutput => "कुल निर्गत कर",
+    RowTotalInput => "कुल इनपुट कर",
+    RowNetPayable => "देय शुद्ध GST",
+    RowCreditCarriedForward => "आगे ले जाया इनपुट क्रेडिट",
+    SectionIncome => "आय",
+    SectionExpense => "व्यय",
+    SectionOutput => "निर्गत",
+    SectionInput => "इनपुट",
+    SideDebit => "नामे",
+    SideCredit => "जमा",
+    StatusReady => "तैयार।",
+    NavDashboard => "डैशबोर्ड",
+    NavLedgers => "खाते",
+    NewCompanyHeading => "अपनी पहली कंपनी बनाएँ",
+    FieldCompanyName => "कंपनी का नाम",
+    FieldStateCode => "राज्य कोड",
+    FieldFiscalYearStart => "वित्त वर्ष शुरू",
+    FieldLedgerName => "नया खाता",
+    FieldGroup => "समूह",
+    HintLedgerName => "जैसे शर्मा ट्रेडर्स",
+    ActionCreate => "कंपनी बनाएँ",
+    ActionAdd => "खाता जोड़ें",
+    ActionRefresh => "रीफ़्रेश",
+    NoLedgerYet => "अभी कोई खाता नहीं। नीचे एक जोड़ें।",
+    MsgCompanyCreated => "कंपनी बन गई:",
+    MsgLedgerCreated => "खाता जुड़ गया:",
+    HeadingMasters => "खाता मास्टर",
+    HeadingLedgerForm => "खाता संपादित करें",
+    ActionNewLedger => "नया खाता",
+    ActionExportMasters => "मास्टर निर्यात (JSON)",
+    ActionImportMasters => "मास्टर आयात (JSON)",
+    FieldMastersFile => "मास्टर फ़ाइल",
+    MsgNoMastersFile => "exports फ़ोल्डर में कोई मास्टर फ़ाइल नहीं",
+    ActionEdit => "संपादित करें",
+    ActionDelete => "हटाएँ",
+    ActionSave => "सहेजें",
+    FieldOpening => "प्रारंभिक शेष",
+    FieldGstin => "GSTIN",
+    HintOpening => "0.00",
+    HintGstin => "27AAPFU0939F1ZV (वैकल्पिक)",
+    HintFiscalYear => "2026-04-01",
+    MsgWizardIntro => "अपने व्यापार का नाम लिखें। कुछ भी इस मशीन से बाहर नहीं जाता।",
+    MsgChartReady => "कंपनी के साथ मानक खाता-सूची आती है: नकद, बैंक, देनदार, लेनदार, GST और आम खर्च।",
+    MsgLedgerSaved => "खाता सहेजा गया:",
+    MsgLedgerDeleted => "खाता हट गया।",
+    MsgCannotDelete => "नहीं हटा:",
+    MsgNameRequired => "पहले नाम लिखें।",
+    NavSale => "बिक्री",
+    NavPurchase => "खरीद",
+    NavVouchers => "वाउचर",
+    NavReports => "रिपोर्ट",
+    NavSafety => "बैकअप",
+    NavSettings => "सेटिंग्स",
+    NavCreditNote => "क्रेडिट नोट",
+    NavDebitNote => "डेबिट नोट",
+    NavReceipt => "रसीद",
+    NavPayment => "भुगतान",
+    NavContra => "कॉन्ट्रा",
+    NavJournal => "जर्नल",
+    FieldFrom => "किससे मिला",
+    FieldTo => "कहाँ जमा",
+    FieldPaidFrom => "कहाँ से दिया",
+    FieldPaidTo => "किसे दिया",
+    FieldFromAccount => "किस खाते से",
+    FieldToAccount => "किस खाते में",
+    FieldDebitAccount => "नामे खाता",
+    FieldCreditAccount => "जमा खाता",
+    HeadingPreview => "वाउचर पूर्वावलोकन",
+    FieldParty => "पार्टी",
+    FieldSupplier => "आपूर्तिकर्ता",
+    FieldPlaceOfSupply => "आपूर्ति का स्थान",
+    FieldGstRate => "GST दर",
+    FieldTaxable => "कर योग्य राशि",
+    FieldNarration => "विवरण",
+    HintParty => "जैसे शर्मा ट्रेडर्स",
+    HintStateCode => "जैसे 27",
+    HintAmount => "जैसे 12500.50",
+    HintNarration => "वैकल्पिक",
+    ActionChoose => "चुनें",
+    ActionPost => "वाउचर पोस्ट करें",
+    ActionClear => "खाली करें",
+    RowNextNumber => "अगला नंबर",
+    RowTaxable => "कर योग्य मूल्य",
+    RowGst => "GST",
+    RowGrandTotal => "कुल",
+    MsgQuoteWaiting => "कुल देखने के लिए पार्टी और राशि भरें।",
+    FieldDateFrom => "से",
+    FieldDateTo => "तक",
+    ActionShowCancelled => "रद्द दिखाएँ",
+    ActionCancelVoucher => "वाउचर रद्द करें",
+    FieldCancelReason => "कारण",
+    HintCancelReason => "जैसे गलत पार्टी",
+    MsgCancelled => "रद्द",
+    MsgNoVoucherSelected => "रद्द करने के लिए ऊपर से वाउचर चुनें।",
+    FieldSearch => "खोजें",
+    HintSearch => "नंबर, विवरण या प्रकार",
+    FieldRegister => "रजिस्टर",
+    FieldGroupSummary => "समूह सारांश",
+    FieldCashBank => "केवल नकद और बैंक",
+    FieldCashInBank => "नकद और बैंक",
+    FieldReceivables => "प्राप्य",
+    FieldPayables => "देय",
+    FieldTodaySales => "आज की बिक्री",
+    HeadingExceptions => "गड़बड़ियाँ",
+    MsgRunCheck => "जाँच चलाने के लिए रीफ़्रेश दबाएँ।",
+    OptionAllTypes => "सभी वाउचर",
+    MsgNoRegister => "इस अवधि में इस प्रकार का कोई वाउचर नहीं।",
+    MsgNoMatch => "खोज से कुछ नहीं मिला।",
+    MsgNoVouchers => "इस अवधि में कोई वाउचर नहीं।",
+    RowLiveTotal => "लाइव कुल",
+    BadgeCancelled => "रद्द",
+    FieldLedger => "खाता",
+    ActionRun => "दिखाएँ",
+    ActionExportCsv => "CSV निर्यात",
+    ActionExportJson => "JSON निर्यात",
+    MsgRunFirst => "पहले कोई रिपोर्ट दिखाएँ।",
+    MsgExported => "यहाँ लिखा गया",
+    MsgNoRows => "इस अवधि में दिखाने के लिए कुछ नहीं।",
+    MsgInBalance => "संतुलित",
+    MsgOutOfBalance => "असंतुलित",
+    RowOpening => "प्रारंभिक",
+    RowClosing => "अंतिम",
+    SectionAssets => "संपत्ति",
+    SectionLiabilities => "देनदारी",
+    HeadingDoctor => "बहीखाता जाँचें",
+    FieldFolder => "फ़ोल्डर",
+    FieldKeep => "कितने रखें",
+    FieldAutoBackup => "शुरू होते समय बैकअप",
+    ActionBackUpNow => "अभी बैकअप लें",
+    ActionRestore => "चुना हुआ वापस लाएँ",
+    ActionCheckNow => "अभी जाँचें",
+    ActionSaveSettings => "सेटिंग्स सहेजें",
+    MsgNoBackups => "अभी कोई बैकअप नहीं। ऐप शुरू होते ही एक बनता है।",
+    MsgSelectBackup => "सूची से बैकअप चुनें।",
+    MsgBackupDone => "बैकअप बन गया:",
+    MsgRestored => "वापस आ गया। सुरक्षा प्रति:",
+    MsgSettingsSaved => "सेटिंग्स सहेजी गईं।",
+    HeadingSettings => "सेटिंग्स",
+    FieldAppVersion => "ऐप संस्करण",
+    FieldLanguage => "भाषा",
+    FieldDataFolder => "डेटा फ़ोल्डर",
+    FieldBackupsFolder => "बैकअप फ़ोल्डर",
+    FieldExportsFolder => "exports फ़ोल्डर",
+    FieldCrashLogs => "क्रैश लॉग फ़ोल्डर",
+    FieldCrashFiles => "क्रैश फ़ाइलें:",
+    ActionOpenFolder => "खोलें",
+    ActionTestNote => "एक टेस्ट नोट लिखें",
+    MsgLanguageNote => "अंग्रेज़ी या हिंदी।",
+    MsgCrashNote => "अगर विंडो अपने आप बंद हो जाए, तो यहाँ एक टेक्स्ट फ़ाइल बनती है। कहीं कुछ नहीं भेजा जाता।",
+    MsgBackupSettingsNote => "कितने बैकअप रखें और शुरू में बैकअप लेना है या नहीं, यह बैकअप टैब पर है।",
+    MsgNoCrashLogs => "अभी कोई नहीं",
+    MsgNoteWritten => "नोट लिखा गया:",
+    HeadingShortcuts => "कीबोर्ड शॉर्टकट",
+    KeysF1 => "F1",
+    KeysCtrlDigits => "Ctrl+1 से Ctrl+7",
+    KeysCtrlN => "Ctrl+N",
+    KeysAltS => "Alt+S",
+    KeysEsc => "Esc",
+    ShortcutHelp => "यह सूची दिखाएँ या छिपाएँ।",
+    ShortcutScreens => "डैशबोर्ड, बहीखाता, वाउचर, रिपोर्ट, बैकअप, सेटिंग्स, बैंक।",
+    ShortcutNew => "नया वाउचर शुरू करें।",
+    ShortcutPost => "वाउचर पोस्ट करें (एंट्री स्क्रीन)।",
+    ShortcutClose => "यह सूची बंद करें।",
+    MsgVoucherPosted => "पोस्ट हुआ",
+    NavBank => "बैंक",
+    HeadingBankStatement => "बैंक विवरण",
+    FieldStatementFile => "स्टेटमेंट फ़ाइल:",
+    ActionReadFile => "फ़ाइल पढ़ें",
+    FieldWindowDays => "दिनों की छूट:",
+    ActionReconcile => "मिलान करें",
+    HeadingMatched => "मिले हुए",
+    HeadingOnlyStatement => "केवल स्टेटमेंट में",
+    HeadingOnlyBooks => "केवल बहीखाते में",
+    ColumnGapDays => "दिन का अंतर",
+    FieldStatementClosing => "बैंक कहता है",
+    FieldBookClosing => "बहीखाता कहता है",
+    MsgStatementFirst => "स्टेटमेंट फ़ाइल पढ़ें, बैंक खाता चुनें, फिर मिलान करें।",
+    MsgWindowDays => "दिनों की छूट 0 से 90 के बीच पूरा नंबर हो।",
+    MsgNothingOnSide => "इस तरफ़ कुछ नहीं।",
+    MsgLanguageNeedsFont => "हिंदी के लिए देवनागरी फ़ॉन्ट चाहिए: BOOKSELF_FONT में कोई .ttf फ़ाइल दें, या Nirmala UI इंस्टॉल करें।",
+    FieldHindiFont => "हिंदी फ़ॉन्ट",
+}
+
+impl Lang {
+    /// The text for `key` in this language.
+    pub fn t(self, key: Key) -> &'static str {
+        match self {
+            Lang::En => english_text(key),
+            Lang::Hi => hindi_text(key),
+        }
+    }
 }
 
 /// The `kind()` values `bookself_core::export::Report` can produce.
@@ -325,6 +636,7 @@ impl Lang {
     pub fn masters_imported(self, added: usize, unchanged: usize) -> String {
         match self {
             Lang::En => format!("Masters imported: {added} new, {unchanged} already here"),
+            Lang::Hi => format!("मास्टर आयात हुए: {added} नए, {unchanged} पहले से मौजूद"),
         }
     }
 
@@ -335,6 +647,7 @@ impl Lang {
     pub fn statement_read(self, lines: usize, money_in: &str, money_out: &str) -> String {
         match self {
             Lang::En => format!("Statement read: {lines} lines, {money_in} in, {money_out} out."),
+            Lang::Hi => format!("स्टेटमेंट पढ़ा गया: {lines} पंक्तियाँ, {money_in} मिले, {money_out} गए।"),
         }
     }
 
@@ -343,6 +656,9 @@ impl Lang {
         match self {
             Lang::En => format!(
                 "{matched} matched, {only_statement} only in the statement, {only_books} only in the books."
+            ),
+            Lang::Hi => format!(
+                "{matched} मिले, {only_statement} केवल स्टेटमेंट में, {only_books} केवल बहीखाते में।"
             ),
         }
     }
@@ -355,6 +671,10 @@ impl Lang {
                 "The file has no closing balance, so the two sides cannot be compared.".to_string()
             }
             Lang::En => format!("Statement closing less book closing: {difference}."),
+            Lang::Hi if difference.is_empty() => {
+                "फ़ाइल में अंतिम शेष नहीं है, इसलिए दोनों तरफ़ की तुलना नहीं हो सकती।".to_string()
+            }
+            Lang::Hi => format!("स्टेटमेंट का अंतिम शेष घटा बहीखाते का: {difference}।"),
         }
     }
 

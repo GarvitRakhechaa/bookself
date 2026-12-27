@@ -7,7 +7,20 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet: the first patch after `v0.4.0` opens a new section here._
+### Added
+- **Hindi.** 244 strings in Devanagari, one exhaustive table (a key without Hindi text is
+  a compile error, not a gap a test has to find), a language picker on the Settings screen,
+  and the choice saved with the books in `app_meta` so it comes back next time. The font is
+  **borrowed, not bundled**: `fonts.rs` reads the folder the machine keeps its fonts in,
+  ranks every file by what its name says (Nirmala UI, Mangal, Aparajita, Utsaah on Windows;
+  Noto or Lohit Devanagari on Linux; Devanagari Sangam on macOS), and takes the best one --
+  or whatever `BOOKSELF_FONT` names -- and
+  installs it as the *last* fallback -- so Latin text keeps egui's own face and only
+  Devanagari falls through to the machine's font. A machine with no such font keeps the
+  Hindi option switched off, with the reason beside it, instead of showing a screen of
+  boxes; and English stays pure ASCII, because the terminal preview still prints it to a
+  Windows console. Five tests for the font lookup, one for the language codes, and the
+  string tests walk both tables now.
 
 ## [0.4.0] - 2026-12-27
 

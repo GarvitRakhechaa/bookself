@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.4.0` · **tests:** 196
+**Last updated:** 2026-12-27 · **tag:** `v0.4.0` · **tests:** 202
 
 ```
 MVP      [##########] 11 / 11   done
@@ -13,9 +13,9 @@ Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
 Stage C  [##########]  2 / 2    notes post, and they have forms
 Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
-Stage F  [##........]  1 / 5    bank statements reconcile; the rest needs a decision
+Stage F  [####......]  2 / 5    bank statements and Hindi; the rest needs a decision
 ---------------------------------------------------------------
-OVERALL  28 / 32 milestones   87%      4 patches left, every one of them gated on a decision
+OVERALL  29 / 32 milestones   90%      3 patches left, every one of them gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -90,12 +90,16 @@ OVERALL  28 / 32 milestones   87%      4 patches left, every one of them gated o
       `tests/masters_import.rs`. Transactions as JSON are still out of scope: vouchers
       bring dates, numbers and GST that deserve their own decision.
 
-## Stage F - what is left (1 / 5)
+## Stage F - what is left (2 / 5)
 
-- [ ] **Hindi UI** (1-2 patches). The string table is ready; the ASCII test has to become
-      language-aware first. Blocked on a font: egui's default fonts have no Devanagari
-      glyphs, so either ~250 KB of Noto Devanagari is bundled or the UI leans on Windows'
-      Nirmala UI and shows tofu everywhere else.
+- [x] **Hindi UI** (one patch, not two: the table and the switch came together). 244
+      strings in Devanagari in an exhaustive table, a picker on the Settings screen, and the
+      choice saved with the books. The font is borrowed, not bundled -- `fonts.rs` looks for
+      Nirmala UI on Windows, Noto or Lohit Devanagari on Linux, Devanagari Sangam on macOS,
+      or whatever `BOOKSELF_FONT` names, and adds it as the *last* fallback so Latin text
+      keeps egui's face. No font on the machine means the Hindi option waits, switched off,
+      with the reason on screen. Five tests for the font lookup, one for the language codes,
+      and the string tests walk both tables now.
 - [ ] **GSTR-1 / GSTR-3B** (3-4 patches). Out of the beta on purpose; needs statutory
       sign-off.
 - [ ] **Inventory and order documents** (4-6 patches). A subsystem: stock ledgers, order

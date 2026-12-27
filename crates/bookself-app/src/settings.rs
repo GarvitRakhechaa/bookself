@@ -29,7 +29,15 @@ impl Settings {
         }
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, lang: Lang, books_path: &Path) {
+    /// Draw the screen. Returns the language the person just picked, if any: the caller
+    /// owns the language (and the font it needs), so the screen only reports the choice.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        lang: Lang,
+        books_path: &Path,
+        font: Option<&Path>,
+    ) -> Option<Lang> {
         if !self.loaded {
             self.refresh();
         }
@@ -41,6 +49,7 @@ impl Settings {
 
         let mut open: Option<std::path::PathBuf> = None;
         let mut note = false;
+        let mut chosen: Option<Lang> = None;
 
         ui.heading(lang.t(Key::HeadingSettings));
         ui.add_space(6.0);
@@ -56,7 +65,30 @@ impl Settings {
                 ui.end_row();
 
                 ui.strong(lang.t(Key::FieldLanguage));
-                ui.label(lang.t(Key::MsgLanguageNote));
+                ui.horizontal(|ui| {
+                    for option in Lang::ALL {
+                        // Hindi without a Devanagari font is a screen of boxes, so the
+                        // option waits until there is a font to draw it with.
+                        let ready = *option == Lang::En || font.is_some();
+                        let showing = *option == lang;
+                        ui.add_enabled_ui(ready, |ui| {
+                            if ui.selectable_label(showing, option.label()).clicked() {
+                                chosen = Some(*option);
+                            }
+                        });
+                    }
+                });
+                ui.label(match font {
+                    Some(_) => lang.t(Key::MsgLanguageNote),
+                    None => lang.t(Key::MsgLanguageNeedsFont),
+                });
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldHindiFont));
+                ui.monospace(
+                    font.map(|path| path.display().to_string())
+                        .unwrap_or_default(),
+                );
                 ui.label("");
                 ui.end_row();
 
@@ -115,6 +147,7 @@ impl Settings {
             ui.add_space(6.0);
             ui.label(outcome);
         }
+        chosen
     }
 
     fn refresh(&mut self) {

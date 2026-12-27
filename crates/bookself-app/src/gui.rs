@@ -9,6 +9,7 @@ use crate::bank::Bank;
 use crate::books;
 use crate::diagnostics;
 use crate::entry::{Entry, Kind};
+use crate::fonts;
 use crate::i18n::{Key, Lang};
 use crate::masters::Masters;
 use crate::reportview::ReportView;
@@ -36,7 +37,15 @@ pub fn run() -> Result<(), eframe::Error> {
         ..Default::default()
     };
     let title = Lang::default().t(Key::AppName);
-    eframe::run_native(title, options, Box::new(|_cc| Ok(Box::new(Books::start()))))
+    eframe::run_native(
+        title,
+        options,
+        Box::new(|cc| {
+            // Before the first frame: a font installed later would re-lay out every label.
+            let font = fonts::install(&cc.egui_ctx);
+            Ok(Box::new(Books::start(font)))
+        }),
+    )
 }
 
 /// Which of the two screens the middle panel is showing.
@@ -63,8 +72,13 @@ enum Screen {
     Masters,
 }
 
+/// Where the chosen language is remembered, beside the window size.
+const LANG_KEY: &str = "lang";
+
 struct Books {
     lang: Lang,
+    /// The Devanagari font the window borrowed from the machine, if it found one.
+    font: Option<PathBuf>,
     conn: Option<Connection>,
     path: PathBuf,
     companies: Vec<Company>,
@@ -98,11 +112,12 @@ struct Books {
 }
 
 impl Books {
-    fn start() -> Self {
+    fn start(font: Option<PathBuf>) -> Self {
         let lang = Lang::default();
         let path = database_path();
         let mut books = Self {
             lang,
+            font,
             conn: None,
             path,
             companies: Vec::new(),
@@ -136,6 +151,7 @@ impl Books {
                 if let Some(conn) = books.conn.as_ref() {
                     books.window.wanted = stored_window(conn);
                 }
+                books.load_language();
                 books.reload();
             }
             Err(error) => books.status = error.to_string(),
@@ -426,6 +442,47 @@ impl Books {
                 self.screen = Screen::Entry;
             }
         }
+    }
+
+    /// The language saved with these books, if this machine can draw it.
+    ///
+    /// A `hi` in `app_meta` on a machine with no Devanagari font is not an error to
+    /// shout about: the window stays in English and the reason sits on the status line,
+    /// where the Settings screen repeats it next to the switched-off option.
+    fn load_language(&mut self) {
+        let Some(conn) = self.conn.as_ref() else {
+            return;
+        };
+        let saved = db::meta_get(conn, LANG_KEY).ok().flatten();
+        let Some(lang) = saved.as_deref().and_then(Lang::from_code) else {
+            return;
+        };
+        if lang == Lang::En {
+            self.lang = lang;
+            return;
+        }
+        if self.font.is_none() {
+            self.status = self.lang.t(Key::MsgLanguageNeedsFont).to_string();
+            return;
+        }
+        self.lang = lang;
+        self.status = self.lang.t(Key::StatusReady).to_string();
+    }
+
+    /// Switch the window's language and remember it with the books.
+    fn set_language(&mut self, lang: Lang) {
+        if lang == self.lang {
+            return;
+        }
+        if lang != Lang::En && self.font.is_none() {
+            self.status = self.lang.t(Key::MsgLanguageNeedsFont).to_string();
+            return;
+        }
+        self.lang = lang;
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = db::meta_set(conn, LANG_KEY, lang.code());
+        }
+        self.status = lang.t(Key::MsgSettingsSaved).to_string();
     }
 
     /// Keep the window size in `app_meta`, but not on every frame of a drag: one write
@@ -840,7 +897,12 @@ impl eframe::App for Books {
                     }
                 }
                 Screen::Settings => {
-                    self.settings.ui(ui, self.lang, self.path.as_path());
+                    let chosen =
+                        self.settings
+                            .ui(ui, self.lang, self.path.as_path(), self.font.as_deref());
+                    if let Some(lang) = chosen {
+                        self.set_language(lang);
+                    }
                 }
                 Screen::Reports => {
                     if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
