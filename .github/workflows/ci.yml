@@ -84,7 +84,7 @@ jobs:
               sys.exit(f"bookself-core must stay UI-free and network-free; found {extra}")
           PY
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bookself-linux-release
           path: target/release/libbookself_core* 
