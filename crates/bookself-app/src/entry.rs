@@ -201,6 +201,8 @@ impl Entry {
             .unwrap_or_else(|error| error.to_string());
         let mut post_clicked = false;
         let mut clear_clicked = false;
+        // Alt+S posts, so a voucher can be entered without reaching for the mouse.
+        let post_key = ui.input(|input| input.modifiers.alt && input.key_pressed(egui::Key::S));
 
         ui.horizontal(|ui| {
             ui.heading(self.kind.heading(lang));
@@ -292,9 +294,10 @@ impl Entry {
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button(lang.t(Key::ActionPost)).clicked() {
+            if ui.button(lang.t(Key::ActionPost)).clicked() || post_key {
                 post_clicked = true;
             }
+            ui.weak(lang.t(Key::KeysAltS));
             if ui.button(lang.t(Key::ActionClear)).clicked() {
                 clear_clicked = true;
             }

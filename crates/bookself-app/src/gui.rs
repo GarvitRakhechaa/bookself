@@ -376,6 +376,7 @@ impl Books {
                             (lang.t(Key::KeysF1), lang.t(Key::ShortcutHelp)),
                             (lang.t(Key::KeysCtrlDigits), lang.t(Key::ShortcutScreens)),
                             (lang.t(Key::KeysCtrlN), lang.t(Key::ShortcutNew)),
+                            (lang.t(Key::KeysAltS), lang.t(Key::ShortcutPost)),
                             (lang.t(Key::KeysEsc), lang.t(Key::ShortcutClose)),
                         ] {
                             ui.monospace(keys);

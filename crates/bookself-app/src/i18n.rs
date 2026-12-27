@@ -227,10 +227,12 @@ strings! {
     KeysF1 => "F1",
     KeysCtrlDigits => "Ctrl+1 to Ctrl+5",
     KeysCtrlN => "Ctrl+N",
+    KeysAltS => "Alt+S",
     KeysEsc => "Esc",
     ShortcutHelp => "Show or hide this list.",
     ShortcutScreens => "Books, vouchers, reports, backup, settings.",
     ShortcutNew => "Start a new voucher.",
+    ShortcutPost => "Post the voucher (entry screen).",
     ShortcutClose => "Close this list.",
     MsgVoucherPosted => "Posted",
 }
