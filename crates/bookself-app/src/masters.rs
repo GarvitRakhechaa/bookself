@@ -123,7 +123,12 @@ impl Masters {
             self.outcome = Some(match self.files.get(self.chosen).cloned() {
                 Some(path) => match read_masters(conn, company, &path) {
                     Ok(outcome) => {
-                        lang.masters_imported(outcome.ledgers_added, outcome.ledgers_unchanged)
+                        lang.masters_imported(
+                            outcome.ledgers_added,
+                            outcome.ledgers_unchanged,
+                            outcome.items_added,
+                            outcome.items_unchanged,
+                        )
                     }
                     Err(error) => error,
                 },

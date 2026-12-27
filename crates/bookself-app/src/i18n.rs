@@ -899,10 +899,26 @@ impl Lang {
     /// A sentence with numbers in it lives here rather than in the table: the words and
     /// the order of the numbers are the language's business, and a `{}` in a table entry
     /// would force every future language to keep English's word order.
-    pub fn masters_imported(self, added: usize, unchanged: usize) -> String {
+    /// "Masters imported: 12 new, 3 already here, 5 items new."
+    ///
+    /// The items are counted apart from the ledgers on purpose: a shop that imported its
+    /// chart and its stock in one press should be able to see that both arrived.
+    pub fn masters_imported(
+        self,
+        added: usize,
+        unchanged: usize,
+        items_added: usize,
+        items_unchanged: usize,
+    ) -> String {
         match self {
-            Lang::En => format!("Masters imported: {added} new, {unchanged} already here"),
-            Lang::Hi => format!("मास्टर आयात हुए: {added} नए, {unchanged} पहले से मौजूद"),
+            Lang::En => format!(
+                "Masters imported: {added} ledgers new, {unchanged} already here; \
+                 {items_added} items new, {items_unchanged} already here"
+            ),
+            Lang::Hi => format!(
+                "मास्टर आयात हुए: {added} खाते नए, {unchanged} पहले से मौजूद; \
+                 {items_added} वस्तुएँ नई, {items_unchanged} पहले से मौजूद"
+            ),
         }
     }
 

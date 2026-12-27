@@ -5,6 +5,11 @@
 //! ids -- an id means nothing on another install -- and no timestamp, so the same books
 //! always produce the same bytes and two exports can be compared with `fc`.
 //!
+//! It carries the whole vocabulary, including the **stock master**: a bill's lines name
+//! items, so an item that does not travel is an item the other install has never heard of.
+//! (An older file written before items came along has no `items` key and still reads -- it
+//! simply brings fewer masters.)
+//!
 //! What it does **not** carry: vouchers. Masters are the vocabulary; the transactions
 //! that use it are exported separately, and importing masters into a company that
 //! already has vouchers has to be refused rather than guessed at.
@@ -56,7 +61,28 @@ pub struct MastersLedger {
     pub state_code: Option<String>,
 }
 
-/// A company's vocabulary: who it is, which groups it has, which ledgers sit in them.
+/// One item from the stock master: what the shop counts, and what it started with.
+///
+/// Quantities are **milli-units** (`2.5 kg` is `2500`) and rates are **paise per whole
+/// unit** -- the same integers the rest of the app counts in, so nothing is lost to a float.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MastersItem {
+    pub name: String,
+    /// `pcs`, `kg`, `box` -- free text, because every shop names its own units.
+    pub unit: String,
+    /// 4, 6 or 8 digits, or nothing.
+    pub hsn: Option<String>,
+    /// Basis points: 1800 = 18%.
+    pub gst_rate_bp: i64,
+    /// Milli-units the shop started with.
+    pub opening_qty: i64,
+    /// Paise per whole unit.
+    pub opening_rate: i64,
+    /// A retired item keeps its history but stops being offered in the picker.
+    pub is_active: bool,
+}
+
+/// A company's vocabulary: who it is, which groups it has, which ledgers and items it keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Masters {
     pub format: String,
@@ -66,6 +92,10 @@ pub struct Masters {
     pub groups: Vec<MastersGroup>,
     /// Sorted by name, case-insensitively: the same books always produce the same bytes.
     pub ledgers: Vec<MastersLedger>,
+    /// The stock master, sorted the same way. Defaulted, so a masters file written before
+    /// items travelled -- an `0.9.0` export, say -- still reads, and brings fewer masters.
+    #[serde(default)]
+    pub items: Vec<MastersItem>,
 }
 
 impl Masters {
@@ -92,6 +122,20 @@ impl Masters {
             .collect();
         ledgers.sort_by_key(|entry| entry.name.to_lowercase());
 
+        let mut items: Vec<MastersItem> = crate::items::list(conn, company.id, false)?
+            .into_iter()
+            .map(|item| MastersItem {
+                name: item.name,
+                unit: item.unit,
+                hsn: item.hsn,
+                gst_rate_bp: item.gst_rate_bp,
+                opening_qty: item.opening_qty,
+                opening_rate: item.opening_rate,
+                is_active: item.is_active,
+            })
+            .collect();
+        items.sort_by_key(|item| item.name.to_lowercase());
+
         Ok(Masters {
             format: FORMAT.to_string(),
             version: VERSION,
@@ -104,6 +148,7 @@ impl Masters {
             },
             groups,
             ledgers,
+            items,
         })
     }
 
@@ -149,6 +194,23 @@ impl Masters {
                 )));
             }
         }
+        for item in &masters.items {
+            if item.name.trim().is_empty() {
+                return Err(BookselfError::validation("an item with no name"));
+            }
+            if item.unit.trim().is_empty() {
+                return Err(BookselfError::validation(format!(
+                    "item {} has no unit",
+                    item.name
+                )));
+            }
+            if item.opening_qty < 0 {
+                return Err(BookselfError::validation(format!(
+                    "item {} opens with a negative quantity",
+                    item.name
+                )));
+            }
+        }
         Ok(masters)
     }
 
@@ -167,6 +229,10 @@ pub struct ImportOutcome {
     pub ledgers_added: usize,
     /// Ledgers that were already here, identical to the file.
     pub ledgers_unchanged: usize,
+    /// Items from the stock master that were not here before.
+    pub items_added: usize,
+    /// Items that were already here, identical to the file.
+    pub items_unchanged: usize,
 }
 
 /// Bring a document into a company's books.
@@ -318,6 +384,72 @@ pub fn import(conn: &Connection, company: &Company, document: &Masters) -> Resul
                     },
                 )?;
                 outcome.ledgers_added += 1;
+            }
+        }
+    }
+    // The stock master, on the same terms as the ledgers: a file cannot invent a rate this
+    // build does not charge, an item that is already here with different figures is refused
+    // rather than overwritten, and an identical one is counted and left alone -- so running
+    // the same import twice is harmless.
+    let mut seen_items: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for entry in &document.items {
+        let name = entry.name.trim();
+        if name.is_empty() {
+            return Err(BookselfError::validation("an item with no name"));
+        }
+        if !seen_items.insert(name.to_lowercase()) {
+            return Err(BookselfError::Duplicate(format!(
+                "{name:?} appears twice in the item list"
+            )));
+        }
+        if entry.opening_qty < 0 {
+            return Err(BookselfError::validation(format!(
+                "item {name:?} opens with a negative quantity"
+            )));
+        }
+
+        match crate::items::find(&tx, company.id, name)? {
+            Some(already) => {
+                if !already.unit.eq_ignore_ascii_case(entry.unit.trim())
+                    || already.hsn.as_deref() != tidy(entry.hsn.as_deref())
+                    || already.gst_rate_bp != entry.gst_rate_bp
+                    || already.opening_qty != entry.opening_qty
+                    || already.opening_rate != entry.opening_rate
+                    || already.is_active != entry.is_active
+                {
+                    return Err(BookselfError::validation(format!(
+                        "item {name:?} is already here with different details; \
+                         clear it or import into a new company"
+                    )));
+                }
+                outcome.items_unchanged += 1;
+            }
+            None => {
+                let created = crate::items::create(
+                    &tx,
+                    company.id,
+                    &crate::items::NewItem {
+                        name,
+                        unit: entry.unit.trim(),
+                        hsn: tidy(entry.hsn.as_deref()),
+                        gst_rate_bp: entry.gst_rate_bp,
+                        opening_qty: entry.opening_qty,
+                        opening_rate: entry.opening_rate,
+                    },
+                )?;
+                // A retired item travels retired: its history is in the books, and the picker
+                // is where a shop expects it gone.
+                if !entry.is_active {
+                    crate::items::update(
+                        &tx,
+                        created.id,
+                        &crate::items::ItemUpdate {
+                            is_active: Some(false),
+                            ..Default::default()
+                        },
+                    )?;
+                }
+                outcome.items_added += 1;
             }
         }
     }

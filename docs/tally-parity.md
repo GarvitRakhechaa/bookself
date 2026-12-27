@@ -56,9 +56,9 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | Tally item | Bookself today | Cost |
 |---|---|---|
 | Export → Reports (Current) | CSV + JSON per report | **have** |
-| Export → Masters | a `bookself.masters` JSON document: chart, ledgers, GSTIN and state codes | **have** |
+| Export → Masters | a `bookself.masters` JSON document: chart, ledgers, the **stock master**, GSTIN and state codes | **have** |
 | Export → Transactions | none | **medium** — vouchers carry dates, number series and GST, so they get their own format and their own validation |
-| Import → Masters | the same document back in, through the engine's rules: empty books only, the same shop, the chart from this build | **have** |
+| Import → Masters | the same document back in, through the engine's rules: empty books only, the same shop, the chart from this build, and the items created by `items::create` so no rate is invented | **have** |
 | Import → Transactions | none | **medium** — the other half of the same patch |
 | Import → GST Returns | none | **out of scope** |
 | Import → Bank Statement (CSV) | the Bank tab: the CSV is read through its preamble, matched on amount inside a three-day window, and shown as matched / only in the statement / only in the books. **Nothing is posted** | **have** |
@@ -72,7 +72,9 @@ can be read against the result. The result, as of **0.9.0**:
 
 - **Stages A, B, C, D and E are done**, and so are the big items of Stage F: Hindi,
   GSTR-1/3B and inventory with orders and delivery challans (`docs/order-scope.md`).
-- **Stage E's second half is open**: masters travel as a document, **vouchers do not yet**.
+- **Stage E's second half is open**: masters travel as a document -- chart, ledgers **and now
+  the stock master** -- and they come back in; **vouchers do not yet**, which is the medium
+  piece still on the list.
 - **One Stage F item is still open and stays open until you decide**: AI invoice import
   costs money per page and asks where a shop's bills may be sent (`docs/progress.md`).
 - **Two cheap/medium rows are still open**: a **group vouchers** register and a **reversing
@@ -103,8 +105,9 @@ can be read against the result. The result, as of **0.9.0**:
 
 **Stage E — moving data in and out (2 patches)**
 10. Masters as JSON, out and in: **done** (`bookself.masters`, exported from the Ledgers
-    screen and imported back with the engine's rules). Transactions as JSON are the
-    remaining half -- vouchers carry dates, number series and GST, so they get their own
+    screen and imported back with the engine's rules), and the document now carries the
+    **stock master** as well, because a voucher line names an item. Transactions as JSON are
+    the remaining half -- vouchers carry dates, number series and GST, so they get their own
     patch and their own validation.
 
 **Stage F — only with a decision**

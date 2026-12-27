@@ -23,6 +23,20 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `recurring` table (one table, one index, no rebuild); `docs/recurring-scope.md` records the
   nine decisions, including why "monthly" is thirty days. Eight tests. The screen is next.
 
+- **The stock master in the masters file.** A masters document carried the chart of accounts
+  and its ledgers, which left a hole: a voucher line names an **item**, so a shop that moved
+  its masters to a second install arrived with a vocabulary that could not describe its own
+  bills. `bookself.masters` now carries the items too -- name, unit, HSN, GST rate, opening
+  quantity and rate in milli-units and paise, and whether the item is retired -- sorted by
+  name like everything else, so two exports of the same books are still the same bytes. The
+  import is as strict with items as it already was with ledgers: an item this build would not
+  create (a rate that is not a slab) is refused by `items::create`, an item that is already
+  here with different figures is refused rather than overwritten, an identical one is counted
+  and left alone, and a duplicate name in the file is refused -- all of it inside the one
+  transaction, so a refusal leaves the books exactly as they were. The `items` key is
+  **defaulted**: a masters file written before today still reads, and simply brings fewer
+  masters. Seven tests; the import screen says how many items arrived, separately from the
+  ledgers.
 
 ### Changed
 - **The dependencies that were asking to be updated.** The five GitHub Actions the CI, the
