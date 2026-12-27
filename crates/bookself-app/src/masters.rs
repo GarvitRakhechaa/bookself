@@ -6,10 +6,12 @@
 //! one place where the rule lives.
 
 use crate::i18n::{Key, Lang};
+use bookself_core::masters as core_masters;
 use bookself_core::models::{Company, Group, Ledger};
-use bookself_core::{ledger, money};
+use bookself_core::{appdirs, dates, ledger, money};
 use eframe::egui;
 use rusqlite::Connection;
+use std::path::PathBuf;
 
 /// The form below the table is either making a new ledger or changing one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +70,7 @@ impl Masters {
         let mut edit: Option<Ledger> = None;
         let mut remove: Option<i64> = None;
         let mut save = false;
+        let mut export = false;
         let mut clear = false;
 
         ui.horizontal(|ui| {
@@ -76,7 +79,16 @@ impl Masters {
             if ui.button(lang.t(Key::ActionNewLedger)).clicked() {
                 clear = true;
             }
+            if ui.button(lang.t(Key::ActionExportMasters)).clicked() {
+                export = true;
+            }
         });
+        if export {
+            self.outcome = Some(match write_masters(conn, company) {
+                Ok(path) => format!("{} {}", lang.t(Key::MsgExported), path.display()),
+                Err(error) => error,
+            });
+        }
         ui.add_space(4.0);
 
         if self.rows.is_empty() {
@@ -336,4 +348,19 @@ fn optional(value: &str) -> Option<String> {
     } else {
         Some(trimmed.to_string())
     }
+}
+
+/// Write the masters as JSON into the exports folder beside the books.
+///
+/// The bytes come from the engine's own document, and the folder is the one every other
+/// export uses, so a user who backs up `%APPDATA%\Bookself` keeps this file too. Writing
+/// is the caller's job by design -- the engine never touches the disk.
+fn write_masters(conn: &Connection, company: &Company) -> Result<PathBuf, String> {
+    let document = core_masters::Masters::read(conn, company).map_err(|error| error.to_string())?;
+    let json = document.to_json().map_err(|error| error.to_string())?;
+    let folder = appdirs::exports_dir();
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let path = folder.join(document.file_name(&dates::today(), "json"));
+    std::fs::write(&path, json).map_err(|error| error.to_string())?;
+    Ok(path)
 }

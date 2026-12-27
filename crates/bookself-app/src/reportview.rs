@@ -17,7 +17,6 @@ use bookself_core::reports::{
 use bookself_core::{appdirs, dates, ledger, money};
 use eframe::egui;
 use rusqlite::Connection;
-use std::path::PathBuf;
 
 pub struct ReportView {
     kind: ReportKind,
@@ -221,7 +220,7 @@ impl ReportView {
                 }
             }
         };
-        let folder = exports_dir();
+        let folder = appdirs::exports_dir();
         if let Err(error) = std::fs::create_dir_all(&folder) {
             self.outcome = Some(error.to_string());
             return;
@@ -254,12 +253,6 @@ impl Default for ReportView {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// `%APPDATA%\Bookself\exports`: beside the books, so backing up the folder keeps them.
-fn exports_dir() -> PathBuf {
-    let _ = appdirs::ensure_dirs();
-    appdirs::data_dir().join("exports")
 }
 
 fn body(ui: &mut egui::Ui, report: &Report, lang: Lang) {

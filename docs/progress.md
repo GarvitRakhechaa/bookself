@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.3.0` · **tests:** 169
+**Last updated:** 2026-12-27 · **tag:** `v0.3.0` · **tests:** 176
 
 ```
 MVP      [##########] 11 / 11   done
@@ -12,10 +12,10 @@ Stage A  [##########]  3 / 3    registers, group summary, cash / bank book
 Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
 Stage C  [##########]  2 / 2    notes post, and they have forms
 Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
-Stage E  [..........]  0 / 2
+Stage E  [#####.....]  1 / 2    masters come out, they do not go back in yet
 Stage F  [..........]  0 / 4    every one of these needs a decision, not code
 ---------------------------------------------------------------
-OVERALL  25 / 31 milestones   81%      6 patches left, 4 of them gated on a decision
+OVERALL  26 / 31 milestones   84%      5 patches left, 4 of them gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -79,9 +79,12 @@ OVERALL  25 / 31 milestones   81%      6 patches left, 4 of them gated on a deci
       capital as the answer. Seven tests in `tests/funds_flow.rs`, among them that the
       two sides reconcile with the short-term accounts read off the trial balance.
 
-## Stage E - moving data in and out (0 / 2)
+## Stage E - moving data in and out (1 / 2)
 
-- [ ] Masters and transactions as JSON, out.
+- [x] Masters as JSON, out: the chart of accounts and the ledgers as a portable
+      `bookself.masters` document -- names not ids, integer paise, no timestamp -- with a
+      button on the Ledgers screen and the same `exports` folder as the reports. Seven
+      tests in `tests/masters_export.rs`. Transactions still travel separately.
 - [ ] Masters and transactions as JSON, in, validated by the engine.
 
 ## Stage F - decisions, not code (0 / 4)

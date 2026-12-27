@@ -83,7 +83,8 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
    function, its tests, and a section in the Reports tab.
 
 **Stage E — moving data in and out (2 patches)**
-10. Masters and transactions as JSON (export, then import with engine validation), so a
+10. Masters and transactions as JSON: masters **out** is done (`bookself.masters`, from
+    the Ledgers screen). Next: transactions out, then import with engine validation, so a
     shop can be moved in or out without a Tally licence.
 
 **Stage F — only with a decision**

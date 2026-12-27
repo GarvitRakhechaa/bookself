@@ -18,6 +18,13 @@ const APP_DIR: &str = "bookself";
 #[cfg(not(target_os = "linux"))]
 const APP_DIR: &str = "Bookself";
 
+/// Where exported files land: `Bookself\exports`, beside the books rather than in the
+/// folder the app was installed in, so backing up the data folder keeps the exports too.
+pub fn exports_dir() -> PathBuf {
+    let _ = ensure_dirs();
+    data_dir().join("exports")
+}
+
 /// Root folder for user data (the books file and its backups).
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("BOOKSELF_DATA_DIR") {

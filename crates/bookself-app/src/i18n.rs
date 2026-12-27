@@ -146,6 +146,7 @@ strings! {
     HeadingMasters => "Ledger masters",
     HeadingLedgerForm => "Edit ledger",
     ActionNewLedger => "New ledger",
+    ActionExportMasters => "Export masters (JSON)",
     ActionEdit => "Edit",
     ActionDelete => "Delete",
     ActionSave => "Save",

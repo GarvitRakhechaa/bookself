@@ -8,6 +8,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Masters out:** the chart of accounts and its ledgers as a portable JSON document --
+  `bookself.masters`, version 1 -- carrying names rather than database ids and integers
+  rather than rupees-and-paise, with no timestamp so two exports can be compared with
+  `fc`. The company's GSTIN, state code and financial year travel with it, so the file
+  says how a voucher posted against those masters should be read. Exported from the
+  Ledgers screen (**Export masters (JSON)**), written to the same `exports` folder as the
+  reports; `Masters::from_json` refuses a document whose `format` or `version` it does not
+  know, and refuses a ledger with no group. Vouchers are deliberately not in it. Seven
+  new tests in `tests/masters_export.rs`. `appdirs::exports_dir()` is now one shared path
+  instead of a copy inside the reports screen.
 - **Funds flow:** a ninth report, and the last of the three analysis statements -- the
   sources and uses of working capital. Long-term accounts move funds (capital paid in, a
   loan taken or repaid, a fixed asset bought or sold), the period's profit is a source no

@@ -38,6 +38,7 @@ pub mod error;
 pub mod export;
 pub mod integrity;
 pub mod ledger;
+pub mod masters;
 pub mod models;
 pub mod money;
 pub mod reports;
