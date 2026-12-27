@@ -8,6 +8,19 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Masters in:** a `bookself.masters` document can now be brought into a company, through
+  the engine's own rules rather than the window's -- **empty books only** (a company with
+  vouchers, cancelled ones included, is refused, because masters are the vocabulary those
+  vouchers were read against), **the same shop** (name, financial year start, state code,
+  and the GSTIN when both sides carry one), **the chart comes from the build** (a group
+  this build does not have is refused, and so is a group whose nature or parent disagrees
+  with it, so a hand-edited file cannot turn Duties & Taxes into an asset), **no surprises
+  in the ledgers** (a ledger already here with different numbers is refused instead of
+  overwritten; an identical one is counted and left alone, so importing twice is
+  harmless), and **all or nothing** (one transaction, so a refusal leaves the books
+  untouched). The Ledgers screen lists the `masters-*.json` files in the `exports` folder,
+  imports the chosen one and says how many ledgers were new. Eight tests in
+  `tests/masters_import.rs`, every refusal paired with a check that nothing was written.
 - **Masters out:** the chart of accounts and its ledgers as a portable JSON document --
   `bookself.masters`, version 1 -- carrying names rather than database ids and integers
   rather than rupees-and-paise, with no timestamp so two exports can be compared with

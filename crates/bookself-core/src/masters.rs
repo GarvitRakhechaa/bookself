@@ -157,3 +157,204 @@ impl Masters {
         format!("masters-{}.{}", date.trim(), extension)
     }
 }
+
+/// What an import did, so the screen can say something true about it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ImportOutcome {
+    /// Groups in the file that were checked against this build's chart.
+    pub groups_checked: usize,
+    /// Ledgers that were not here before.
+    pub ledgers_added: usize,
+    /// Ledgers that were already here, identical to the file.
+    pub ledgers_unchanged: usize,
+}
+
+/// Bring a document into a company's books.
+///
+/// The rules are the engine's own, checked here rather than in the window, and they are
+/// deliberately strict: an import that has to guess is an import that quietly moves a
+/// ledger to the wrong side of the balance sheet.
+///
+/// * **Empty books only.** The company must have no vouchers. Masters are the
+///   vocabulary a voucher is read against, so rewriting the vocabulary under existing
+///   vouchers would change what those vouchers mean.
+/// * **The same shop.** Company name, financial year start and state code must match,
+///   and the GSTIN too when both sides have one.
+/// * **The chart comes from the build, not from the file.** A group this build does not
+///   have is refused, and a group whose nature or parent disagrees with the chart is
+///   refused -- a hand-edited file cannot turn Duties & Taxes into an asset.
+/// * **No surprises in the ledgers.** A ledger that is already here with different
+///   numbers is refused rather than overwritten; a ledger that is already here and
+///   identical is counted and left alone, so running the import twice is harmless.
+/// * **All or nothing.** Everything happens in one transaction; a refusal half way
+///   through leaves the books exactly as they were.
+pub fn import(conn: &Connection, company: &Company, document: &Masters) -> Result<ImportOutcome> {
+    if document.format != FORMAT {
+        return Err(BookselfError::validation(format!(
+            "not a masters file: {}",
+            document.format
+        )));
+    }
+    if document.version != VERSION {
+        return Err(BookselfError::validation(format!(
+            "masters version {} is not version {}",
+            document.version, VERSION
+        )));
+    }
+
+    // Cancelled vouchers count too: their entries are still in the database, and they
+    // still point at ledger ids, so the books are not empty even when nothing is live.
+    let posted = crate::voucher::count(conn, company.id)?
+        + crate::voucher::count_cancelled(conn, company.id)?;
+    if posted > 0 {
+        return Err(BookselfError::validation(format!(
+            "this company already has {posted} voucher(s); masters can only be imported into empty books"
+        )));
+    }
+
+    same_shop(company, &document.company)?;
+
+    // The chart this build has, by name, so a file cannot invent a group.
+    let here = ledger::list_groups(conn, company.id)?;
+    let mut known: std::collections::HashMap<String, &crate::models::Group> =
+        std::collections::HashMap::new();
+    for group in &here {
+        known.insert(group.name.trim().to_lowercase(), group);
+    }
+
+    for group in &document.groups {
+        let wanted = group.name.trim().to_lowercase();
+        let Some(existing) = known.get(&wanted) else {
+            return Err(BookselfError::validation(format!(
+                "group {:?} is not in this build's chart of accounts",
+                group.name
+            )));
+        };
+        if !existing.nature.eq_ignore_ascii_case(group.nature.trim()) {
+            return Err(BookselfError::validation(format!(
+                "group {:?} is {} here but {} in the file",
+                group.name, existing.nature, group.nature
+            )));
+        }
+        let file_parent = group
+            .parent
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty());
+        let our_parent = existing
+            .parent
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty());
+        let same = match (file_parent, our_parent) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        };
+        if !same {
+            return Err(BookselfError::validation(format!(
+                "group {:?} hangs under a different group in this build",
+                group.name
+            )));
+        }
+    }
+
+    // Ledgers already in the books, by name.
+    let existing: Vec<crate::models::Ledger> = ledger::list(conn, company.id, None)?;
+    let mut by_name: std::collections::HashMap<String, &crate::models::Ledger> =
+        std::collections::HashMap::new();
+    for entry in &existing {
+        by_name.insert(entry.name.trim().to_lowercase(), entry);
+    }
+
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut outcome = ImportOutcome {
+        groups_checked: document.groups.len(),
+        ..Default::default()
+    };
+
+    let tx = conn.unchecked_transaction()?;
+    for entry in &document.ledgers {
+        let name = entry.name.trim();
+        if name.is_empty() {
+            return Err(BookselfError::validation("a ledger with no name"));
+        }
+        if !seen.insert(name.to_lowercase()) {
+            return Err(BookselfError::Duplicate(format!(
+                "{name:?} appears twice in the file"
+            )));
+        }
+        let group = entry.group.trim();
+        if !known.contains_key(&group.to_lowercase()) {
+            return Err(BookselfError::validation(format!(
+                "ledger {name:?} sits in group {group:?}, which this build does not have"
+            )));
+        }
+
+        match by_name.get(&name.to_lowercase()) {
+            Some(already) => {
+                if !already.group_name.eq_ignore_ascii_case(group)
+                    || already.opening_balance != entry.opening_balance
+                    || already.gstin.as_deref() != tidy(entry.gstin.as_deref())
+                    || already.state_code.as_deref() != tidy(entry.state_code.as_deref())
+                {
+                    return Err(BookselfError::validation(format!(
+                        "ledger {name:?} is already here with different details; \
+                         clear it or import into a new company"
+                    )));
+                }
+                outcome.ledgers_unchanged += 1;
+            }
+            None => {
+                ledger::create(
+                    &tx,
+                    company.id,
+                    &ledger::NewLedger {
+                        name,
+                        group,
+                        opening: entry.opening_balance,
+                        gstin: tidy(entry.gstin.as_deref()),
+                        state_code: tidy(entry.state_code.as_deref()),
+                    },
+                )?;
+                outcome.ledgers_added += 1;
+            }
+        }
+    }
+    tx.commit()?;
+
+    Ok(outcome)
+}
+
+/// A blank string in the file means "not given", which is what the column stores.
+fn tidy(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|text| !text.is_empty())
+}
+
+/// The file must be about this shop: a masters document moved into the wrong company
+/// would read every future voucher against another state's rules.
+fn same_shop(company: &Company, file: &MastersCompany) -> Result<()> {
+    if !company.name.trim().eq_ignore_ascii_case(file.name.trim()) {
+        return Err(BookselfError::validation(format!(
+            "this file is for {:?}, not {:?}",
+            file.name, company.name
+        )));
+    }
+    if company.fiscal_year_start.trim() != file.fiscal_year_start.trim() {
+        return Err(BookselfError::validation(format!(
+            "this file starts its year on {} but the books start on {}",
+            file.fiscal_year_start, company.fiscal_year_start
+        )));
+    }
+    if tidy(company.state_code.as_deref()) != tidy(file.state_code.as_deref()) {
+        return Err(BookselfError::validation(
+            "this file is for a different state code",
+        ));
+    }
+    match (tidy(company.gstin.as_deref()), tidy(file.gstin.as_deref())) {
+        (Some(here), Some(there)) if !here.eq_ignore_ascii_case(there) => Err(
+            BookselfError::validation("this file is for a different GSTIN"),
+        ),
+        _ => Ok(()),
+    }
+}

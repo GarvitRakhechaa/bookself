@@ -147,6 +147,9 @@ strings! {
     HeadingLedgerForm => "Edit ledger",
     ActionNewLedger => "New ledger",
     ActionExportMasters => "Export masters (JSON)",
+    ActionImportMasters => "Import masters (JSON)",
+    FieldMastersFile => "Masters file",
+    MsgNoMastersFile => "No masters file in the exports folder",
     ActionEdit => "Edit",
     ActionDelete => "Delete",
     ActionSave => "Save",
@@ -298,6 +301,17 @@ pub const REPORT_KINDS: &[&str] = &[
 ];
 
 impl Lang {
+    /// "Masters imported: 1 new, 12 already here".
+    ///
+    /// A sentence with numbers in it lives here rather than in the table: the words and
+    /// the order of the numbers are the language's business, and a `{}` in a table entry
+    /// would force every future language to keep English's word order.
+    pub fn masters_imported(self, added: usize, unchanged: usize) -> String {
+        match self {
+            Lang::En => format!("Masters imported: {added} new, {unchanged} already here"),
+        }
+    }
+
     /// Label for a report kind, e.g. `"gst_summary"` -> `"GST summary"`.
     ///
     /// An unknown kind falls back to [`Key::ReportUnknown`] rather than showing a

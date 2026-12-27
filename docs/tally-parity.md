@@ -83,9 +83,10 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
    function, its tests, and a section in the Reports tab.
 
 **Stage E — moving data in and out (2 patches)**
-10. Masters and transactions as JSON: masters **out** is done (`bookself.masters`, from
-    the Ledgers screen). Next: transactions out, then import with engine validation, so a
-    shop can be moved in or out without a Tally licence.
+10. Masters as JSON, out and in: **done** (`bookself.masters`, exported from the Ledgers
+    screen and imported back with the engine's rules). Transactions as JSON are the
+    remaining half -- vouchers carry dates, number series and GST, so they get their own
+    patch and their own validation.
 
 **Stage F — only with a decision**
 11. Hindi UI (1–2 patches) — the string table is ready for it.

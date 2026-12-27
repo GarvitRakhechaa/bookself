@@ -11,7 +11,7 @@ use bookself_core::models::{Company, Group, Ledger};
 use bookself_core::{appdirs, dates, ledger, money};
 use eframe::egui;
 use rusqlite::Connection;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The form below the table is either making a new ledger or changing one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,10 @@ pub struct Masters {
     gstin: String,
     state: String,
     outcome: Option<String>,
+    /// The masters files sitting in the exports folder, newest name last.
+    files: Vec<PathBuf>,
+    /// Which of them the picker has chosen.
+    chosen: usize,
     loaded_for: Option<i64>,
 }
 
@@ -45,6 +49,8 @@ impl Masters {
             gstin: String::new(),
             state: String::new(),
             outcome: None,
+            files: Vec::new(),
+            chosen: 0,
             loaded_for: None,
         }
     }
@@ -71,6 +77,7 @@ impl Masters {
         let mut remove: Option<i64> = None;
         let mut save = false;
         let mut export = false;
+        let mut import = false;
         let mut clear = false;
 
         ui.horizontal(|ui| {
@@ -82,12 +89,49 @@ impl Masters {
             if ui.button(lang.t(Key::ActionExportMasters)).clicked() {
                 export = true;
             }
+            ui.separator();
+            ui.label(lang.t(Key::FieldMastersFile));
+            if self.files.is_empty() {
+                ui.label(lang.t(Key::MsgNoMastersFile));
+            } else {
+                let mut pick = self.chosen;
+                let selected = self
+                    .files
+                    .get(pick)
+                    .map(|path| file_label(path))
+                    .unwrap_or_default();
+                egui::ComboBox::from_id_salt("masters-file")
+                    .selected_text(selected)
+                    .show_ui(ui, |ui| {
+                        for (index, path) in self.files.iter().enumerate() {
+                            ui.selectable_value(&mut pick, index, file_label(path));
+                        }
+                    });
+                self.chosen = pick;
+                if ui.button(lang.t(Key::ActionImportMasters)).clicked() {
+                    import = true;
+                }
+            }
         });
         if export {
             self.outcome = Some(match write_masters(conn, company) {
                 Ok(path) => format!("{} {}", lang.t(Key::MsgExported), path.display()),
                 Err(error) => error,
             });
+        }
+        if import {
+            self.outcome = Some(match self.files.get(self.chosen).cloned() {
+                Some(path) => match read_masters(conn, company, &path) {
+                    Ok(outcome) => {
+                        lang.masters_imported(outcome.ledgers_added, outcome.ledgers_unchanged)
+                    }
+                    Err(error) => error,
+                },
+                None => lang.t(Key::MsgNoMastersFile).to_string(),
+            });
+            // The table above is now out of date, and so is the file list.
+            self.refresh(conn, company);
+            changed = true;
         }
         ui.add_space(4.0);
 
@@ -330,6 +374,10 @@ impl Masters {
                 .map(|group| group.name.clone())
                 .unwrap_or_default();
         }
+        self.files = masters_files();
+        if self.chosen >= self.files.len() {
+            self.chosen = 0;
+        }
         self.loaded_for = Some(company.id);
     }
 }
@@ -363,4 +411,50 @@ fn write_masters(conn: &Connection, company: &Company) -> Result<PathBuf, String
     let path = folder.join(document.file_name(&dates::today(), "json"));
     std::fs::write(&path, json).map_err(|error| error.to_string())?;
     Ok(path)
+}
+
+/// Read a masters file and bring it into the books.
+///
+/// The window does the reading and the engine does the judging: every rule about what may
+/// come in lives in `bookself_core::masters::import`, so the same file behaves the same
+/// way whether it is imported from here or by a script.
+fn read_masters(
+    conn: &Connection,
+    company: &Company,
+    path: &Path,
+) -> Result<core_masters::ImportOutcome, String> {
+    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let document = core_masters::Masters::from_json(&text).map_err(|error| error.to_string())?;
+    core_masters::import(conn, company, &document).map_err(|error| error.to_string())
+}
+
+/// The name shown in the masters-file picker.
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The `masters-*.json` files in the exports folder, newest name last.
+fn masters_files() -> Vec<PathBuf> {
+    let folder = appdirs::exports_dir();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.extension()
+                        .map(|extension| extension.eq_ignore_ascii_case("json"))
+                        .unwrap_or(false)
+                        && path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().starts_with("masters-"))
+                            .unwrap_or(false)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files
 }
