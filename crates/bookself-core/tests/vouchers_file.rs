@@ -73,6 +73,17 @@ fn imported(target: &Fixture, json: &str) -> vouchers::ImportOutcome {
     vouchers::import(&target.conn, &target.company, &document).expect("import")
 }
 
+/// A migration is **two files and in this order**: the vocabulary first, then the
+/// transactions. A voucher names ledgers and items, so the names have to exist before the
+/// vouchers that use them -- which is why `import` refuses a file whose names are unknown
+/// rather than inventing an account behind the shopkeeper's back.
+fn migrate(source: &Fixture, target: &Fixture) -> vouchers::ImportOutcome {
+    let masters =
+        bookself_core::masters::Masters::read(&source.conn, &source.company).expect("masters");
+    bookself_core::masters::import(&target.conn, &target.company, &masters).expect("masters in");
+    imported(target, &exported(source))
+}
+
 /// The vouchers on both sides are the same voucher: header, legs and goods.
 fn same_voucher(source: &Connection, source_company: i64, target: &Fixture, number: &str) {
     let a = voucher::get_by_number(source, source_company, number).expect("source voucher");
@@ -179,7 +190,7 @@ fn a_round_trip_rebuilds_the_books_paisa_for_paisa() {
     let json = exported(&f);
 
     let target = second_install();
-    let outcome = imported(&target, &json);
+    let outcome = migrate(&f, &target);
     assert!(outcome.documents_left == 0);
     assert_eq!(outcome.vouchers_imported, 8);
     assert_eq!(outcome.cancelled_imported, 0);
@@ -198,7 +209,7 @@ fn a_bill_keeps_its_discount_and_its_round_off_on_the_way_back() {
     assert!(adjust.discount > 0 && adjust.round_off != 0, "the bill did both");
 
     let target = second_install();
-    imported(&target, &exported(&f));
+    migrate(&f, &target);
 
     let rebuilt = voucher::get_by_number(&target.conn, target.company.id, &number).expect("bill");
     assert_eq!(voucher::adjust_of(&target.conn, rebuilt.id).expect("adjust"), adjust);
@@ -230,7 +241,7 @@ fn documents_are_reported_and_left_behind() {
     .expect("challan");
 
     let target = second_install();
-    let outcome = imported(&target, &exported(&f));
+    let outcome = migrate(&f, &target);
     assert_eq!(outcome.documents_left, 1);
     assert_eq!(outcome.vouchers_imported, 0);
     assert_eq!(
@@ -247,8 +258,8 @@ fn a_cancelled_voucher_arrives_cancelled_with_its_reason() {
         &f.conn,
         &f.company,
         &JournalInput {
-            debit: "Rent",
-            credit: "Bank",
+            debit: "Bank",
+            credit: "Cash",
             amount: 800_000,
             date: Some(FY_START),
             narration: "Rent for April",
@@ -259,7 +270,7 @@ fn a_cancelled_voucher_arrives_cancelled_with_its_reason() {
     voucher::cancel(&f.conn, posted.voucher.id, "wrong month").expect("cancel");
 
     let target = second_install();
-    let outcome = imported(&target, &exported(&f));
+    let outcome = migrate(&f, &target);
     assert_eq!(outcome.cancelled_imported, 1);
     assert_eq!(outcome.vouchers_imported, 0);
 
@@ -282,7 +293,7 @@ fn a_second_import_is_refused_because_the_books_are_not_empty() {
     let json = exported(&f);
 
     let target = second_install();
-    imported(&target, &json);
+    migrate(&f, &target);
     let document = Vouchers::from_json(&json).expect("file");
     let refused = vouchers::import(&target.conn, &target.company, &document).expect_err("refused");
     assert!(refused.to_string().contains("empty books"), "{refused}");
@@ -324,6 +335,30 @@ fn a_masters_file_is_not_a_vouchers_file() {
         vouchers::format_of(&masters).expect("format"),
         bookself_core::masters::FORMAT
     );
+}
+
+#[test]
+fn vouchers_before_the_masters_are_refused_by_name() {
+    let f = fixture();
+    a_discounted_bill(&f); // creates the party ledger "Ram Traders" on the way
+    let json = exported(&f);
+
+    // The transactions without the vocabulary: the engine will not invent an account.
+    let target = second_install();
+    let document = Vouchers::from_json(&json).expect("file");
+    let refused = vouchers::import(&target.conn, &target.company, &document).expect_err("refused");
+    let message = refused.to_string();
+    assert!(message.contains("masters file first"), "{message}");
+    assert!(message.contains("Ram Traders"), "{message}");
+    assert_eq!(
+        voucher::count(&target.conn, target.company.id).expect("count"),
+        0,
+        "and nothing was written"
+    );
+
+    // With the vocabulary first, the same file comes in.
+    let outcome = migrate(&f, &target);
+    assert_eq!(outcome.vouchers_imported, 1);
 }
 
 #[test]

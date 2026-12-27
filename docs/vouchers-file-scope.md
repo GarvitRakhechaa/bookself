@@ -58,6 +58,18 @@ refusal half way through leaves the books exactly as they were. That includes a 
 engine itself makes — an item that is retired, a ledger the target does not have, a date
 outside the financial year.
 
+## How a migration actually runs
+
+**Two files, in this order.** `masters-*.json` first — the chart, the ledgers (including the
+party ledgers a bill created on the way) and the items — then `vouchers-*.json`. A voucher
+names a ledger and an item; the import does **not** invent them, because an account created
+behind the shopkeeper's back is an account nobody balanced. Ask for the vouchers first and the
+refusal says so by name: *"sale SAL-0001: ledger \"Ram Traders\" not found. Import this shop's
+masters file first."*
+
+The ledger masters screen lists both files in one picker and reads the file's own `format` to
+send it to the right engine, so the order is the only thing a person has to remember.
+
 ## What is not here
 
 - **Merging two sets of books** (D4).
@@ -74,7 +86,8 @@ outside the financial year.
 (JSON)** button and one picker for both files; the import reads the file's own `format` field
 and sends it to the right engine, so nobody has to know which button a downloaded file wants.
 
-Eleven tests: nine in `tests/vouchers_file.rs` (the file's shape, a paisa-for-paisa round trip,
+Twelve tests: ten in `tests/vouchers_file.rs` (the file's shape, a paisa-for-paisa round trip,
 the discount and round-off columns, documents left behind, a cancellation arriving cancelled,
 a second import refused, a line that does not add up, a masters file refused, the wrong shop
-refused) and two in the module for the format sniffer and an unknown voucher type.
+refused, vouchers before the masters refused by the name they need) and two in the module for
+the format sniffer and an unknown voucher type.

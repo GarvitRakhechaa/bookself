@@ -260,6 +260,42 @@ fn insert(
     adjust: Adjust,
     party: Option<&str>,
 ) -> Result<Voucher> {
+    let tx = conn.unchecked_transaction()?;
+    let voucher = insert_rows(
+        &tx,
+        company,
+        kind,
+        date,
+        narration,
+        number,
+        lines,
+        item_lines,
+        adjust,
+        party,
+    )?;
+    tx.commit()?;
+    Ok(voucher)
+}
+
+/// The rows of one voucher, written on whatever connection is handed in.
+///
+/// Split out of [`insert`] so a caller that already holds a transaction -- the vouchers
+/// file, which brings a whole shop back in one go -- can write *inside* it instead of
+/// opening a second one. SQLite has no nested transactions, and that is the only reason
+/// this function exists.
+#[allow(clippy::too_many_arguments)]
+fn insert_rows(
+    conn: &Connection,
+    company: &Company,
+    kind: VoucherType,
+    date: Option<&str>,
+    narration: &str,
+    number: Option<&str>,
+    lines: &[Line],
+    item_lines: &[stock::PreparedLine],
+    adjust: Adjust,
+    party: Option<&str>,
+) -> Result<Voucher> {
     let date = match date {
         Some(value) if !value.trim().is_empty() => dates::validate(value)?,
         _ => dates::today(),
@@ -338,8 +374,7 @@ fn insert(
         None => next_number(conn, company.id, kind, &fy_start, &fy_end)?,
     };
 
-    let tx = conn.unchecked_transaction()?;
-    tx.execute(
+    conn.execute(
         "INSERT INTO voucher
              (company_id, voucher_type, number, date, narration, created_at,
               discount_paise, round_off_paise, party)
@@ -367,10 +402,10 @@ fn insert(
         }
         other => BookselfError::Db(other),
     })?;
-    let voucher_id = tx.last_insert_rowid();
+    let voucher_id = conn.last_insert_rowid();
 
     {
-        let mut stmt = tx.prepare(
+        let mut stmt = conn.prepare(
             "INSERT INTO voucher_entry (voucher_id, ledger_id, side, amount, position)
              VALUES (?1, ?2, ?3, ?4, ?5)",
         )?;
@@ -386,7 +421,7 @@ fn insert(
     }
 
     if !item_lines.is_empty() {
-        let mut stmt = tx.prepare(
+        let mut stmt = conn.prepare(
             "INSERT INTO voucher_line (voucher_id, item_id, quantity, rate, amount, position)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
@@ -402,7 +437,6 @@ fn insert(
         }
     }
 
-    tx.commit()?;
     fetch(conn, voucher_id)
 }
 
@@ -1501,8 +1535,22 @@ pub fn replay(
     let party = party.map(str::trim).filter(|name| !name.is_empty());
     let party = if kind.is_document() { party } else { None };
 
-    let voucher = insert(
-        conn,
+    // A caller that already holds a transaction (the vouchers file brings a whole shop back
+    // in one) writes inside it, so the import stays all or nothing. On its own, this opens
+    // its own -- SQLite has no nested transactions, so the choice has to be made here.
+    let own = conn.is_autocommit();
+    let tx = if own {
+        Some(conn.unchecked_transaction()?)
+    } else {
+        None
+    };
+    let target: &Connection = match &tx {
+        Some(open) => &**open,
+        None => conn,
+    };
+
+    let voucher = insert_rows(
+        target,
         company,
         kind,
         date,
@@ -1515,10 +1563,13 @@ pub fn replay(
     )?;
 
     if adjust != Adjust::NONE {
-        conn.execute(
+        target.execute(
             "UPDATE voucher SET discount_paise = ?1, round_off_paise = ?2 WHERE id = ?3",
             params![adjust.discount, adjust.round_off, voucher.id],
         )?;
+    }
+    if let Some(open) = tx {
+        open.commit()?;
     }
     Ok(voucher)
 }

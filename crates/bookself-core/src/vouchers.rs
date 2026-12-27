@@ -167,14 +167,17 @@ impl Vouchers {
     /// The checks live here rather than at the call site so the importer cannot forget them:
     /// a number series with a hole or a repeat is what a half-read file looks like.
     pub fn from_json(text: &str) -> Result<Vouchers> {
-        let document: Vouchers =
-            serde_json::from_str(text).map_err(|error| BookselfError::json(error.to_string()))?;
-        if document.format != FORMAT {
+        // The `format` first, before the shape. A masters file is not a *broken* vouchers
+        // file -- it is a different document, and the shopkeeper should be told which one
+        // they have instead of being handed a field that is missing.
+        let format = format_of(text)?;
+        if format != FORMAT {
             return Err(BookselfError::validation(format!(
-                "not a vouchers file: {}",
-                document.format
+                "not a vouchers file: {format}"
             )));
         }
+        let document: Vouchers =
+            serde_json::from_str(text).map_err(|error| BookselfError::json(error.to_string()))?;
         if document.version != VERSION {
             return Err(BookselfError::validation(format!(
                 "vouchers version {} is not version {}",
@@ -410,7 +413,18 @@ pub fn import(
                 discount: file.discount,
                 round_off: file.round_off,
             },
-        )?;
+        )
+        .map_err(|error| match error {
+            // A ledger or an item the target has never heard of is not a bug in the file:
+            // it is the masters that have not arrived. Say so, and say what to do.
+            BookselfError::NotFound(message) => BookselfError::validation(format!(
+                "{} {}: {message}. Import this shop's masters file first -- a vouchers file \
+                 names ledgers and items, and it will not invent them.",
+                kind.as_str().replace('_', " "),
+                file.number
+            )),
+            other => other,
+        })?;
 
         match &file.cancelled_at {
             Some(at) => {

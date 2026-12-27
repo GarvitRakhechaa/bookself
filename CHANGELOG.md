@@ -38,11 +38,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with the books, and **orders and challans are reported and left behind** -- they hold no
   money, and a half-billed challan would move the same goods twice. The bill's
   `discount_paise` and `round_off_paise` travel as **columns**, so a replayed bill prints the
-  same discount line without the round-off leg being written twice. The Ledger masters screen
+  same discount line without the round-off leg being written twice. A migration is **two files
+  in this order** — the masters first, then the vouchers — because a voucher names ledgers and
+  items and the import will not invent an account behind the shopkeeper's back; ask for the
+  vouchers first and the refusal names the ledger it needed. The Ledger masters screen
   has an **Export vouchers (JSON)** button and **one** picker for both files; the import reads
   the file's own `format` field and sends it to the right engine, so nobody has to know which
   button a downloaded file wants. `docs/vouchers-file-scope.md` records the seven decisions.
-  Eleven tests -- nine of them round-tripping real books paisa for paisa.
+  Twelve tests -- ten of them round-tripping real books paisa for paisa, one of them proving
+  that a voucher posted from a file inherits the transaction it is given instead of opening a
+  second one.
 - **The stock master in the masters file.** A masters document carried the chart of accounts
   and its ledgers, which left a hole: a voucher line names an **item**, so a shop that moved
   its masters to a second install arrived with a vocabulary that could not describe its own
