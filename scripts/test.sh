@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bookself — run everything CI runs (macOS / Linux).
+# Bookself - run everything CI runs (macOS / Linux).
 #   ./scripts/test.sh
 #   ./scripts/test.sh --quick    # skip clippy (faster inner loop)
 set -euo pipefail

@@ -1,4 +1,4 @@
-# Bookself — run everything CI runs, in the same order.
+# Bookself - run everything CI runs, in the same order.
 #
 #   powershell -ExecutionPolicy Bypass -File .\scripts\test.ps1
 #   .\scripts\test.ps1 -Quick     # skip clippy (faster inner loop)

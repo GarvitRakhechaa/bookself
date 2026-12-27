@@ -20,8 +20,8 @@ or keep on a pen drive. No login, no subscription, no internet connection requir
 | Part | State |
 |---|---|
 | **Accounting engine** (`crates/bookself-core`) | ✅ **Ready** — vouchers, GST, reports, backups, integrity checks, full test suite |
-| **Desktop UI** (`crates/bookself-app`, egui) | 🚧 **Phase 2** — in progress |
-| Installer (`.msi` / `.exe`) | 🚧 Phase 2 |
+| **Desktop UI** (`crates/bookself-app`, egui) | ✅ **Built** — company setup, voucher entry, voucher list with cancel, reports with CSV/JSON export, ledger masters, backup/restore/doctor, settings, crash logs |
+| Installer (`.exe`, per-user) | ✅ **Ready** — `scripts/build-installer.ps1`, see [docs/installer.md](docs/installer.md) |
 
 This is an early alpha. The engine is where correctness matters, so it was built and
 verified first; the window comes next. See [ROADMAP.md](ROADMAP.md).

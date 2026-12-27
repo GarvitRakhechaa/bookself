@@ -1,4 +1,4 @@
-# Bookself — Windows setup with preflight checks
+# Bookself - Windows setup with preflight checks
 #
 #   powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
 #
@@ -57,7 +57,7 @@ if ($msvcPath) {
 } elseif (Has-Command cl) {
     Ok "cl.exe on PATH"
 } else {
-    Fail "MSVC C++ tools not found — Rust cannot link on Windows without them"
+    Fail "MSVC C++ tools not found - Rust cannot link on Windows without them"
     $script:missing += "msvc"
     Write-Host "   Install: https://visualstudio.microsoft.com/visual-cpp-build-tools/" -ForegroundColor Yellow
     Write-Host "   In the installer tick: 'Desktop development with C++' (C++ build tools + Windows SDK)" -ForegroundColor Yellow
@@ -86,7 +86,7 @@ if (Has-Command rustup) {
         Ok "toolchain pinned by rust-toolchain.toml (installed automatically on first build)"
     }
 } else {
-    Warn "rustup not found — skipping component check"
+    Warn "rustup not found - skipping component check"
 }
 
 # ---------------------------------------------------------------- 4. WebView2 (future UI)
@@ -96,7 +96,7 @@ $edge = Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\
 if ($webview -or $edge) {
     Ok "Edge WebView2 present (Windows 10/11 ships it)"
 } else {
-    Warn "WebView2 not detected — not needed for the egui UI, required only for a Tauri build"
+    Warn "WebView2 not detected - not needed for the egui UI, required only for a Tauri build"
 }
 
 # ---------------------------------------------------------------- 5. Git
@@ -104,7 +104,7 @@ Section "Git"
 if (Has-Command git) {
     Ok ((git --version) -replace "`n", "")
 } else {
-    Fail "git not found — install from https://git-scm.com/download/win"
+    Fail "git not found - install from https://git-scm.com/download/win"
     $script:missing += "git"
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bookself — developer setup for macOS / Linux.
+# Bookself - developer setup for macOS / Linux.
 #   ./scripts/setup.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,7 +19,7 @@ say "Rust components"
 if command -v rustup >/dev/null 2>&1; then
   rustup component add rustfmt clippy
 else
-  echo "   rustup not found — assuming rustfmt/clippy are provided by your distro."
+  echo "   rustup not found - assuming rustfmt/clippy are provided by your distro."
 fi
 
 say "Linux system packages (only needed for the desktop UI in Phase 2)"
@@ -34,7 +34,7 @@ if [[ "$(uname)" == "Linux" ]]; then
     echo "   Looks fine."
   fi
 else
-  echo "   Not Linux — nothing to do (Xcode command line tools are enough on macOS)."
+  echo "   Not Linux - nothing to do (Xcode command line tools are enough on macOS)."
 fi
 
 say "Build"

@@ -89,10 +89,30 @@ jobs:
           name: bookself-linux-release
           path: target/release/libbookself_core* 
 
+  scripts:
+    name: Scripts stay ASCII
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: No non-ASCII bytes in scripts
+        run: |
+          # Windows PowerShell 5.1 reads a BOM-less UTF-8 script as ANSI. An em dash
+          # (E2 80 94) then decodes to a curly quote, which 5.1 treats as a string
+          # delimiter -- so a dash inside a message ends the string mid-line and the
+          # whole script fails to parse with "Unexpected token". Keep these ASCII.
+          files=$(git ls-files 'scripts/*.ps1' 'scripts/*.sh' 'installer/*.iss')
+          echo "checking: $files"
+          if grep -nP '[^\x00-\x7F]' $files; then
+            echo "::error::Non-ASCII byte in a script; use plain ASCII (see lines above)"
+            exit 1
+          fi
+          echo "All script files are ASCII."
+
   ci-success:
     name: CI success
     if: always()
-    needs: [fmt, clippy, test, build]
+    needs: [fmt, clippy, test, scripts, build]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any required job failed

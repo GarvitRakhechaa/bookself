@@ -8,6 +8,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Windows installer:** `scripts/build-installer.ps1` plus an Inno Setup recipe (`installer/bookself.iss`) build a per-user `Bookself-<version>-setup.exe` that needs no admin rights and leaves `%APPDATA%\Bookself` alone on uninstall; the release workflow now attaches it to every tag. See `docs/installer.md`.
 - **Ledger masters and a fuller first run:** create, edit and delete a ledger (opening balance, GSTIN, state code) with the engine's delete guard shown as the reason a ledger cannot go, and a first-run form that asks for the GSTIN alongside the state code and financial year.
 - **Settings and crash logs:** one screen that names the books file and every folder around it (with an Open button), and a panic hook that writes `logs/crash-*.log` instead of dying silently -- plus F1 for the shortcut list and Ctrl+1 to Ctrl+5 to jump between screens.
 - **Backup screen:** write a backup now, read the list with sizes, restore with an automatic safety copy, and a one-click check of the books -- plus a backup each time the app starts, with how many to keep.

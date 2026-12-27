@@ -2,9 +2,9 @@ name: Release
 
 # Cut a release:  git tag -s v0.2.0 -m "v0.2.0" && git push origin v0.2.0
 #
-# Phase 1 (now): builds the engine and attaches per-platform binaries.
-# Phase 2 (desktop UI): this workflow gains the installer step (.msi/.exe/.dmg/.AppImage)
-# once the app crate exists — see ROADMAP.md.
+# Builds the engine and the desktop app for Windows, macOS and Linux, and on Windows
+# also compiles the per-user installer (Bookself-<version>-setup.exe) with Inno Setup,
+# attaching it to the release. See docs/installer.md.
 
 on:
   push:
@@ -69,18 +69,28 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - name: Build release
-        run: cargo build --release --workspace --target ${{ matrix.target }} --locked
+        # The desktop binary lives behind the `gui` feature, so ask for it by name.
+        run: >-
+          cargo build --release --workspace --features bookself-app/gui
+          --target ${{ matrix.target }} --locked
       - name: Package artifacts
         shell: bash
         run: |
           mkdir -p out
           ext=""
           [[ "${{ matrix.os }}" == windows-* ]] && ext=".exe"
-          # Phase 1 ships the engine; Phase 2 adds the desktop binary here.
           find target/${{ matrix.target }}/release -maxdepth 1 \( -name "bookself*" -o -name "libbookself_core*" \) \
             -exec cp {} out/ \;
           cp Cargo.toml out/ 2>/dev/null || true
           cd out && ls -la
+      - name: Installer (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          ./scripts/build-installer.ps1 -SkipBuild -TargetDir "target/${{ matrix.target }}/release"
+          Copy-Item dist/*.exe out/
+          Get-ChildItem out | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
