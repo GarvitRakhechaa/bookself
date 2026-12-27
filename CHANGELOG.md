@@ -29,6 +29,18 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   voucher and a journal are refused by number. Nothing draws yet: the paper is m45.
   Eleven tests in a new `bill` suite, five for the words. `voucher::get` reads one voucher
   by id.
+- **The bill on paper.** `bill_html::to_html` writes the A4 sheet the customer takes away:
+  the shop (address, phone, GSTIN), the buyer, one row per item with its HSN, quantity and
+  rate, the tax rate-wise (CGST + SGST, or IGST -- never both), the total, and the total in
+  words, with the shop's own footer underneath. The labels are handed in (`Labels`), so the
+  same sheet prints in English or Hindi and the engine knows neither language; every
+  character a person typed is escaped, so a customer named `Ram & Sons <script>` prints as
+  a name. The shopkeeper's warnings print on the screen and are hidden on paper, next to the
+  one button that does anything: **Print**, which is the browser's own dialog. Pick a
+  voucher in the list, press *Print bill*, and the file is written to `exports\bills\` and
+  opened in the default browser -- no new dependency, and Devanagari is shaped by the
+  browser, which is the only print engine on a Windows counter that gets it right.
+  Seven tests for the sheet, four for the window's side, three in the module.
 
 ## [0.7.0] - 2026-12-27
 

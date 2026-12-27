@@ -40,7 +40,7 @@ so they come after the printing works, on their own patch.
 | **m42** | schema v5 and the shop's own details: `company.rs::update_bill_details`, trimmed, validated, carried forward |
 | **m43** | the window: a **My shop** tab of its own (not a corner of Settings -- the settings screen is for facts about the machine, not the books), with the four fields, Save, and the engine's refusals shown verbatim |
 | **m44** | `money::words` (lakh/crore, "... Only") and `bill::Bill`: one voucher read as the customer's copy — the shop from the file, the buyer and its GSTIN, the goods with HSN and quantity, one rate-wise tax row, the total, and the words. A lump-sum bill prints one line and says it was never itemised; an item taxed at a rate the bill did not charge is named in the notes, never silently corrected |
-| m45 | `bill::to_html`: the A4 sheet and the thermal sheet, and a Print button in the window |
+| **m45** | `bill_html::to_html`: the A4 sheet (labels handed in, so it prints in either language), every typed character escaped, the shopkeeper's warnings on screen only, and **Print bill** on the voucher list writing `exports\bills\<number>-<date>.html` and opening it in the shop's browser. No thermal sheet yet |
 | m46 | round-off and bill-level discount (they change what posts) |
 | m47 | thermal 58 mm, and the escape-hatch: a plain-text copy for a printer that wants bytes |
 

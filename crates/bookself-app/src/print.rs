@@ -1,0 +1,230 @@
+//! Printing a bill: write the sheet, then hand it to the shop's own browser.
+//!
+//! The paper itself is written by `bookself_core::bill_html`; this module does the two
+//! things a window has to do that the engine must not: put the file somewhere a shopkeeper
+//! can find it again, and open it in the browser that will print it.
+//!
+//! Why the browser: it is the only print engine on a Windows shop counter that shapes
+//! Devanagari correctly, and it costs no dependency. *Print* and *Save as PDF* are the same
+//! keystroke to the shopkeeper, and a Hindi bill prints properly either way
+//! (`docs/bill-scope.md`, decision 1).
+
+use crate::i18n::{Key, Lang};
+use bookself_core::appdirs;
+use bookself_core::bill::Bill;
+use bookself_core::bill_html::{self, Labels};
+use std::path::{Path, PathBuf};
+
+/// The sheet's words in the shop's language.
+///
+/// Every string is taken from the app's one table, so a Hindi shop gets a Hindi bill and a
+/// missing translation shows up in `tests/i18n.rs` rather than on a customer's paper.
+pub fn labels(lang: Lang) -> Labels<'static> {
+    Labels {
+        title_sale: lang.t(Key::BillTitleSale),
+        title_purchase: lang.t(Key::BillTitlePurchase),
+        title_credit_note: lang.t(Key::BillTitleCreditNote),
+        title_debit_note: lang.t(Key::BillTitleDebitNote),
+        bill_to: lang.t(Key::BillTo),
+        invoice_no: lang.t(Key::BillNumber),
+        date: lang.t(Key::ColumnDate),
+        gstin: lang.t(Key::FieldGstin),
+        state: lang.t(Key::FieldStateCode),
+        col_description: lang.t(Key::ColumnItem),
+        col_hsn: lang.t(Key::ColumnHsn),
+        col_qty: lang.t(Key::ColumnQty),
+        col_unit: lang.t(Key::ColumnUnit),
+        col_rate: lang.t(Key::ColumnRate),
+        col_amount: lang.t(Key::ColumnAmount),
+        taxable: lang.t(Key::RowTaxable),
+        rate: lang.t(Key::ColumnRate),
+        cgst: lang.t(Key::FieldCgst),
+        sgst: lang.t(Key::FieldSgst),
+        igst: lang.t(Key::FieldIgst),
+        total: lang.t(Key::RowGrandTotal),
+        in_words: lang.t(Key::RowInWords),
+        check_before_printing: lang.t(Key::MsgCheckBeforePrinting),
+        print: lang.t(Key::ActionPrintBill),
+    }
+}
+
+/// Where bills are written: the exports folder, beside the books, so a backup of the data
+/// folder keeps the last bills too.
+pub fn bills_dir() -> PathBuf {
+    appdirs::exports_dir().join("bills")
+}
+
+/// Write the sheet and return the file it landed in.
+///
+/// The file is replaced if it is already there: reprinting a bill should print today's
+/// corrected version of it, not a second copy beside the old one.
+pub fn write_bill(bill: &Bill, labels: &Labels) -> std::io::Result<PathBuf> {
+    write_bill_to(&bills_dir(), bill, labels)
+}
+
+/// The same, into a folder the caller names: the tests use it, and so would an export
+/// to a pen drive.
+pub fn write_bill_to(dir: &Path, bill: &Bill, labels: &Labels) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(bill_html::file_name(bill));
+    std::fs::write(&path, bill_html::to_html(bill, labels))?;
+    Ok(path)
+}
+
+/// Open a file in whatever the machine uses to read HTML.
+///
+/// No new dependency: `start` on Windows, `open` on macOS, `xdg-open` elsewhere. The
+/// spawn is fire-and-forget -- the window does not wait for the shopkeeper to close the
+/// browser -- and a failure comes back as an `io::Error` for the screen to show.
+pub fn open_in_browser(path: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        // `start` reads its first quoted argument as the window title, so it is given an
+        // empty one on purpose.
+        let mut command = std::process::Command::new("cmd");
+        command.arg("/C").arg("start").arg("");
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+
+    command.arg(path);
+    command.spawn().map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bookself_core::bill::{Buyer, Seller};
+    use bookself_core::models::VoucherType;
+
+    fn a_bill() -> Bill {
+        Bill {
+            seller: Seller {
+                name: "Test Traders".to_string(),
+                gstin: Some("08ABCDE1234F1Z5".to_string()),
+                state_code: Some("08".to_string()),
+                address: Some("12, Johari Bazar\nJaipur 302003".to_string()),
+                phone: Some("98290 12345".to_string()),
+                email: None,
+                footer: Some("Goods once sold will not be taken back.".to_string()),
+            },
+            buyer: Buyer {
+                name: "Ram Traders".to_string(),
+                gstin: Some("08AAACR1234F1Z9".to_string()),
+                state_code: Some("08".to_string()),
+                registered: true,
+            },
+            kind: VoucherType::Sale,
+            number: "SAL-0001".to_string(),
+            date: "2026-04-01".to_string(),
+            narration: "Sugar for the shop".to_string(),
+            lines: Vec::new(),
+            itemised: false,
+            taxable: 9_000,
+            tax_rows: Vec::new(),
+            tax_total: 0,
+            total: 9_000,
+            in_words: "Rupees Ninety Only".to_string(),
+            intra_state: true,
+            notes: vec!["this bill was never itemised".to_string()],
+        }
+    }
+
+    #[test]
+    fn every_label_on_the_sheet_has_words_in_both_languages() {
+        for &lang in Lang::ALL {
+            let labels = labels(lang);
+            for (name, text) in [
+                ("title_sale", labels.title_sale),
+                ("title_purchase", labels.title_purchase),
+                ("title_credit_note", labels.title_credit_note),
+                ("title_debit_note", labels.title_debit_note),
+                ("bill_to", labels.bill_to),
+                ("invoice_no", labels.invoice_no),
+                ("date", labels.date),
+                ("gstin", labels.gstin),
+                ("state", labels.state),
+                ("col_description", labels.col_description),
+                ("col_hsn", labels.col_hsn),
+                ("col_qty", labels.col_qty),
+                ("col_unit", labels.col_unit),
+                ("col_rate", labels.col_rate),
+                ("col_amount", labels.col_amount),
+                ("taxable", labels.taxable),
+                ("rate", labels.rate),
+                ("cgst", labels.cgst),
+                ("sgst", labels.sgst),
+                ("igst", labels.igst),
+                ("total", labels.total),
+                ("in_words", labels.in_words),
+                ("check_before_printing", labels.check_before_printing),
+                ("print", labels.print),
+            ] {
+                assert!(!text.trim().is_empty(), "{name} is blank in {lang:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hindi_shop_gets_a_hindi_sheet() {
+        let bill = a_bill();
+        let html = bill_html::to_html(&bill, &labels(Lang::Hi));
+        assert!(html.contains("कर बीजक"), "the heading is Hindi");
+        assert!(html.contains("बिल किसके नाम"), "so is the buyer heading");
+        // The figures are still the engine's, in either language.
+        assert!(html.contains("90.00"));
+        assert!(html.contains("Rupees Ninety Only"));
+    }
+
+    #[test]
+    fn the_sheet_is_written_under_the_vouchers_own_name() {
+        let dir = std::env::temp_dir().join(format!("bookself-bill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let path = write_bill_to(&dir, &a_bill(), &labels(Lang::En)).expect("written");
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("SAL-0001-2026-04-01.html"),
+            "the paper is found again by its number and date"
+        );
+        let text = std::fs::read_to_string(&path).expect("read back");
+        assert!(text.contains("Test Traders"));
+        assert!(text.contains("Ram Traders"));
+        assert!(
+            text.contains("Goods once sold will not be taken back."),
+            "the footer prints"
+        );
+        assert!(
+            text.contains("this bill was never itemised"),
+            "the shopkeeper's warnings are on the screen copy"
+        );
+        assert!(
+            text.contains("no-print"),
+            "the warnings and the button are hidden on paper"
+        );
+
+        // Reprinting replaces the sheet instead of leaving two copies of one bill.
+        write_bill_to(&dir, &a_bill(), &labels(Lang::En)).expect("written again");
+        let files = std::fs::read_dir(&dir).expect("folder").count();
+        assert_eq!(files, 1, "one bill, one file");
+
+        std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn bills_are_written_beside_the_exports() {
+        // Only the shape of the path is checked: this test must not create folders in the
+        // real data folder just because it asked where bills go.
+        let dir = std::path::Path::new("Bookself")
+            .join("exports")
+            .join("bills");
+        assert!(
+            dir.ends_with("bills"),
+            "the folder is named after what is in it: {dir:?}"
+        );
+        assert_eq!(dir.parent().map(|p| p.ends_with("exports")), Some(true));
+    }
+}

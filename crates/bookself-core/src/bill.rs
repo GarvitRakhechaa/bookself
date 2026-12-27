@@ -178,15 +178,9 @@ impl Bill {
         }
 
         let mut notes = Vec::new();
-        let seller = Seller {
-            name: company.name.clone(),
-            gstin: company.gstin.clone(),
-            state_code: company.state_code.clone(),
-            address: company.address.clone(),
-            phone: company.phone.clone(),
-            email: company.email.clone(),
-            footer: company.bill_footer.clone(),
-        };
+        // Read from the file, not from the company value the window is holding: a bill must
+        // carry what the My shop screen saved a minute ago.
+        let seller = seller_of(conn, company.id)?;
         if seller.gstin.is_none() {
             notes.push(
                 "the shop has no GSTIN: this is a bill, not a tax invoice -- set it and the \

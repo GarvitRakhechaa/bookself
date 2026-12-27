@@ -6,6 +6,8 @@
 //! the reports stop counting it.
 
 use crate::i18n::{Key, Lang};
+use crate::print;
+use bookself_core::bill::Bill;
 use bookself_core::models::{Company, VoucherSummary, VoucherType};
 use bookself_core::money;
 use bookself_core::voucher::{self, VoucherFilter};
@@ -21,6 +23,7 @@ const PAGE: i64 = 500;
 struct Chosen {
     id: i64,
     number: String,
+    kind: VoucherType,
     cancelled: bool,
     reason: String,
 }
@@ -240,6 +243,7 @@ impl Vouchers {
             self.rows.iter().find(|row| row.id == id).map(|row| Chosen {
                 id: row.id,
                 number: row.number.clone(),
+                kind: row.voucher_type,
                 cancelled: row.is_cancelled(),
                 reason: row.cancel_reason_text().to_string(),
             })
@@ -276,6 +280,13 @@ impl Vouchers {
                     if ui.button(lang.t(Key::ActionCancelVoucher)).clicked() {
                         clicked = true;
                     }
+                    // Only the four kinds with a paper offer one: a payment voucher has no
+                    // bill, and the engine would refuse it by name.
+                    if is_document(chosen.kind)
+                        && ui.button(lang.t(Key::ActionPrintSelected)).clicked()
+                    {
+                        self.print_bill(conn, company, chosen.id, lang);
+                    }
                 });
                 if clicked {
                     cancelled_one = self.cancel(conn, chosen.id, &chosen.number, lang);
@@ -288,6 +299,34 @@ impl Vouchers {
             ui.label(outcome);
         }
         cancelled_one
+    }
+
+    /// Write the bill and hand it to the shop's browser.
+    ///
+    /// Nothing is drawn here: the paper is the point. The status line says where the file
+    /// went, or repeats the engine's reason for refusing one -- a cancelled voucher, or a
+    /// payment voucher, which has no bill to print.
+    fn print_bill(&mut self, conn: &Connection, company: &Company, id: i64, lang: Lang) {
+        let bill = match Bill::build(conn, company, id) {
+            Ok(bill) => bill,
+            Err(error) => {
+                self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
+                return;
+            }
+        };
+        match print::write_bill(&bill, &print::labels(lang)) {
+            Ok(path) => {
+                let mut line = format!("{} {}", lang.t(Key::MsgBillWritten), path.display());
+                if let Err(error) = print::open_in_browser(&path) {
+                    // The file is written either way: the shopkeeper can still open it.
+                    line.push_str(&format!(" -- {error}"));
+                }
+                self.outcome = Some(line);
+            }
+            Err(error) => {
+                self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
+            }
+        }
     }
 
     /// Void the voucher. The reason is required by the engine, so a blank box comes back
@@ -334,6 +373,17 @@ impl Default for Vouchers {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The four voucher kinds that have a paper. The other four have no bill to print.
+fn is_document(kind: VoucherType) -> bool {
+    matches!(
+        kind,
+        VoucherType::Sale
+            | VoucherType::Purchase
+            | VoucherType::CreditNote
+            | VoucherType::DebitNote
+    )
 }
 
 /// The type column, in the same words as the entry tabs.
