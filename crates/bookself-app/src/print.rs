@@ -13,6 +13,7 @@ use crate::i18n::{Key, Lang};
 use bookself_core::appdirs;
 use bookself_core::bill::Bill;
 use bookself_core::bill_html::{self, Labels};
+use bookself_core::document_html::{self, DocLabels, DocumentPaper};
 use std::path::{Path, PathBuf};
 
 /// The sheet's words in the shop's language.
@@ -51,10 +52,41 @@ pub fn labels(lang: Lang) -> Labels<'static> {
     }
 }
 
+/// The document papers' words in the shop's language.
+///
+/// The same table as the bills', with the three headings a paper can have and the line that
+/// keeps a challan from being filed as a bill.
+pub fn doc_labels(lang: Lang) -> DocLabels<'static> {
+    DocLabels {
+        title_sales_order: lang.t(Key::PaperSalesOrder),
+        title_purchase_order: lang.t(Key::PaperPurchaseOrder),
+        title_challan: lang.t(Key::PaperChallan),
+        to: lang.t(Key::PaperTo),
+        number: lang.t(Key::BillNumber),
+        date: lang.t(Key::ColumnDate),
+        gstin: lang.t(Key::FieldGstin),
+        col_item: lang.t(Key::ColumnItem),
+        col_qty: lang.t(Key::ColumnQty),
+        col_rate: lang.t(Key::ColumnRate),
+        col_amount: lang.t(Key::ColumnAmount),
+        goods_value: lang.t(Key::PaperGoodsValue),
+        not_a_bill: lang.t(Key::PaperNotABill),
+        narration: lang.t(Key::FieldNarration),
+        cancelled: lang.t(Key::PaperCancelled),
+        print: lang.t(Key::PaperPrint),
+    }
+}
+
 /// Where bills are written: the exports folder, beside the books, so a backup of the data
 /// folder keeps the last bills too.
 pub fn bills_dir() -> PathBuf {
     appdirs::exports_dir().join("bills")
+}
+
+/// Where an order or a challan is written: its own folder, so nobody has to sort a challan
+/// out of a stack of bills.
+pub fn documents_dir() -> PathBuf {
+    appdirs::exports_dir().join("documents")
 }
 
 /// Write the sheet and return the file it landed in.
@@ -104,6 +136,60 @@ pub fn write_text_to(dir: &Path, bill: &Bill, labels: &Labels) -> std::io::Resul
     std::fs::create_dir_all(dir)?;
     let path = dir.join(bill_html::text_file_name(bill));
     std::fs::write(&path, bill_html::to_text(bill, labels))?;
+    Ok(path)
+}
+
+/// Write a document's A4 sheet and return the file it landed in.
+pub fn write_document(paper: &DocumentPaper, labels: &DocLabels) -> std::io::Result<PathBuf> {
+    write_document_to(&documents_dir(), paper, labels)
+}
+
+/// The same, into a folder the caller names.
+pub fn write_document_to(
+    dir: &Path,
+    paper: &DocumentPaper,
+    labels: &DocLabels,
+) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(document_html::file_name(paper));
+    std::fs::write(&path, document_html::to_html(paper, labels))?;
+    Ok(path)
+}
+
+/// The same paper for a 58 mm roll: the copy the driver carries.
+pub fn write_document_thermal(
+    paper: &DocumentPaper,
+    labels: &DocLabels,
+) -> std::io::Result<PathBuf> {
+    write_document_thermal_to(&documents_dir(), paper, labels)
+}
+
+/// The same, into a folder the caller names.
+pub fn write_document_thermal_to(
+    dir: &Path,
+    paper: &DocumentPaper,
+    labels: &DocLabels,
+) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(document_html::thermal_file_name(paper));
+    std::fs::write(&path, document_html::to_thermal(paper, labels))?;
+    Ok(path)
+}
+
+/// The plain-text copy, written and never opened -- it is for a printer, not a person.
+pub fn write_document_text(paper: &DocumentPaper, labels: &DocLabels) -> std::io::Result<PathBuf> {
+    write_document_text_to(&documents_dir(), paper, labels)
+}
+
+/// The same, into a folder the caller names.
+pub fn write_document_text_to(
+    dir: &Path,
+    paper: &DocumentPaper,
+    labels: &DocLabels,
+) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(document_html::text_file_name(paper));
+    std::fs::write(&path, document_html::to_text(paper, labels))?;
     Ok(path)
 }
 
@@ -277,6 +363,50 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn a_documents_three_papers_are_written_under_their_own_names() {
+        let dir = std::env::temp_dir().join(format!("bookself-doc-{}", std::process::id()));
+        let paper = DocumentPaper {
+            seller: Seller {
+                name: "Test Traders".to_string(),
+                gstin: Some("08ABCDE1234F1Z5".to_string()),
+                state_code: Some("08".to_string()),
+                address: Some("12, Johari Bazar".to_string()),
+                phone: None,
+                email: None,
+                footer: None,
+            },
+            party: "Ram Traders".to_string(),
+            kind: VoucherType::DeliveryChallan,
+            number: "DC-0001".to_string(),
+            date: "2026-04-01".to_string(),
+            narration: String::new(),
+            lines: vec![bookself_core::document_html::DocumentLine {
+                description: "Sugar 1kg".to_string(),
+                unit: "kg".to_string(),
+                quantity: 2_000,
+                rate: 4_500,
+                amount: 9_000,
+            }],
+            value: 9_000,
+            cancelled_reason: None,
+        };
+        let labels = doc_labels(Lang::En);
+        let sheet = write_document_to(&dir, &paper, &labels).expect("the sheet is written");
+        let roll = write_document_thermal_to(&dir, &paper, &labels).expect("the roll is written");
+        let text = write_document_text_to(&dir, &paper, &labels).expect("the text is written");
+        assert!(sheet.ends_with("DC-0001-2026-04-01.html"));
+        assert!(roll.ends_with("DC-0001-2026-04-01-58mm.html"));
+        assert!(text.ends_with("DC-0001-2026-04-01.txt"));
+        let body = std::fs::read_to_string(&sheet).expect("readable");
+        assert!(body.contains("Sugar 1kg"));
+        assert!(
+            body.contains("Not a bill"),
+            "the sheet has to say what it is not"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

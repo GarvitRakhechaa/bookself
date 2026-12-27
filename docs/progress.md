@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.8.0` · **tests:** 380
+**Last updated:** 2026-12-27 · **tag:** `v0.8.0` · **tests:** 387
 
 ```
 MVP      [##########] 11 / 11   done
@@ -16,7 +16,7 @@ Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
 ---------------------------------------------------------------
-OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): 3 of 4 patches in
+OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -122,9 +122,10 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): 3 of 4 pa
       form -- the taxable value is the lines' own total, and those lines are what GSTR-1's
       Table 12 is built from. Shipped in `0.7.0`. Order and delivery documents (F3b) come
       after that, on their own decision -- taken: see `docs/order-scope.md`, four patches.
-      The engine and schema v7 are in, the **Orders & challans** screen (`Ctrl+9`) is in, and
-      so is the one button that carries a document's goods into a bill (or an order's into a
-      challan), with the challan named on the bill the moment it posts.
+      **Complete.** The engine and schema v7, the **Orders & challans** screen (`Ctrl+9`), the
+      one button that carries a document's goods into a bill (or an order's into a challan),
+      and the three papers a document gets -- A4, 58 mm roll, plain text -- with the line that
+      says on the face of every one of them that it is not a bill.
 - [x] **The printed bill** (6 of 6). A bill is printed from the books, never retyped:
       the shop's own details are in the books as of schema v5 (address, phone, email and a
       footer for terms or bank details, trimmed and validated, carried forward from `0.7.0`),

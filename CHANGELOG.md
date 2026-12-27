@@ -56,6 +56,16 @@ wide with no rupee sign for a printer whose driver nobody has -- in English or H
 shopkeeper's own warnings kept on the screen and off the customer's copy. **359 tests.**
 
 ### Added
+- **The paper the goods travel with (F3b, fourth and last patch).** An order or a challan now
+  prints the same three papers a bill does -- the **A4 sheet** a shop files, the **58 mm roll**
+  the driver carries, and the plain-text copy for a printer that wants bytes -- into
+  `exports\documents\`, under the document's own number. The paper carries the shop, the party,
+  the goods, what they are worth, and one line at the foot that a bill never has: *not a bill:
+  no tax has been charged on this paper.* A cancelled document still prints and says so with
+  its reason: a challan is the record of goods that moved, and the shop has to be able to show
+  both. F3b is complete -- the orders and challans that were missing since 0.4.0 are now in the
+  books, on the screen and on paper.
+
 - **The bill in the shop's own hands: a 58 mm thermal roll and a plain-text copy.** A bill now
   prints on three papers from the same books: the A4 GST sheet, a **58 mm roll** laid out for a
   thermal head (`@page { size: 58mm auto }`, one narrow column, the amount in words kept), and

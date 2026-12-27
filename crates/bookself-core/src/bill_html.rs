@@ -549,7 +549,7 @@ fn dash() -> String {
 /// Escape the five characters that can end markup or an attribute early.
 ///
 /// A buyer's name is typed by a person, and a name is allowed to contain `&` or `<`.
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         match ch {
@@ -787,7 +787,7 @@ fn text_amount(paise: i64) -> String {
 }
 
 /// One line, the label on the left and the figure on the right, never wider than `width`.
-fn amount_row(width: usize, label: &str, amount: &str) -> String {
+pub(crate) fn amount_row(width: usize, label: &str, amount: &str) -> String {
     let room = width.saturating_sub(amount.chars().count() + 1);
     let label = trim_to(label, room);
     let padding = width.saturating_sub(label.chars().count() + amount.chars().count());
@@ -796,13 +796,13 @@ fn amount_row(width: usize, label: &str, amount: &str) -> String {
 
 /// One line of text and its newline. A function, not a closure: a closure holding `&mut out`
 /// cannot hand the string back when it is done.
-fn push_line(out: &mut String, line: &str) {
+pub(crate) fn push_line(out: &mut String, line: &str) {
     out.push_str(line);
     out.push('\n');
 }
 
 /// A line of dashes, the full width of the roll.
-fn rule(width: usize) -> String {
+pub(crate) fn rule(width: usize) -> String {
     "-".repeat(width)
 }
 
@@ -826,7 +826,7 @@ fn trim_to(text: &str, width: usize) -> String {
 ///
 /// A long word (a Hindi shop name, a GSTIN, an email) is cut rather than allowed to push the
 /// line past the roll: a wrapped line on a 58 mm bill is a figure a customer cannot read.
-fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut current = String::new();
     for word in text.split_whitespace() {
@@ -857,7 +857,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 /// Text centred in `width`, or left as it is when it is already wider.
-fn centre(text: &str, width: usize) -> String {
+pub(crate) fn centre(text: &str, width: usize) -> String {
     let room = width.saturating_sub(text.chars().count());
     let left = room / 2;
     format!("{}{text}", " ".repeat(left))

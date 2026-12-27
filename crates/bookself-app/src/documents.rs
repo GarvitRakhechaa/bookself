@@ -9,6 +9,8 @@
 //! (m51). A challan sits here marked **waiting** until a bill names it.
 
 use crate::i18n::{Key, Lang};
+use crate::print;
+use bookself_core::document_html::DocumentPaper;
 use bookself_core::models::{Company, Voucher, VoucherType};
 use bookself_core::stock;
 use bookself_core::{items, money, voucher};
@@ -48,6 +50,17 @@ impl DraftLine {
 pub enum DocRequest {
     /// Fill the bill form from this document and go there.
     BillFrom(Voucher),
+}
+
+/// Which of a document's three papers the shopkeeper asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Paper {
+    /// The A4 sheet: filed, and handed to a customer.
+    Sheet,
+    /// The 58 mm roll: what travels with the goods.
+    Roll,
+    /// The plain-text copy: for a printer that wants bytes.
+    Text,
 }
 
 /// One frame's result: whether the books changed, and what to do next.
@@ -147,6 +160,7 @@ impl Documents {
         let mut cancel: Option<i64> = None;
         let mut bill_from: Option<Voucher> = None;
         let mut challan_from: Option<Voucher> = None;
+        let mut paper_job: Option<(i64, Paper)> = None;
 
         ui.horizontal(|ui| {
             ui.heading(lang.t(Key::NavDocuments));
@@ -231,6 +245,18 @@ impl Documents {
                                         if ui.button(lang.t(Key::ActionCancelVoucher)).clicked() {
                                             cancel = Some(row.voucher.id);
                                         }
+                                    }
+                                    // A cancelled document still prints: the paper is the
+                                    // record of goods that moved, and it says on its face that
+                                    // it was cancelled.
+                                    if ui.button(lang.t(Key::PaperA4)).clicked() {
+                                        paper_job = Some((row.voucher.id, Paper::Sheet));
+                                    }
+                                    if ui.button(lang.t(Key::PaperRoll)).clicked() {
+                                        paper_job = Some((row.voucher.id, Paper::Roll));
+                                    }
+                                    if ui.button(lang.t(Key::PaperText)).clicked() {
+                                        paper_job = Some((row.voucher.id, Paper::Text));
                                     }
                                 });
                                 ui.end_row();
@@ -406,6 +432,9 @@ impl Documents {
         if let Some(order) = challan_from {
             self.draft_from_order(conn, &order, lang);
         }
+        if let Some((id, paper)) = paper_job {
+            self.write_paper(conn, company, id, paper, lang);
+        }
         if post && self.post(conn, company, lang) {
             changed = true;
         }
@@ -419,6 +448,48 @@ impl Documents {
         DocOutcome {
             changed,
             request: bill_from.map(DocRequest::BillFrom),
+        }
+    }
+
+    /// Write one of a document's three papers, and open the two that are read on screen.
+    ///
+    /// The paper itself is the engine's (`document_html`); this only puts the file where a
+    /// shopkeeper can find it again, the same way a bill is written.
+    fn write_paper(
+        &mut self,
+        conn: &Connection,
+        company: &Company,
+        id: i64,
+        paper: Paper,
+        lang: Lang,
+    ) {
+        let labels = print::doc_labels(lang);
+        let document = match DocumentPaper::build(conn, company, id) {
+            Ok(document) => document,
+            Err(error) => {
+                self.outcome = Some(format!("{} {error}", lang.t(Key::MsgBillRefused)));
+                return;
+            }
+        };
+        let written = match paper {
+            Paper::Sheet => print::write_document(&document, &labels),
+            Paper::Roll => print::write_document_thermal(&document, &labels),
+            Paper::Text => print::write_document_text(&document, &labels),
+        };
+        match written {
+            Ok(path) => {
+                let mut line = format!("{} {}", lang.t(Key::MsgPaperWritten), path.display());
+                // The text copy is for a printer, not a person: it is written, not opened.
+                if paper != Paper::Text {
+                    if let Err(error) = print::open_in_browser(&path) {
+                        line.push_str(&format!(" -- {error}"));
+                    }
+                }
+                self.outcome = Some(line);
+            }
+            Err(error) => {
+                self.outcome = Some(format!("{} {error}", lang.t(Key::MsgBillRefused)));
+            }
         }
     }
 

@@ -39,6 +39,7 @@ pub mod chart;
 pub mod company;
 pub mod dates;
 pub mod db;
+pub mod document_html;
 pub mod error;
 pub mod export;
 pub mod gstr1;
