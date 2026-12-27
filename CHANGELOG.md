@@ -20,6 +20,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   nothing and validates nothing -- a blank box clears the field, an email that is not one is
   refused in the engine's words, and what comes back from the save is what the form shows, so
   the window and the books cannot disagree. Thirteen strings in both languages. Two tests.
+- **The bill as data, and the amount in words.** `bill::Bill` reads one voucher the way the
+  customer's copy reads it: the shop (from the file, not from a stale window), the buyer and
+  its GSTIN, the goods with HSN and quantities, one rate-wise tax row, the total, and the
+  total in words. `money::words` writes the Indian way -- "Rupees One Crore Twenty Three
+  Lakh ... Only". A lump-sum bill prints one line and says it was never itemised; an item
+  taxed at a rate the bill did not charge is named in the notes and left alone; a cancelled
+  voucher and a journal are refused by number. Nothing draws yet: the paper is m45.
+  Eleven tests in a new `bill` suite, five for the words. `voucher::get` reads one voucher
+  by id.
 
 ## [0.7.0] - 2026-12-27
 

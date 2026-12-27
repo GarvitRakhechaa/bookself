@@ -39,7 +39,7 @@ so they come after the printing works, on their own patch.
 |---|---|
 | **m42** | schema v5 and the shop's own details: `company.rs::update_bill_details`, trimmed, validated, carried forward |
 | **m43** | the window: a **My shop** tab of its own (not a corner of Settings -- the settings screen is for facts about the machine, not the books), with the four fields, Save, and the engine's refusals shown verbatim |
-| m44 | `money::words`, and `bill::Bill` — the bill's data, read from the books |
+| **m44** | `money::words` (lakh/crore, "... Only") and `bill::Bill`: one voucher read as the customer's copy — the shop from the file, the buyer and its GSTIN, the goods with HSN and quantity, one rate-wise tax row, the total, and the words. A lump-sum bill prints one line and says it was never itemised; an item taxed at a rate the bill did not charge is named in the notes, never silently corrected |
 | m45 | `bill::to_html`: the A4 sheet and the thermal sheet, and a Print button in the window |
 | m46 | round-off and bill-level discount (they change what posts) |
 | m47 | thermal 58 mm, and the escape-hatch: a plain-text copy for a printer that wants bytes |
@@ -59,4 +59,5 @@ so they come after the printing works, on their own patch.
 - m42: six tests in `crates/bookself-core/tests/bill_details.rs` — stored and read back,
   `None` keeps and a blank clears, email and phone refusals, two shops do not share details,
   and an older books file gaining the columns on open.
-- m44 and m45 add their own, in the module they belong to.
+- m45 adds its own, in the module it belongs to. `bill::Bill` holds figures only -- text
+  formatting and the sheet are the printing side's job.

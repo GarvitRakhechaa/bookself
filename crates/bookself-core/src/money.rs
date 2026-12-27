@@ -160,6 +160,142 @@ pub fn format_amount(paise: i64) -> String {
     }
 }
 
+/// An amount written out the way an Indian bill writes it: `Rupees One Lakh Twenty
+/// Three Thousand Four Hundred Fifty Six and Paise Seventy Eight Only`.
+///
+/// The grouping is the lakh/crore one the digits are already grouped in, so the words and
+/// the figure beside them agree. Negative amounts start with `Minus`; paise are left out
+/// when they are zero, and a bill of nothing still reads `Rupees Zero Only` rather than a
+/// blank line.
+pub fn words(paise: i64) -> String {
+    let value = i128::from(paise);
+    let negative = value < 0;
+    let absolute = value.abs();
+    let rupees = (absolute / 100) as u128;
+    let coins = (absolute % 100) as u128;
+
+    let mut text = String::from(if negative { "Minus Rupees " } else { "Rupees " });
+    let amount = rupees_words(rupees);
+    if amount.is_empty() {
+        text.push_str("Zero");
+    } else {
+        text.push_str(&amount);
+    }
+    if coins > 0 {
+        text.push_str(" and Paise ");
+        text.push_str(&under_hundred(coins));
+    }
+    text.push_str(" Only");
+    text
+}
+
+const ONES: [&str; 20] = [
+    "",
+    "One",
+    "Two",
+    "Three",
+    "Four",
+    "Five",
+    "Six",
+    "Seven",
+    "Eight",
+    "Nine",
+    "Ten",
+    "Eleven",
+    "Twelve",
+    "Thirteen",
+    "Fourteen",
+    "Fifteen",
+    "Sixteen",
+    "Seventeen",
+    "Eighteen",
+    "Nineteen",
+];
+
+const TENS: [&str; 10] = [
+    "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety",
+];
+
+/// The Indian scales, one per pair of digits after the first three: a thousand is 10^3,
+/// a lakh 10^5, a crore 10^7, and so on. Index 0 is the three-digit tail.
+const SCALES: [&str; 9] = [
+    "", "Thousand", "Lakh", "Crore", "Arab", "Kharab", "Neel", "Padma", "Shankh",
+];
+
+/// `0..=99` in words, empty for zero.
+fn under_hundred(value: u128) -> String {
+    let value = value % 100;
+    if value < 20 {
+        return ONES[value as usize].to_string();
+    }
+    let tens = TENS[(value / 10) as usize];
+    let ones = ONES[(value % 10) as usize];
+    if ones.is_empty() {
+        tens.to_string()
+    } else {
+        format!("{tens} {ones}")
+    }
+}
+
+/// `0..=999` in words, empty for zero.
+fn under_thousand(value: u128) -> String {
+    let hundreds = value / 100;
+    let rest = value % 100;
+    let mut text = String::new();
+    if hundreds > 0 {
+        text.push_str(ONES[hundreds as usize]);
+        text.push_str(" Hundred");
+    }
+    if rest > 0 {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&under_hundred(rest));
+    }
+    text
+}
+
+/// Whole rupees in words: three-digit tail first, then pairs all the way up.
+fn rupees_words(rupees: u128) -> String {
+    let digits = rupees.to_string();
+    let (head, tail) = if digits.len() > 3 {
+        digits.split_at(digits.len() - 3)
+    } else {
+        ("", digits.as_str())
+    };
+
+    let mut groups: Vec<(u128, usize)> = vec![(tail.parse().unwrap_or(0), 0)];
+    let mut rest = head;
+    let mut index = 1;
+    while !rest.is_empty() {
+        let split = rest.len().saturating_sub(2);
+        let (left, chunk) = rest.split_at(split);
+        groups.push((chunk.parse().unwrap_or(0), index));
+        rest = left;
+        index += 1;
+    }
+
+    let mut words: Vec<String> = Vec::new();
+    for (value, index) in groups.iter().rev() {
+        if *value == 0 {
+            continue;
+        }
+        let text = if *index == 0 {
+            under_thousand(*value)
+        } else {
+            under_hundred(*value)
+        };
+        // An i64 of paise cannot reach past Padma, so the scale is always there to name.
+        let scale = SCALES.get(*index).copied().unwrap_or("");
+        if scale.is_empty() {
+            words.push(text);
+        } else {
+            words.push(format!("{text} {scale}"));
+        }
+    }
+    words.join(" ")
+}
+
 /// Group a non-negative integer the Indian way: 1,23,45,678.
 fn group_indian(value: i128) -> String {
     let digits = value.abs().to_string();

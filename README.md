@@ -133,8 +133,9 @@ crates/bookself-core/     the accounting engine — no UI, no network
   src/items.rs            the item master: units, HSN codes, GST slabs
   src/stock.rs            the shelf, replayed from the item lines (reads only)
   src/hsn.rs              GSTR-1 Table 12, built from those lines
+  src/bill.rs             one voucher read as the bill the customer takes
   src/schema.sql          7 tables + app_meta
-  tests/                  20 integration suites, one per area
+  tests/                  21 integration suites, one per area
 crates/bookself-app/      desktop UI (egui)
 docs/                     guides + ADRs
 ```

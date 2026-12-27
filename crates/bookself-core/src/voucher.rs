@@ -1099,6 +1099,15 @@ fn bound(company_id: i64, args: Vec<Box<dyn rusqlite::ToSql>>) -> Vec<Box<dyn ru
     all
 }
 
+/// One voucher by id, cancelled or not.
+///
+/// The bill screen prints a voucher the shopkeeper picked from the list, so it needs the
+/// voucher the row stood for, exactly as posted.
+pub fn get(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
+    fetch(conn, voucher_id)
+}
+
+/// One voucher by its number (`SAL-0001`), matched however it is capitalised.
 pub fn get_by_number(conn: &Connection, company_id: i64, number: &str) -> Result<Voucher> {
     let id = conn
         .query_row(

@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.7.0` · **tests:** 301
+**Last updated:** 2026-12-27 · **tag:** `v0.7.0` · **tests:** 320
 
 ```
 MVP      [##########] 11 / 11   done
@@ -14,7 +14,7 @@ Stage C  [##########]  2 / 2    notes post, and they have forms
 Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
-Stage G  [##........]  2 / 6    the printed bill; the shop's details are in, and on screen
+Stage G  [###.......]  3 / 6    the printed bill; the details are in, the bill is data now
 ---------------------------------------------------------------
 OVERALL  31 / 32 milestones   97%      1 patch left, and it is gated on a decision
 ```
@@ -122,13 +122,15 @@ OVERALL  31 / 32 milestones   97%      1 patch left, and it is gated on a decisi
       form -- the taxable value is the lines' own total, and those lines are what GSTR-1's
       Table 12 is built from. Shipped in `0.7.0`. Order and delivery documents (F3b) come
       after that, on their own decision.
-- [~] **The printed bill** (2 of 6). A bill is printed from the books, never retyped:
+- [~] **The printed bill** (3 of 6). A bill is printed from the books, never retyped:
       the shop's own details are in the books as of schema v5 (address, phone, email and a
       footer for terms or bank details, trimmed and validated, carried forward from `0.7.0`),
-      and the window writes them on a **My shop** tab of its own. The sheet itself -- A4 and
-      thermal, from an HTML file in the shop's own browser, because that is the only place
-      Devanagari is shaped correctly without a new dependency -- comes next.
-      `docs/bill-scope.md` records the three decisions.
+      the window writes them on a **My shop** tab of its own, and `bill::Bill` reads one
+      voucher as the customer's copy -- goods, HSN, rate-wise tax, total, and the total in
+      words (`money::words`, lakh/crore). The sheet itself -- A4 and thermal, from an HTML
+      file in the shop's own browser, because that is the only place Devanagari is shaped
+      correctly without a new dependency -- comes next. `docs/bill-scope.md` records the
+      three decisions.
 - [x] **Bank statement, read and reconciled** (the half of the old fourth item that needs
       no service and no decision). A bank's CSV is read through its preamble, matched
       against one ledger on amount and a three-day date window, and shown as three lists
