@@ -7,8 +7,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_Nothing yet: the first patch after `v0.6.0` opens a new section here._
+
+## [0.6.0] - 2026-12-27
+
+GSTR-1 and GSTR-3B, built from the books and checked against them to the paisa, with the
+tables the books cannot answer left out rather than filled with a zero. 230 tests.
+
 ### Added
-- **The returns, built from the books (engine half).** `gstr1.rs` writes a month's GSTR-1 in
+- **The returns, built from the books.** `gstr1.rs` writes a month's GSTR-1 in
   the shape the GSTN offline tool reads -- Tables 4A, 5A, 7, 8, 9B and 13 -- and `gstr3b.rs`
   writes the 3B worksheet keyed by the portal's own table numbers (3.1(a), 3.1(c), 3.2,
   4A(5)). The rate is not guessed: the seven slabs are tried with the same function the
@@ -351,7 +358,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.6.0
 [0.5.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.5.0
 [0.4.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.4.0
 [0.3.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.3.0
