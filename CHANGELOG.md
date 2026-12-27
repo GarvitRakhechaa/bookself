@@ -7,6 +7,10 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.3.0] - 2026-12-26
+
 ### Added
 - **Alt+S posts a voucher:** the entry screen takes the keyboard seriously -- the
   Post button shows its shortcut, F1 lists it, and nothing needs a mouse.
@@ -118,6 +122,14 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows `.msi`/`.exe` installer, macOS `.dmg`, Linux AppImage (Phase 2).
 - Tally XML/CSV import, outstanding receivables, year-end carry-forward (v0.3).
 
+### Fixed
+- **Windows PowerShell 5.1 could not parse the scripts.** A BOM-less UTF-8 file is read
+  as ANSI by 5.1, where an em dash decodes to a curly quote -- which 5.1 treats as a
+  string delimiter, so the script died with `Unexpected token`. Every script is now
+  ASCII, and a CI job (`Scripts stay ASCII`) keeps it that way.
+- **Installer builds without PowerShell 7.** `scripts/build-installer.ps1` runs on the
+  Windows PowerShell 5.1 that ships with Windows; `pwsh` is not required.
+
 ## [0.2.1] - 2026-12-26
 
 ### Security
@@ -187,7 +199,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.3.0
 [0.2.1]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.2.1
 [0.2.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.2.0
 [0.1.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.1.0
