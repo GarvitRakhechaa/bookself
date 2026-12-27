@@ -75,6 +75,8 @@ struct Books {
     safety: Safety,
     settings: Settings,
     show_help: bool,
+    /// The window remembers its size in the books file, like everything else.
+    window: WindowSize,
 }
 
 impl Books {
@@ -102,11 +104,15 @@ impl Books {
             safety: Safety::new(),
             settings: Settings::new(),
             show_help: false,
+            window: WindowSize::default(),
         };
         match db::init(&books.path) {
             Ok(conn) => {
                 books.conn = Some(conn);
                 books.auto_backup();
+                if let Some(conn) = books.conn.as_ref() {
+                    books.window.wanted = stored_window(conn);
+                }
                 books.reload();
             }
             Err(error) => books.status = error.to_string(),
@@ -355,6 +361,33 @@ impl Books {
         }
     }
 
+    /// Keep the window size in `app_meta`, but not on every frame of a drag: one write
+    /// at most every couple of seconds, and only when the size actually changed.
+    fn remember_window(&mut self, ctx: &egui::Context) {
+        let Some(conn) = self.conn.as_ref() else {
+            return;
+        };
+        let rect = ctx.input(|input| input.content_rect());
+        let size = (rect.width().round() as i32, rect.height().round() as i32);
+        if Some(size) == self.window.saved || size.0 < 320 || size.1 < 240 {
+            return;
+        }
+        let due = self
+            .window
+            .last_write
+            .map(|at| at.elapsed().as_secs() >= 2)
+            .unwrap_or(true);
+        if !due && self.window.saved.is_some() {
+            return;
+        }
+        if db::meta_set(conn, "window_w", &size.0.to_string()).is_ok()
+            && db::meta_set(conn, "window_h", &size.1.to_string()).is_ok()
+        {
+            self.window.saved = Some(size);
+            self.window.last_write = Some(std::time::Instant::now());
+        }
+    }
+
     /// The list F1 brings up: the shortcuts that actually work, and nothing else.
     fn help_window(&mut self, ctx: &egui::Context) {
         if !self.show_help {
@@ -554,6 +587,9 @@ impl Books {
 impl eframe::App for Books {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.shortcuts(ctx);
+        if let Some(size) = self.window.wanted.take() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        }
         egui::TopBottomPanel::top("top").show(ctx, |ui| self.top_bar(ui));
         egui::TopBottomPanel::top("nav").show(ctx, |ui| self.nav_bar(ui));
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
@@ -634,7 +670,37 @@ impl eframe::App for Books {
             }
         });
         self.help_window(ctx);
+        self.remember_window(ctx);
     }
+}
+
+/// The window size, as the previous run left it.
+#[derive(Default)]
+struct WindowSize {
+    /// A size read from the books file, applied on the first frame.
+    wanted: Option<egui::Vec2>,
+    /// What this run last wrote, so a drag does not write on every frame.
+    saved: Option<(i32, i32)>,
+    last_write: Option<std::time::Instant>,
+}
+
+/// The size last written to the books file, if there is one and it is usable.
+fn stored_window(conn: &Connection) -> Option<egui::Vec2> {
+    let width: f32 = db::meta_get(conn, "window_w")
+        .ok()
+        .flatten()?
+        .parse()
+        .ok()?;
+    let height: f32 = db::meta_get(conn, "window_h")
+        .ok()
+        .flatten()?
+        .parse()
+        .ok()?;
+    let sane = (640.0..=10_000.0).contains(&width) && (480.0..=10_000.0).contains(&height);
+    if !sane {
+        return None;
+    }
+    Some(egui::vec2(width, height))
 }
 
 /// `BOOKSELF_DB` wins, so a test folder or a USB stick can be used without touching

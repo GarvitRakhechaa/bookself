@@ -29,6 +29,8 @@ pub struct Vouchers {
     from: String,
     to: String,
     include_cancelled: bool,
+    /// Free text: a voucher number, a narration, or a type. Never reaches the database.
+    search: String,
     rows: Vec<VoucherSummary>,
     selected: Option<i64>,
     reason: String,
@@ -44,6 +46,7 @@ impl Vouchers {
             from: String::new(),
             to: String::new(),
             include_cancelled: false,
+            search: String::new(),
             rows: Vec::new(),
             selected: None,
             reason: String::new(),
@@ -114,10 +117,30 @@ impl Vouchers {
                 self.dirty = true;
             }
         });
+        ui.horizontal(|ui| {
+            ui.label(lang.t(Key::FieldSearch));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text(lang.t(Key::HintSearch))
+                    .desired_width(240.0),
+            );
+        });
         ui.add_space(6.0);
 
-        if self.rows.is_empty() {
+        // Filtering happens here rather than in SQL: the list on screen is already the
+        // page the engine returned, and typing should not cost a query per keystroke.
+        let needle = self.search.trim().to_lowercase();
+        let rows = &self.rows;
+        let shown: Vec<&VoucherSummary> = rows
+            .iter()
+            .filter(|row| matches_search(row, &needle, lang))
+            .collect();
+        let mut selected = self.selected;
+
+        if rows.is_empty() {
             ui.label(lang.t(Key::MsgNoVouchers));
+        } else if shown.is_empty() {
+            ui.label(lang.t(Key::MsgNoMatch));
         } else {
             let mut live_total = 0_i64;
             egui::ScrollArea::vertical()
@@ -137,11 +160,11 @@ impl Vouchers {
                             ui.strong(lang.t(Key::ColumnStatus));
                             ui.end_row();
 
-                            for row in &self.rows {
+                            for row in &shown {
                                 ui.label(row.date.as_str());
-                                let showing = self.selected == Some(row.id);
+                                let showing = selected == Some(row.id);
                                 if ui.selectable_label(showing, row.number.as_str()).clicked() {
-                                    self.selected = Some(row.id);
+                                    selected = Some(row.id);
                                 }
                                 ui.label(type_label(row.voucher_type, lang));
                                 ui.label(short(&row.narration));
@@ -158,18 +181,20 @@ impl Vouchers {
                             }
                         });
                 });
-            for row in self.rows.iter().filter(|row| !row.is_cancelled()) {
+            for row in shown.iter().filter(|row| !row.is_cancelled()) {
                 live_total += row.total;
             }
             ui.add_space(4.0);
             ui.label(format!(
-                "{} {}   ({} {})",
+                "{} {}   ({} {} / {})",
                 lang.t(Key::RowLiveTotal),
                 money::format_amount(live_total),
-                self.rows.len(),
-                lang.t(Key::NavVouchers)
+                shown.len(),
+                lang.t(Key::NavVouchers),
+                rows.len()
             ));
         }
+        self.selected = selected;
 
         ui.separator();
         let chosen = self.selected.and_then(|id| {
@@ -288,6 +313,19 @@ pub(crate) fn type_label(kind: VoucherType, lang: Lang) -> &'static str {
 
 /// A narration trimmed to fit the column, so one long note cannot push the amounts off
 /// the screen.
+/// A row matches when the text appears in its number, its narration or its type name.
+/// An empty needle matches everything, which is the normal state of the box.
+fn matches_search(row: &VoucherSummary, needle: &str, lang: Lang) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    row.number.to_lowercase().contains(needle)
+        || row.narration.to_lowercase().contains(needle)
+        || type_label(row.voucher_type, lang)
+            .to_lowercase()
+            .contains(needle)
+}
+
 fn short(text: &str) -> String {
     let max = 42;
     if text.chars().count() <= max {

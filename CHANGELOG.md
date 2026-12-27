@@ -7,7 +7,11 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+- **Three usability fixes:** the reports tab opens on the year so far (financial year
+  start to today) instead of a blank range, the voucher list has a search box that
+  filters by number, narration or type without a database round trip, and the window
+  remembers its size in the books file -- one write at most every couple of seconds.
 
 ## [0.3.0] - 2026-12-26
 

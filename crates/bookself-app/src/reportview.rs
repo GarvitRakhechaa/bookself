@@ -53,6 +53,14 @@ impl ReportView {
             self.outcome = None;
             self.dirty = true;
         }
+        // A blank range means "the year so far", which is what someone opening the
+        // reports tab almost always wants: the financial year start to today.
+        if self.from.trim().is_empty() {
+            self.from = company.fiscal_year_start.clone();
+        }
+        if self.to.trim().is_empty() {
+            self.to = dates::today();
+        }
 
         let mut run = false;
         let mut export_csv = false;
