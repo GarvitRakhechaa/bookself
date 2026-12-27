@@ -7,49 +7,20 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-- **The shop's own details, for the bill.** Four new columns on `company` -- address, phone,
-  email and a footer for terms or bank details -- through schema **v5**, carried forward: a
-  books file from `0.7.0` gains them the next time it is opened. They live in the books and
-  not in a settings file, so a `.db` carried to another machine prints the same bill. Every
-  field is trimmed, a blank clears it and `None` leaves it alone; an email has to look like
-  one and a phone number has to be digits and the marks a person writes them with, with the
-  refusal naming what was typed. Six tests. The printing itself is the next patch.
-- **The My shop screen.** A tab of its own, not a corner of Settings: name and GSTIN shown
-  read-only, then address, phone, email and a bill footer, with one Save. The screen parses
-  nothing and validates nothing -- a blank box clears the field, an email that is not one is
-  refused in the engine's words, and what comes back from the save is what the form shows, so
-  the window and the books cannot disagree. Thirteen strings in both languages. Two tests.
-- **The bill as data, and the amount in words.** `bill::Bill` reads one voucher the way the
-  customer's copy reads it: the shop (from the file, not from a stale window), the buyer and
-  its GSTIN, the goods with HSN and quantities, one rate-wise tax row, the total, and the
-  total in words. `money::words` writes the Indian way -- "Rupees One Crore Twenty Three
-  Lakh ... Only". A lump-sum bill prints one line and says it was never itemised; an item
-  taxed at a rate the bill did not charge is named in the notes and left alone; a cancelled
-  voucher and a journal are refused by number. Nothing draws yet: the paper is m45.
-  Eleven tests in a new `bill` suite, five for the words. `voucher::get` reads one voucher
-  by id.
-- **The bill on paper.** `bill_html::to_html` writes the A4 sheet the customer takes away:
-  the shop (address, phone, GSTIN), the buyer, one row per item with its HSN, quantity and
-  rate, the tax rate-wise (CGST + SGST, or IGST -- never both), the total, and the total in
-  words, with the shop's own footer underneath. The labels are handed in (`Labels`), so the
-  same sheet prints in English or Hindi and the engine knows neither language; every
-  character a person typed is escaped, so a customer named `Ram & Sons <script>` prints as
-  a name. The shopkeeper's warnings print on the screen and are hidden on paper, next to the
-  one button that does anything: **Print**, which is the browser's own dialog. Pick a
-  voucher in the list, press *Print bill*, and the file is written to `exports\bills\` and
-  opened in the default browser -- no new dependency, and Devanagari is shaped by the
-  browser, which is the only print engine on a Windows counter that gets it right.
-  Seven tests for the sheet, four for the window's side, three in the module.
+Nothing yet.
 
 ## [0.7.0] - 2026-12-27
 
-Inventory, all of it. An item master with units, HSN codes and GST rates; item lines behind
-every sale, purchase, credit note and debit note, with one invariant -- the lines add up to
-the taxable value to the paisa, or nothing posts; a stock book replayed from those lines at a
-moving weighted average, which is why a cancelled voucher puts the goods back and a bill
-nobody itemised moves nothing; two stock reports; a window that can add an item, itemise a
-bill and read the shelf; and GSTR-1's Table 12, built from the same lines. **293 tests.**
+Inventory, and the paper it ends on. An item master with units, HSN codes and GST rates; item
+lines behind every sale, purchase, credit note and debit note, with one invariant -- the lines
+add up to the taxable value to the paisa, or nothing posts; a stock book replayed from those
+lines at a moving weighted average, which is why a cancelled voucher puts the goods back and a
+bill nobody itemised moves nothing; two stock reports; a window that can add an item, itemise
+a bill and read the shelf; GSTR-1's Table 12, built from the same lines; the shop's own
+address, phone and footer in the books (schema **v5**), with a **My shop** tab to type them
+on; one voucher read as the customer's copy (`bill::Bill`), with the total written out in
+lakh and crore; and that sheet printed from the shop's own browser, in English or Hindi, with
+the HSN column a GST bill needs. **334 tests.**
 
 ### Added
 - **The item master (first slice of inventory).** A shop can now say what it trades in: a
@@ -104,6 +75,39 @@ bill and read the shelf; and GSTR-1's Table 12, built from the same lines. **293
   The table travels inside the return: the `hsn` section of the JSON file, and rows starting
   `12,` in the readable CSV. A bill nobody itemised cannot be in the table, so it is counted
   and the note carries what the month is missing -- told, never silently dropped. Nine tests.
+- **The shop's own details, for the bill.** Four new columns on `company` -- address, phone,
+  email and a footer for terms or bank details -- through schema **v5**, carried forward: a
+  books file from `0.7.0` gains them the next time it is opened. They live in the books and
+  not in a settings file, so a `.db` carried to another machine prints the same bill. Every
+  field is trimmed, a blank clears it and `None` leaves it alone; an email has to look like
+  one and a phone number has to be digits and the marks a person writes them with, with the
+  refusal naming what was typed. Six tests. The printing itself is the next patch.
+- **The My shop screen.** A tab of its own, not a corner of Settings: name and GSTIN shown
+  read-only, then address, phone, email and a bill footer, with one Save. The screen parses
+  nothing and validates nothing -- a blank box clears the field, an email that is not one is
+  refused in the engine's words, and what comes back from the save is what the form shows, so
+  the window and the books cannot disagree. Thirteen strings in both languages. Two tests.
+- **The bill as data, and the amount in words.** `bill::Bill` reads one voucher the way the
+  customer's copy reads it: the shop (from the file, not from a stale window), the buyer and
+  its GSTIN, the goods with HSN and quantities, one rate-wise tax row, the total, and the
+  total in words. `money::words` writes the Indian way -- "Rupees One Crore Twenty Three
+  Lakh ... Only". A lump-sum bill prints one line and says it was never itemised; an item
+  taxed at a rate the bill did not charge is named in the notes and left alone; a cancelled
+  voucher and a journal are refused by number. Nothing draws yet: the paper is m45.
+  Eleven tests in a new `bill` suite, five for the words. `voucher::get` reads one voucher
+  by id.
+- **The bill on paper.** `bill_html::to_html` writes the A4 sheet the customer takes away:
+  the shop (address, phone, GSTIN), the buyer, one row per item with its HSN, quantity and
+  rate, the tax rate-wise (CGST + SGST, or IGST -- never both), the total, and the total in
+  words, with the shop's own footer underneath. The labels are handed in (`Labels`), so the
+  same sheet prints in English or Hindi and the engine knows neither language; every
+  character a person typed is escaped, so a customer named `Ram & Sons <script>` prints as
+  a name. The shopkeeper's warnings print on the screen and are hidden on paper, next to the
+  one button that does anything: **Print**, which is the browser's own dialog. Pick a
+  voucher in the list, press *Print bill*, and the file is written to `exports\bills\` and
+  opened in the default browser -- no new dependency, and Devanagari is shaped by the
+  browser, which is the only print engine on a Windows counter that gets it right.
+  Seven tests for the sheet, four for the window's side, three in the module.
 
 ## [0.6.0] - 2026-12-27
 
