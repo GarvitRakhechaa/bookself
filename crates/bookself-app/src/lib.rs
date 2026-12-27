@@ -70,3 +70,7 @@ pub mod masters;
 /// stock book says is left of it.
 #[cfg(feature = "gui")]
 pub mod items;
+
+/// The shop's own details: the lines that print at the top and the bottom of every bill.
+#[cfg(feature = "gui")]
+pub mod shop;

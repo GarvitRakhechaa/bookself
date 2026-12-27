@@ -15,6 +15,11 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   field is trimmed, a blank clears it and `None` leaves it alone; an email has to look like
   one and a phone number has to be digits and the marks a person writes them with, with the
   refusal naming what was typed. Six tests. The printing itself is the next patch.
+- **The My shop screen.** A tab of its own, not a corner of Settings: name and GSTIN shown
+  read-only, then address, phone, email and a bill footer, with one Save. The screen parses
+  nothing and validates nothing -- a blank box clears the field, an email that is not one is
+  refused in the engine's words, and what comes back from the save is what the form shows, so
+  the window and the books cannot disagree. Thirteen strings in both languages. Two tests.
 
 ## [0.7.0] - 2026-12-27
 

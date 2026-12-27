@@ -17,6 +17,7 @@ use crate::reportview::ReportView;
 use crate::returns::Returns;
 use crate::safety::{self, Safety};
 use crate::settings::Settings;
+use crate::shop::Shop;
 use crate::vouchers::Vouchers;
 use crate::wizard::Wizard;
 use bookself_core::models::{Company, Group, Ledger, VoucherType};
@@ -76,6 +77,8 @@ enum Screen {
     Masters,
     /// The item master, and what the stock book says is on the shelf.
     Items,
+    /// The shop's own details, the ones that print on a bill.
+    Shop,
 }
 
 /// Where the chosen language is remembered, beside the window size.
@@ -104,6 +107,7 @@ struct Books {
     wizard: Wizard,
     masters: Masters,
     items: Items,
+    shop: Shop,
     new_ledger: String,
     status: String,
     screen: Screen,
@@ -141,6 +145,7 @@ impl Books {
             wizard: Wizard::new(),
             masters: Masters::new(),
             items: Items::new(),
+            shop: Shop::new(),
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
             screen: Screen::Dashboard,
@@ -194,6 +199,7 @@ impl Books {
         self.entry.sync_date(&company);
         self.vouchers.invalidate();
         self.items.invalidate();
+        self.shop.invalidate();
         match ledger::list(conn, company.id, None) {
             Ok(list) => self.ledgers = list,
             Err(error) => {
@@ -369,6 +375,13 @@ impl Books {
             {
                 self.screen = Screen::Items;
                 self.items.invalidate();
+            }
+            if ui
+                .selectable_label(self.screen == Screen::Shop, lang.t(Key::NavShop))
+                .clicked()
+            {
+                self.screen = Screen::Shop;
+                self.shop.invalidate();
             }
             if ui
                 .selectable_label(self.screen == Screen::Vouchers, lang.t(Key::NavVouchers))
@@ -928,6 +941,15 @@ impl eframe::App for Books {
                         _ => false,
                     };
                     if changed {
+                        self.reload();
+                    }
+                }
+                Screen::Shop => {
+                    let written = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(firm), Some(conn)) => self.shop.ui(ui, conn, &firm, self.lang),
+                        _ => false,
+                    };
+                    if written {
                         self.reload();
                     }
                 }

@@ -38,7 +38,7 @@ so they come after the printing works, on their own patch.
 | Patch | What it does |
 |---|---|
 | **m42** | schema v5 and the shop's own details: `company.rs::update_bill_details`, trimmed, validated, carried forward |
-| m43 | the window: a Bill details section on the Settings screen, in both languages |
+| **m43** | the window: a **My shop** tab of its own (not a corner of Settings -- the settings screen is for facts about the machine, not the books), with the four fields, Save, and the engine's refusals shown verbatim |
 | m44 | `money::words`, and `bill::Bill` — the bill's data, read from the books |
 | m45 | `bill::to_html`: the A4 sheet and the thermal sheet, and a Print button in the window |
 | m46 | round-off and bill-level discount (they change what posts) |

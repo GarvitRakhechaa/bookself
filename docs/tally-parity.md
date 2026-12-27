@@ -104,7 +104,7 @@ The beta scope (`docs/beta-scope.md`) lists eleven P0 items. All eleven are buil
 company setup, multi-company, ledger masters, six voucher types with GST and live
 preview, cancel with reason, nine reports, CSV/JSON export, backup/restore/doctor,
 settings, a per-user Windows installer, a crash log, bank reconciliation against a ledger,
-a Hindi window and inventory — 299 tests, `v0.7.0` tagged, with the printed bill in the works.
+a Hindi window and inventory — 301 tests, `v0.7.0` tagged, with the printed bill in the works.
 
 That is a usable MVP for a small trader who keeps books on one machine. Stages A–C add
 the parts of Tally a shopkeeper notices first; D–E make it a serious tool; F is a
