@@ -1,8 +1,9 @@
 //! The voucher entry screens: one form per voucher type, each quoting the engine
 //! before anything is written.
 //!
-//! No arithmetic lives here. For a sale or a purchase the tax split and the total come
-//! from `voucher::quote_sale` / `voucher::quote_purchase`; for a receipt, payment,
+//! No arithmetic lives here. For a sale, purchase, credit note or debit note the tax
+//! split and the total come from `voucher::quote_sale`, `quote_purchase`,
+//! `quote_credit_note` or `quote_debit_note`; for a receipt, payment,
 //! contra or journal the two legs come from `voucher::quote_transfer` /
 //! `voucher::quote_journal`. The number comes from `voucher::next_number_preview`, and
 //! the post goes through the same builder the quote mirrored. If the window and the
@@ -21,7 +22,11 @@ use rusqlite::Connection;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Sale,
+    /// A sale, returned: the same form, the opposite posting.
+    CreditNote,
     Purchase,
+    /// A purchase, returned: the same form, the opposite posting.
+    DebitNote,
     Receipt,
     Payment,
     Contra,
@@ -30,9 +35,11 @@ pub enum Kind {
 
 impl Kind {
     /// Every tab, in the order an accountant reads them.
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Sale,
+        Kind::CreditNote,
         Kind::Purchase,
+        Kind::DebitNote,
         Kind::Receipt,
         Kind::Payment,
         Kind::Contra,
@@ -43,7 +50,9 @@ impl Kind {
     pub fn heading(self, lang: Lang) -> &'static str {
         match self {
             Self::Sale => lang.t(Key::NavSale),
+            Self::CreditNote => lang.t(Key::NavCreditNote),
             Self::Purchase => lang.t(Key::NavPurchase),
+            Self::DebitNote => lang.t(Key::NavDebitNote),
             Self::Receipt => lang.t(Key::NavReceipt),
             Self::Payment => lang.t(Key::NavPayment),
             Self::Contra => lang.t(Key::NavContra),
@@ -51,15 +60,21 @@ impl Kind {
         }
     }
 
-    /// Goods vouchers carry GST; the other four are two legs of a single amount.
+    /// Goods vouchers carry GST and a party; the other four are two legs of one amount.
+    /// A note is a goods voucher with the sides swapped.
     fn is_goods(self) -> bool {
-        matches!(self, Self::Sale | Self::Purchase)
+        matches!(
+            self,
+            Self::Sale | Self::CreditNote | Self::Purchase | Self::DebitNote
+        )
     }
 
     fn voucher_type(self) -> VoucherType {
         match self {
             Self::Sale => VoucherType::Sale,
+            Self::CreditNote => VoucherType::CreditNote,
             Self::Purchase => VoucherType::Purchase,
+            Self::DebitNote => VoucherType::DebitNote,
             Self::Receipt => VoucherType::Receipt,
             Self::Payment => VoucherType::Payment,
             Self::Contra => VoucherType::Contra,
@@ -71,8 +86,8 @@ impl Kind {
     /// receipt/payment/contra, the debit account for a journal.
     fn first_label(self, lang: Lang) -> &'static str {
         match self {
-            Self::Sale => lang.t(Key::FieldParty),
-            Self::Purchase => lang.t(Key::FieldSupplier),
+            Self::Sale | Self::CreditNote => lang.t(Key::FieldParty),
+            Self::Purchase | Self::DebitNote => lang.t(Key::FieldSupplier),
             Self::Receipt => lang.t(Key::FieldFrom),
             Self::Payment => lang.t(Key::FieldPaidFrom),
             Self::Contra => lang.t(Key::FieldFromAccount),
@@ -93,8 +108,8 @@ impl Kind {
     /// Chart groups the first picker offers; empty means every ledger.
     fn first_groups(self) -> &'static [&'static str] {
         match self {
-            Self::Sale => &[chart::GROUP_DEBTORS],
-            Self::Purchase => &[chart::GROUP_CREDITORS],
+            Self::Sale | Self::CreditNote => &[chart::GROUP_DEBTORS],
+            Self::Purchase | Self::DebitNote => &[chart::GROUP_CREDITORS],
             Self::Receipt => &[chart::GROUP_DEBTORS],
             Self::Payment | Self::Contra => &[chart::GROUP_CASH, chart::GROUP_BANK],
             Self::Journal => &[],
@@ -374,6 +389,30 @@ impl Entry {
         let state = optional(&self.state);
         let date = optional(&self.date);
         match self.kind {
+            Kind::CreditNote => voucher::quote_credit_note(
+                conn,
+                company,
+                &SaleInput {
+                    party: self.first.trim(),
+                    taxable,
+                    gst_rate_bp: self.rate_bp,
+                    place_of_supply: state.as_deref(),
+                    date: date.as_deref(),
+                    ..Default::default()
+                },
+            ),
+            Kind::DebitNote => voucher::quote_debit_note(
+                conn,
+                company,
+                &PurchaseInput {
+                    supplier: self.first.trim(),
+                    taxable,
+                    gst_rate_bp: self.rate_bp,
+                    place_of_supply: state.as_deref(),
+                    date: date.as_deref(),
+                    ..Default::default()
+                },
+            ),
             Kind::Purchase => voucher::quote_purchase(
                 conn,
                 company,
@@ -465,6 +504,32 @@ impl Entry {
         let date = optional(&self.date);
         let narration = self.narration.trim();
         match self.kind {
+            Kind::CreditNote => voucher::credit_note(
+                conn,
+                company,
+                &SaleInput {
+                    party: self.first.trim(),
+                    taxable,
+                    gst_rate_bp: self.rate_bp,
+                    place_of_supply: state.as_deref(),
+                    date: date.as_deref(),
+                    narration,
+                    ..Default::default()
+                },
+            ),
+            Kind::DebitNote => voucher::debit_note(
+                conn,
+                company,
+                &PurchaseInput {
+                    supplier: self.first.trim(),
+                    taxable,
+                    gst_rate_bp: self.rate_bp,
+                    place_of_supply: state.as_deref(),
+                    date: date.as_deref(),
+                    narration,
+                    ..Default::default()
+                },
+            ),
             Kind::Purchase => voucher::purchase(
                 conn,
                 company,
@@ -551,60 +616,72 @@ impl Entry {
     }
 
     /// The voucher legs, named the way the chart of accounts names them.
+    ///
+    /// Four goods forms, two pairs of mirrors: a credit note is the sale drawn backwards
+    /// and a debit note is the purchase, so the preview shows the sides the engine will
+    /// post rather than the parent voucher's.
     fn goods_legs(&self, quote: &GstQuote) -> Vec<(String, Side, i64)> {
         let party = self.first.trim().to_string();
         let mut rows = Vec::with_capacity(6);
         match self.kind {
+            Kind::Sale => {
+                rows.push((party, Side::Debit, quote.total));
+                rows.push((chart::LEDGER_SALES.to_string(), Side::Credit, quote.taxable));
+                push_tax(
+                    &mut rows,
+                    quote,
+                    Side::Credit,
+                    chart::LEDGER_CGST_OUTPUT,
+                    chart::LEDGER_SGST_OUTPUT,
+                    chart::LEDGER_IGST_OUTPUT,
+                );
+            }
+            Kind::CreditNote => {
+                rows.push((chart::LEDGER_SALES.to_string(), Side::Debit, quote.taxable));
+                push_tax(
+                    &mut rows,
+                    quote,
+                    Side::Debit,
+                    chart::LEDGER_CGST_OUTPUT,
+                    chart::LEDGER_SGST_OUTPUT,
+                    chart::LEDGER_IGST_OUTPUT,
+                );
+                rows.push((party, Side::Credit, quote.total));
+            }
             Kind::Purchase => {
                 rows.push((
                     chart::LEDGER_PURCHASE.to_string(),
                     Side::Debit,
                     quote.taxable,
                 ));
-                if quote.cgst > 0 {
-                    rows.push((
-                        chart::LEDGER_CGST_INPUT.to_string(),
-                        Side::Debit,
-                        quote.cgst,
-                    ));
-                    rows.push((
-                        chart::LEDGER_SGST_INPUT.to_string(),
-                        Side::Debit,
-                        quote.sgst,
-                    ));
-                }
-                if quote.igst > 0 {
-                    rows.push((
-                        chart::LEDGER_IGST_INPUT.to_string(),
-                        Side::Debit,
-                        quote.igst,
-                    ));
-                }
+                push_tax(
+                    &mut rows,
+                    quote,
+                    Side::Debit,
+                    chart::LEDGER_CGST_INPUT,
+                    chart::LEDGER_SGST_INPUT,
+                    chart::LEDGER_IGST_INPUT,
+                );
                 rows.push((party, Side::Credit, quote.total));
             }
-            _ => {
+            Kind::DebitNote => {
+                rows.push((
+                    chart::LEDGER_PURCHASE.to_string(),
+                    Side::Credit,
+                    quote.taxable,
+                ));
+                push_tax(
+                    &mut rows,
+                    quote,
+                    Side::Credit,
+                    chart::LEDGER_CGST_INPUT,
+                    chart::LEDGER_SGST_INPUT,
+                    chart::LEDGER_IGST_INPUT,
+                );
                 rows.push((party, Side::Debit, quote.total));
-                rows.push((chart::LEDGER_SALES.to_string(), Side::Credit, quote.taxable));
-                if quote.cgst > 0 {
-                    rows.push((
-                        chart::LEDGER_CGST_OUTPUT.to_string(),
-                        Side::Credit,
-                        quote.cgst,
-                    ));
-                    rows.push((
-                        chart::LEDGER_SGST_OUTPUT.to_string(),
-                        Side::Credit,
-                        quote.sgst,
-                    ));
-                }
-                if quote.igst > 0 {
-                    rows.push((
-                        chart::LEDGER_IGST_OUTPUT.to_string(),
-                        Side::Credit,
-                        quote.igst,
-                    ));
-                }
             }
+            // Two-leg vouchers never reach here: `is_goods` decides which preview runs.
+            _ => {}
         }
         rows
     }
@@ -645,6 +722,26 @@ impl Entry {
 impl Default for Entry {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// The tax lines of a goods voucher: CGST and SGST together, or IGST, on the side the
+/// voucher posts them to. The chart ledgers come from the caller, so an input tax voucher
+/// and an output tax voucher share this one rule.
+fn push_tax(
+    rows: &mut Vec<(String, Side, i64)>,
+    quote: &GstQuote,
+    side: Side,
+    cgst: &str,
+    sgst: &str,
+    igst: &str,
+) {
+    if quote.cgst > 0 {
+        rows.push((cgst.to_string(), side, quote.cgst));
+        rows.push((sgst.to_string(), side, quote.sgst));
+    }
+    if quote.igst > 0 {
+        rows.push((igst.to_string(), side, quote.igst));
     }
 }
 

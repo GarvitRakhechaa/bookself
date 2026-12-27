@@ -562,6 +562,200 @@ pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>)
     Ok(Posted { voucher, notes })
 }
 
+/// Credit note (a sales return): the sale, reversed. Sales **Dr** the taxable value,
+/// GST output **Dr**, party **Cr** the total.
+///
+/// Nothing here is a second set of rules: the same debtor group, the same tax ledgers and
+/// the same intra/inter-state decision as [`sale`], only the sides are swapped. That is
+/// why the GST summary and the profit fall by a note without either of them knowing notes
+/// exist -- they read these ledgers.
+pub fn credit_note(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Result<Posted> {
+    let party = input.party.trim();
+    if party.is_empty() {
+        return Err(BookselfError::validation(
+            "party (customer) name is required",
+        ));
+    }
+    if input.taxable <= 0 {
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
+    }
+
+    let mut notes = Vec::new();
+    let (party_ledger, created) = ledger::ensure(
+        conn,
+        company.id,
+        party,
+        chart::GROUP_DEBTORS,
+        input.place_of_supply,
+        input.party_gstin,
+    )?;
+    if created {
+        notes.push(format!("created new ledger {party:?} under Sundry Debtors"));
+    }
+
+    let sales = ledger::get(
+        conn,
+        company.id,
+        input.sales_ledger.unwrap_or(chart::LEDGER_SALES),
+    )?;
+
+    let tax = tax_for(input.taxable, input.gst_rate_bp);
+    let mut lines = vec![
+        Line {
+            ledger_id: sales.id,
+            side: Side::Debit,
+            amount: input.taxable,
+        },
+        Line {
+            ledger_id: party_ledger.id,
+            side: Side::Credit,
+            amount: input.taxable + tax,
+        },
+    ];
+
+    if tax > 0 {
+        let (intra, note) = is_intra_state(
+            company,
+            party_ledger.state_code.as_deref(),
+            input.place_of_supply,
+        );
+        if let Some(note) = note {
+            notes.push(note);
+        }
+        if intra {
+            let (cgst, sgst) = split_cgst_sgst(tax);
+            for (name, amount) in [
+                (chart::LEDGER_CGST_OUTPUT, cgst),
+                (chart::LEDGER_SGST_OUTPUT, sgst),
+            ] {
+                if amount > 0 {
+                    lines.push(Line {
+                        ledger_id: ledger::get(conn, company.id, name)?.id,
+                        side: Side::Debit,
+                        amount,
+                    });
+                }
+            }
+        } else {
+            lines.push(Line {
+                ledger_id: ledger::get(conn, company.id, chart::LEDGER_IGST_OUTPUT)?.id,
+                side: Side::Debit,
+                amount: tax,
+            });
+        }
+    }
+
+    let voucher = insert(
+        conn,
+        company,
+        VoucherType::CreditNote,
+        input.date,
+        input.narration,
+        input.number,
+        &lines,
+    )?;
+    Ok(Posted { voucher, notes })
+}
+
+/// Debit note (a purchase return): the purchase, reversed. Supplier **Dr** the total,
+/// Purchase **Dr**... no: Purchase **Cr** the taxable value, GST input **Cr**, supplier
+/// **Dr** the total. The mirror of [`credit_note`], on the purchase side.
+pub fn debit_note(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+) -> Result<Posted> {
+    let supplier = input.supplier.trim();
+    if supplier.is_empty() {
+        return Err(BookselfError::validation("supplier name is required"));
+    }
+    if input.taxable <= 0 {
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
+    }
+
+    let mut notes = Vec::new();
+    let (supplier_ledger, created) = ledger::ensure(
+        conn,
+        company.id,
+        supplier,
+        chart::GROUP_CREDITORS,
+        input.place_of_supply,
+        input.supplier_gstin,
+    )?;
+    if created {
+        notes.push(format!(
+            "created new ledger {supplier:?} under Sundry Creditors"
+        ));
+    }
+
+    let purchases = ledger::get(
+        conn,
+        company.id,
+        input.purchase_ledger.unwrap_or(chart::LEDGER_PURCHASE),
+    )?;
+
+    let tax = tax_for(input.taxable, input.gst_rate_bp);
+    let mut lines = vec![
+        Line {
+            ledger_id: purchases.id,
+            side: Side::Credit,
+            amount: input.taxable,
+        },
+        Line {
+            ledger_id: supplier_ledger.id,
+            side: Side::Debit,
+            amount: input.taxable + tax,
+        },
+    ];
+
+    if tax > 0 {
+        let (intra, note) = is_intra_state(
+            company,
+            supplier_ledger.state_code.as_deref(),
+            input.place_of_supply,
+        );
+        if let Some(note) = note {
+            notes.push(note);
+        }
+        if intra {
+            let (cgst, sgst) = split_cgst_sgst(tax);
+            for (name, amount) in [
+                (chart::LEDGER_CGST_INPUT, cgst),
+                (chart::LEDGER_SGST_INPUT, sgst),
+            ] {
+                if amount > 0 {
+                    lines.push(Line {
+                        ledger_id: ledger::get(conn, company.id, name)?.id,
+                        side: Side::Credit,
+                        amount,
+                    });
+                }
+            }
+        } else {
+            lines.push(Line {
+                ledger_id: ledger::get(conn, company.id, chart::LEDGER_IGST_INPUT)?.id,
+                side: Side::Credit,
+                amount: tax,
+            });
+        }
+    }
+
+    let voucher = insert(
+        conn,
+        company,
+        VoucherType::DebitNote,
+        input.date,
+        input.narration,
+        input.number,
+        &lines,
+    )?;
+    Ok(Posted { voucher, notes })
+}
+
 fn transfer_with_kind(
     conn: &Connection,
     company: &Company,
@@ -1110,6 +1304,25 @@ impl LegQuote {
     pub fn balanced(&self) -> bool {
         self.debit_total() == self.credit_total()
     }
+}
+
+/// Quote a credit note: the sale's own arithmetic, because a note reverses a sale and must
+/// carry the same tax split. Reads only, exactly like [`quote_sale`].
+pub fn quote_credit_note(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+) -> Result<GstQuote> {
+    quote_sale(conn, company, input)
+}
+
+/// Quote a debit note: the purchase's arithmetic. Reads only.
+pub fn quote_debit_note(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+) -> Result<GstQuote> {
+    quote_purchase(conn, company, input)
 }
 
 /// Quote a receipt, payment or contra: `from` is **Cr**, `to` is **Dr**.

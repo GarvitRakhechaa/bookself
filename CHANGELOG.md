@@ -8,6 +8,19 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Credit note and debit note entry screens:** two new tabs, each a goods form with the
+  party, the taxable value, a GST rate and a place of supply, previewing the note's own
+  reversed legs (`Credit note` shows Sales **Dr** and the output tax **Dr**) and posting
+  through `voucher::credit_note` / `debit_note` with `Alt+S`. The voucher list's register
+  picker now has live vouchers to show under those two types.
+- **Credit notes and debit notes in the engine:** `voucher::credit_note` reverses a sale
+  (Sales **Dr**, GST output **Dr**, party **Cr**) and `voucher::debit_note` reverses a
+  purchase. They reuse the sale's and purchase's own rules -- same debtor/creditor groups,
+  same tax ledgers, same intra/inter-state decision -- so a note and the voucher it
+  reverses always agree, and the GST summary and the profit fall by a note without either
+  of them knowing notes exist. `quote_credit_note` / `quote_debit_note` preview them, and
+  the CRN/DBN number series were already there. Eight new tests in `tests/notes.rs`. The
+  entry screens and the registers for these two types come next.
 - **Dashboard:** a home screen with today's sales, cash and bank, receivables, payables,
   the voucher and ledger counts, and whether the trial balance tallies. Every figure is
   the engine's -- `reports::snapshot` plus one `voucher::summaries` call for the day's

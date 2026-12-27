@@ -45,7 +45,7 @@ set up before posting.
 | **Dashboard** | Today's sales, cash and bank, receivables, payables, the voucher and ledger counts, whether the trial balance tallies, and the doctor's exceptions. Nothing here writes |
 | **Trial balance** (Books) | Every ledger with its Dr/Cr balance, the total row that must tally, and a **Group summary** box that rolls the same rows up to their account groups |
 | **Ledgers** | Create, edit and delete a ledger: group, opening balance, GSTIN, state code. A ledger with entries cannot be deleted, and the screen says why |
-| **Sale / Purchase / Payment / Receipt / Contra / Journal** | One form per voucher type, with a live preview of the double entry before anything is written |
+| **Sale / Credit note / Purchase / Debit note / Receipt / Payment / Contra / Journal** | One form per voucher type, with a live preview of the double entry before anything is written. A credit note is a sale reversed and a debit note is a purchase reversed, so the preview shows the sides the engine will post |
 | **Vouchers** | Everything already posted: a register picker (sale, purchase, payment, receipt, contra, journal, notes), date range, "show cancelled", a search box, the live total, and a cancel box that demands a reason |
 | **Reports** | Trial balance, day book, ledger statement, P&L, balance sheet and GST summary — each with a date range and **CSV / JSON** export. The ledger statement has a **Cash and bank only** box, which is the cash / bank book |
 | **Backup** | Back up now, read the list of backups with sizes, restore (with an automatic safety copy), and "Check my books" |

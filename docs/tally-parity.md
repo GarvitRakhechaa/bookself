@@ -33,7 +33,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Group Summary** | Total per account group | group totals exist inside the trial balance | **cheap** — a grouped view |
 | **Group Vouchers** | Every voucher touching a group | none | **medium** — needs a group-scoped query |
 | **Sales / Purchase / Payment / Receipt / Contra / Journal Register** | The voucher list, filtered by type | Vouchers tab filters by date and searches text, but not by type | **cheap** — `VoucherFilter.kind` already exists |
-| **Debit Note / Credit Note Register** | Same for notes | `VoucherType::CreditNote/DebitNote` exist in the enum, **but there is no posting function and no form** | **medium** |
+| **Debit Note / Credit Note Register** | Same for notes | forms and registers both work: the notes tab posts, the register picker lists them | **have** |
 | **Voucher Clarification** | Tally's "why is this voucher like this" notes | cancellation reason + doctor detail | **cheap** |
 
 ## Voucher types in Tally vs Bookself

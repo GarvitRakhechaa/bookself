@@ -3,19 +3,19 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-26 · **tag:** `v0.3.0` · **tests:** 142
+**Last updated:** 2026-12-26 · **tag:** `v0.3.0` · **tests:** 150
 
 ```
 MVP      [##########] 11 / 11   done
 Polish   [##########]  4 / 4    done
 Stage A  [##########]  3 / 3    registers, group summary, cash / bank book
 Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
-Stage C  [..........]  0 / 2
+Stage C  [##########]  2 / 2    notes post, and they have forms
 Stage D  [..........]  0 / 3
 Stage E  [..........]  0 / 2
 Stage F  [..........]  0 / 4    every one of these needs a decision, not code
 ---------------------------------------------------------------
-OVERALL  20 / 31 milestones   65%     11 patches left, 4 of them gated on a decision
+OVERALL  22 / 31 milestones   71%      9 patches left, 4 of them gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -57,11 +57,14 @@ OVERALL  20 / 31 milestones   65%     11 patches left, 4 of them gated on a deci
 - [x] **Exception reports.** The doctor's checks run with the reload and their failures
       sit on the dashboard, next to the figures they belong to.
 
-## Stage C - the notes actually work (0 / 2)
+## Stage C - the notes actually work (2 / 2)
 
-- [ ] `voucher::credit_note` and `voucher::debit_note` with tests (the sale and purchase
-      rules, reversed). The types already exist; there is no posting function yet.
-- [ ] Credit note and debit note entry forms, and their registers show something.
+- [x] `voucher::credit_note` and `voucher::debit_note` with tests (the sale and purchase
+      rules, reversed), plus `quote_credit_note` / `quote_debit_note`. Eight tests in
+      `tests/notes.rs`; no schema change, and the CRN/DBN series already existed.
+- [x] Credit note and debit note entry forms: a goods form with the note's own reversed
+      preview, posting through the engine, with `Alt+S`. Their registers are the voucher
+      list's register picker, which already carries all eight types.
 
 ## Stage D - more reports (0 / 3)
 
