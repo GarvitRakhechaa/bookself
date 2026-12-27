@@ -1428,6 +1428,101 @@ pub fn post_lines(
     )
 }
 
+/// What a bill remembers besides its legs, read back from the row.
+///
+/// The discount and the round-off are **columns** as well as legs ([`Adjust::round_off`] is
+/// both), which is why [`replay`] has to read them: a replayed bill should print the same
+/// discount line as the bill it came from.
+pub fn adjust_of(conn: &Connection, voucher_id: i64) -> Result<Adjust> {
+    conn.query_row(
+        "SELECT discount_paise, round_off_paise FROM voucher WHERE id = ?1",
+        params![voucher_id],
+        |row| {
+            Ok(Adjust {
+                discount: row.get(0)?,
+                round_off: row.get(1)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| BookselfError::not_found(format!("voucher {voucher_id} not found")))
+}
+
+/// Which way the goods face for a voucher type.
+///
+/// The engine's own directions, read off the typed posters: a sale and a debit note take goods
+/// out, a purchase and a credit note bring them back, and a challan goes out while an order is
+/// only ever inward (and is never replayed by the stock book).
+fn flow_for(kind: VoucherType) -> stock::Flow {
+    match kind {
+        VoucherType::Sale | VoucherType::DebitNote | VoucherType::DeliveryChallan => {
+            stock::Flow::Out
+        }
+        _ => stock::Flow::In,
+    }
+}
+
+/// Post a voucher **exactly as it is written**: its ledger legs by name, its goods by name.
+///
+/// This is the replay door, and it has one caller: the vouchers file ([`crate::vouchers`]). It
+/// re-derives nothing -- the legs are the legs -- so the voucher that comes out of it is the
+/// voucher that went in, paisa for paisa. It does **not** bypass the engine: the writing still
+/// goes through [`insert`], so the two-legs rule, the balance, the financial year, the number
+/// and the stock movement are checked exactly as they are when a shopkeeper presses a button.
+///
+/// `adjust` is carried as **columns only** -- [`insert`] is handed [`Adjust::NONE`] -- because
+/// the round-off leg is already in `lines`, and adding it again would double it.
+#[allow(clippy::too_many_arguments)]
+pub fn replay(
+    conn: &Connection,
+    company: &Company,
+    kind: VoucherType,
+    date: Option<&str>,
+    narration: &str,
+    number: Option<&str>,
+    lines: &[LineInput<'_>],
+    item_lines: &[stock::NewLine<'_>],
+    party: Option<&str>,
+    adjust: Adjust,
+) -> Result<Voucher> {
+    let mut resolved = Vec::with_capacity(lines.len());
+    for line in lines {
+        let ledger = ledger::get(conn, company.id, line.ledger)?;
+        resolved.push(Line {
+            ledger_id: ledger.id,
+            side: line.side,
+            amount: line.amount,
+        });
+    }
+    let items = stock::prepare(conn, company, item_lines, flow_for(kind))?;
+
+    // Only a document is addressed to somebody; on a money voucher the party is one of its
+    // legs, and the column stays empty.
+    let party = party.map(str::trim).filter(|name| !name.is_empty());
+    let party = if kind.is_document() { party } else { None };
+
+    let voucher = insert(
+        conn,
+        company,
+        kind,
+        date,
+        narration,
+        number,
+        &resolved,
+        &items.rows,
+        Adjust::NONE,
+        party,
+    )?;
+
+    if adjust != Adjust::NONE {
+        conn.execute(
+            "UPDATE voucher SET discount_paise = ?1, round_off_paise = ?2 WHERE id = ?3",
+            params![adjust.discount, adjust.round_off, voucher.id],
+        )?;
+    }
+    Ok(voucher)
+}
+
 // ---------------------------------------------------------------------------
 // querying
 // ---------------------------------------------------------------------------

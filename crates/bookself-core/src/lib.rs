@@ -57,6 +57,7 @@ pub mod recurring;
 pub mod reports;
 pub mod stock;
 pub mod voucher;
+pub mod vouchers;
 
 pub use error::{BookselfError, Result};
 pub use models::{Company, Entry, Group, Item, Ledger, LedgerBalance, Side, Voucher, VoucherType};

@@ -1,5 +1,10 @@
 //! Ledger masters: create, edit, delete -- with the engine's guard rails on show.
 //!
+//! The same screen moves a shop's books in and out: `masters-*.json` carries the vocabulary
+//! (the chart, the ledgers, the items) and `vouchers-*.json` carries the transactions. The
+//! picker lists both, and the import sends a file to the right engine by the `format` the
+//! file carries, because a shopkeeper should not have to know which one they downloaded.
+//!
 //! `ledger::update` refuses a group change that would move a used ledger across
 //! natures, and `ledger::delete` refuses while entries exist. The window does not
 //! repeat those rules; it shows the message the engine returned, so there is exactly
@@ -7,6 +12,7 @@
 
 use crate::i18n::{Key, Lang};
 use bookself_core::masters as core_masters;
+use bookself_core::vouchers as core_vouchers;
 use bookself_core::models::{Company, Group, Ledger};
 use bookself_core::{appdirs, dates, ledger, money};
 use eframe::egui;
@@ -77,6 +83,7 @@ impl Masters {
         let mut remove: Option<i64> = None;
         let mut save = false;
         let mut export = false;
+        let mut export_vouchers = false;
         let mut import = false;
         let mut clear = false;
 
@@ -89,10 +96,13 @@ impl Masters {
             if ui.button(lang.t(Key::ActionExportMasters)).clicked() {
                 export = true;
             }
+            if ui.button(lang.t(Key::ActionExportVouchers)).clicked() {
+                export_vouchers = true;
+            }
             ui.separator();
-            ui.label(lang.t(Key::FieldMastersFile));
+            ui.label(lang.t(Key::FieldImportFile));
             if self.files.is_empty() {
-                ui.label(lang.t(Key::MsgNoMastersFile));
+                ui.label(lang.t(Key::MsgNoImportFile));
             } else {
                 let mut pick = self.chosen;
                 let selected = self
@@ -108,7 +118,7 @@ impl Masters {
                         }
                     });
                 self.chosen = pick;
-                if ui.button(lang.t(Key::ActionImportMasters)).clicked() {
+                if ui.button(lang.t(Key::ActionImportFile)).clicked() {
                     import = true;
                 }
             }
@@ -119,20 +129,16 @@ impl Masters {
                 Err(error) => error,
             });
         }
+        if export_vouchers {
+            self.outcome = Some(match write_vouchers(conn, company) {
+                Ok(path) => format!("{} {}", lang.t(Key::MsgExported), path.display()),
+                Err(error) => error,
+            });
+        }
         if import {
             self.outcome = Some(match self.files.get(self.chosen).cloned() {
-                Some(path) => match read_masters(conn, company, &path) {
-                    Ok(outcome) => {
-                        lang.masters_imported(
-                            outcome.ledgers_added,
-                            outcome.ledgers_unchanged,
-                            outcome.items_added,
-                            outcome.items_unchanged,
-                        )
-                    }
-                    Err(error) => error,
-                },
-                None => lang.t(Key::MsgNoMastersFile).to_string(),
+                Some(path) => import_file(conn, company, &path, lang),
+                None => lang.t(Key::MsgNoImportFile).to_string(),
             });
             // The table above is now out of date, and so is the file list.
             self.refresh(conn, company);
@@ -379,7 +385,7 @@ impl Masters {
                 .map(|group| group.name.clone())
                 .unwrap_or_default();
         }
-        self.files = masters_files();
+        self.files = import_files();
         if self.chosen >= self.files.len() {
             self.chosen = 0;
         }
@@ -418,30 +424,76 @@ fn write_masters(conn: &Connection, company: &Company) -> Result<PathBuf, String
     Ok(path)
 }
 
-/// Read a masters file and bring it into the books.
+/// Write the vouchers as JSON into the exports folder beside the books.
 ///
-/// The window does the reading and the engine does the judging: every rule about what may
-/// come in lives in `bookself_core::masters::import`, so the same file behaves the same
-/// way whether it is imported from here or by a script.
-fn read_masters(
-    conn: &Connection,
-    company: &Company,
-    path: &Path,
-) -> Result<core_masters::ImportOutcome, String> {
-    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-    let document = core_masters::Masters::from_json(&text).map_err(|error| error.to_string())?;
-    core_masters::import(conn, company, &document).map_err(|error| error.to_string())
+/// Same folder, same rule: the bytes come from the engine's own document, and writing is the
+/// caller's job -- the engine never touches the disk.
+fn write_vouchers(conn: &Connection, company: &Company) -> Result<PathBuf, String> {
+    let document =
+        core_vouchers::Vouchers::read(conn, company).map_err(|error| error.to_string())?;
+    let json = document.to_json().map_err(|error| error.to_string())?;
+    let folder = appdirs::exports_dir();
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let path = folder.join(document.file_name(&dates::today(), "json"));
+    std::fs::write(&path, json).map_err(|error| error.to_string())?;
+    Ok(path)
 }
 
-/// The name shown in the masters-file picker.
+/// Read whichever file the picker is on and bring it into the books.
+///
+/// The window does the reading and the engine does the judging: every rule about what may
+/// come in lives in `bookself_core::masters::import` and `bookself_core::vouchers::import`,
+/// so the same file behaves the same way whether it is imported from here or by a script.
+/// Which of the two runs is decided by the `format` the file itself carries.
+fn import_file(conn: &Connection, company: &Company, path: &Path, lang: Lang) -> String {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) => return error.to_string(),
+    };
+    let format = match core_vouchers::format_of(&text) {
+        Ok(format) => format,
+        Err(error) => return error.to_string(),
+    };
+
+    if format == core_vouchers::FORMAT {
+        let document = match core_vouchers::Vouchers::from_json(&text) {
+            Ok(document) => document,
+            Err(error) => return error.to_string(),
+        };
+        return match core_vouchers::import(conn, company, &document) {
+            Ok(outcome) => lang.vouchers_imported(
+                outcome.vouchers_imported,
+                outcome.cancelled_imported,
+                outcome.documents_left,
+            ),
+            Err(error) => error.to_string(),
+        };
+    }
+
+    let document = match core_masters::Masters::from_json(&text) {
+        Ok(document) => document,
+        Err(error) => return error.to_string(),
+    };
+    match core_masters::import(conn, company, &document) {
+        Ok(outcome) => lang.masters_imported(
+            outcome.ledgers_added,
+            outcome.ledgers_unchanged,
+            outcome.items_added,
+            outcome.items_unchanged,
+        ),
+        Err(error) => error.to_string(),
+    }
+}
+
+/// The name shown in the import file picker.
 fn file_label(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
-/// The `masters-*.json` files in the exports folder, newest name last.
-fn masters_files() -> Vec<PathBuf> {
+/// The `masters-*.json` and `vouchers-*.json` files in the exports folder, newest name last.
+fn import_files() -> Vec<PathBuf> {
     let folder = appdirs::exports_dir();
     let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
         .map(|entries| {
@@ -454,7 +506,10 @@ fn masters_files() -> Vec<PathBuf> {
                         .unwrap_or(false)
                         && path
                             .file_name()
-                            .map(|name| name.to_string_lossy().starts_with("masters-"))
+                            .map(|name| {
+                                let name = name.to_string_lossy();
+                                name.starts_with("masters-") || name.starts_with("vouchers-")
+                            })
                             .unwrap_or(false)
                 })
                 .collect()

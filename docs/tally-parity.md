@@ -57,9 +57,9 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 |---|---|---|
 | Export → Reports (Current) | CSV + JSON per report | **have** |
 | Export → Masters | a `bookself.masters` JSON document: chart, ledgers, the **stock master**, GSTIN and state codes | **have** |
-| Export → Transactions | none | **medium** — vouchers carry dates, number series and GST, so they get their own format and their own validation |
+| Export → Transactions | a `bookself.vouchers` JSON document: every voucher with its ledger legs and item lines **by name**, its discount and round-off, and its cancellation if it has one | **have** |
 | Import → Masters | the same document back in, through the engine's rules: empty books only, the same shop, the chart from this build, and the items created by `items::create` so no rate is invented | **have** |
-| Import → Transactions | none | **medium** — the other half of the same patch |
+| Import → Transactions | the same document back in, into **empty books of the same shop**, replayed leg for leg through `voucher::replay`; a cancelled voucher arrives cancelled, documents are reported and left behind | **have** |
 | Import → GST Returns | none | **out of scope** |
 | Import → Bank Statement (CSV) | the Bank tab: the CSV is read through its preamble, matched on amount inside a three-day window, and shown as matched / only in the statement / only in the books. **Nothing is posted** | **have** |
 | Import → Bank Statement (PDF) | none | **big** — a PDF is a layout, not data; it needs a rules screen and a decision about guessing |
@@ -72,12 +72,12 @@ can be read against the result. The result, as of **0.9.0**:
 
 - **Stages A, B, C, D and E are done**, and so are the big items of Stage F: Hindi,
   GSTR-1/3B and inventory with orders and delivery challans (`docs/order-scope.md`).
-- **Stage E's second half is open**: masters travel as a document -- chart, ledgers **and now
-  the stock master** -- and they come back in; **vouchers do not yet**, which is the medium
-  piece still on the list.
+- **Stage E is done**: the masters travel as a document -- chart, ledgers and the stock
+  master -- and so do the transactions (`bookself.vouchers`), back in through `voucher::replay`
+  into empty books of the same shop (`docs/vouchers-file-scope.md`).
 - **One Stage F item is still open and stays open until you decide**: AI invoice import
   costs money per page and asks where a shop's bills may be sent (`docs/progress.md`).
-- **Two cheap/medium rows are still open**: a **group vouchers** register and a **reversing
+- **Two cheap rows are still open**: a **group vouchers** register and a **reversing
   journal**. Everything else in the tables above is built.
 
 ## What I would build, in this order
@@ -107,8 +107,8 @@ can be read against the result. The result, as of **0.9.0**:
 10. Masters as JSON, out and in: **done** (`bookself.masters`, exported from the Ledgers
     screen and imported back with the engine's rules), and the document now carries the
     **stock master** as well, because a voucher line names an item. Transactions as JSON are
-    the remaining half -- vouchers carry dates, number series and GST, so they get their own
-    patch and their own validation.
+    the remaining half, and it is built: `bookself.vouchers` carries the transactions and
+    replays them leg for leg (`docs/vouchers-file-scope.md`).
 
 **Stage F — only with a decision**
 11. Hindi UI — done in 0.4: 244 strings in Devanagari, with the font borrowed from the

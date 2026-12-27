@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.9.0` · **tests:** 402
+**Last updated:** 2026-12-27 · **tag:** `v0.9.0` · **tests:** 413
 
 ```
 MVP      [##########] 11 / 11   done
@@ -165,11 +165,13 @@ already posts it today, and names the patch when one is still needed.
       two-legs rule and the preview before posting.
 - [x] **Journal, credit and debit notes** -- **have**: the notes post, and they have forms.
 - [x] **Inventory lines** -- **have**: the `item` master and `voucher_line`, schema **v4**.
-- [ ] **Integration** -- **half, and the better half of it is now in**: masters leave as JSON
-      (`bookself.masters`) and come back in through the engine's rules, and the document now
-      carries the **stock master** (items with their units, HSN, rate, opening quantity and
-      rate, and retired ones retired), because a voucher line names an item. **Vouchers** do
-      not travel yet -- that is the medium piece still on the list.
+- [x] **Integration** -- **done**. The vocabulary travels as `bookself.masters` (chart,
+      ledgers, and the **stock master** with units, HSN, rate, opening quantity and rate, and
+      retired items retired), and the transactions travel as `bookself.vouchers`: every
+      voucher with its legs and its goods by **name**, replayed through
+      `voucher::replay` so the second install's books are the first install's books to the
+      paisa. A cancelled voucher arrives cancelled with its reason; orders and challans are
+      **reported and left behind**, because they hold no money (`docs/vouchers-file-scope.md`).
 - [ ] **Multi-currency (forex)** -- **missing**: needs a currency and a rate on the voucher, and
       a rework of every report that assumes one currency. The largest item on the list.
 - [x] **Recurring vouchers** -- schema **v8**, `docs/recurring-scope.md`, eight tests; the

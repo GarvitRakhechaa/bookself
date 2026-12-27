@@ -23,6 +23,26 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `recurring` table (one table, one index, no rebuild); `docs/recurring-scope.md` records the
   nine decisions, including why "monthly" is thirty days. Eight tests. The screen is next.
 
+- **The vouchers file: the transactions out, and back in.** The masters carried a shop's
+  vocabulary; nothing carried what the shop *did* with it. `bookself.vouchers` is that file:
+  every voucher with its type, number, date and narration, its **ledger legs by name** with
+  their side and amount, its **item lines by name** with a positive quantity and rate, the
+  bill's discount and round-off, and -- when it was cancelled -- when and why. It comes back
+  through the new `voucher::replay`, which **re-derives nothing**: the legs are the legs, so a
+  sale of 1,000 on the old machine is a sale of 1,000 on the new one, not a sale this build
+  would have calculated differently today. The engine still decides -- the two-legs rule, the
+  balance, the financial year, the number and the stock movement all go through `insert`, and
+  a ledger or an item the target does not have is refused by name. Three rules are deliberate:
+  **empty books only, and the same shop** (a number means what it means because nothing else
+  has it), **a cancelled voucher arrives cancelled** with its reason so the audit trail travels
+  with the books, and **orders and challans are reported and left behind** -- they hold no
+  money, and a half-billed challan would move the same goods twice. The bill's
+  `discount_paise` and `round_off_paise` travel as **columns**, so a replayed bill prints the
+  same discount line without the round-off leg being written twice. The Ledger masters screen
+  has an **Export vouchers (JSON)** button and **one** picker for both files; the import reads
+  the file's own `format` field and sends it to the right engine, so nobody has to know which
+  button a downloaded file wants. `docs/vouchers-file-scope.md` records the seven decisions.
+  Eleven tests -- nine of them round-tripping real books paisa for paisa.
 - **The stock master in the masters file.** A masters document carried the chart of accounts
   and its ledgers, which left a hole: a voucher line names an **item**, so a shop that moved
   its masters to a second install arrived with a vocabulary that could not describe its own

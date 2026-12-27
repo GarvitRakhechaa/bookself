@@ -463,9 +463,12 @@ fn tidy(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|text| !text.is_empty())
 }
 
-/// The file must be about this shop: a masters document moved into the wrong company
-/// would read every future voucher against another state's rules.
-fn same_shop(company: &Company, file: &MastersCompany) -> Result<()> {
+/// The file must be about this shop: a document moved into the wrong company would read
+/// every future voucher against another state's rules.
+///
+/// Shared with [`crate::vouchers`], which carries the same company block and needs the same
+/// four checks -- one place for the rule, so the two files cannot drift.
+pub(crate) fn same_shop(company: &Company, file: &MastersCompany) -> Result<()> {
     if !company.name.trim().eq_ignore_ascii_case(file.name.trim()) {
         return Err(BookselfError::validation(format!(
             "this file is for {:?}, not {:?}",

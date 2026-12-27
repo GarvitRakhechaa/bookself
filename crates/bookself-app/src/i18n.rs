@@ -193,9 +193,10 @@ strings! {
     HeadingLedgerForm => "Edit ledger",
     ActionNewLedger => "New ledger",
     ActionExportMasters => "Export masters (JSON)",
-    ActionImportMasters => "Import masters (JSON)",
-    FieldMastersFile => "Masters file",
-    MsgNoMastersFile => "No masters file in the exports folder",
+    ActionExportVouchers => "Export vouchers (JSON)",
+    ActionImportFile => "Import the chosen JSON",
+    FieldImportFile => "Import file",
+    MsgNoImportFile => "No JSON file in the exports folder",
     ActionEdit => "Edit",
     ActionDelete => "Delete",
     ActionSave => "Save",
@@ -580,9 +581,10 @@ hindi! {
     HeadingLedgerForm => "खाता संपादित करें",
     ActionNewLedger => "नया खाता",
     ActionExportMasters => "मास्टर निर्यात (JSON)",
-    ActionImportMasters => "मास्टर आयात (JSON)",
-    FieldMastersFile => "मास्टर फ़ाइल",
-    MsgNoMastersFile => "exports फ़ोल्डर में कोई मास्टर फ़ाइल नहीं",
+    ActionExportVouchers => "वाउचर निर्यात (JSON)",
+    ActionImportFile => "चुनी हुई JSON आयात करें",
+    FieldImportFile => "आयात फ़ाइल",
+    MsgNoImportFile => "exports फ़ोल्डर में कोई JSON फ़ाइल नहीं",
     ActionEdit => "संपादित करें",
     ActionDelete => "हटाएँ",
     ActionSave => "सहेजें",
@@ -920,6 +922,31 @@ impl Lang {
                  {items_added} वस्तुएँ नई, {items_unchanged} पहले से मौजूद"
             ),
         }
+    }
+
+    /// "Vouchers imported: 12 posted, 1 cancelled; 2 documents left behind."
+    ///
+    /// The documents are named out loud rather than hidden: they hold no money, but a shop
+    /// that expected its challans to arrive should hear that they did not.
+    pub fn vouchers_imported(
+        self,
+        posted: usize,
+        cancelled: usize,
+        documents_left: usize,
+    ) -> String {
+        let mut text = match self {
+            Lang::En => format!("Vouchers imported: {posted} posted, {cancelled} cancelled"),
+            Lang::Hi => format!("वाउचर आयात हुए: {posted} दर्ज, {cancelled} रद्द"),
+        };
+        if documents_left > 0 {
+            text.push_str(&match self {
+                Lang::En => format!(
+                    "; {documents_left} documents left behind (paper in flight)"
+                ),
+                Lang::Hi => format!("; {documents_left} दस्तावेज़ यहीं रह गए (कागज़, पैसा नहीं)"),
+            });
+        }
+        text
     }
 
     /// "Statement read: 3 lines, 5,000.00 in, 1,259.00 out."
