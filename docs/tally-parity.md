@@ -92,8 +92,8 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 **Stage F — only with a decision**
 11. Hindi UI — done in 0.4: 244 strings in Devanagari, with the font borrowed from the
     machine instead of bundled.
-12. GSTR-1/3B — the engine is in (`gstr1.rs`, `gstr3b.rs`, 26 tests, decisions in
-    `docs/gstr1-scope.md`); the Reports screen and the Hindi strings are next.
+12. GSTR-1/3B — done: `gstr1.rs` and `gstr3b.rs` in the engine, the returns screen in the
+    window, decisions recorded in `docs/gstr1-scope.md`.
 13. Inventory and orders (4–6 patches) — a subsystem, not a screen.
 14. AI invoice import (4+ patches) — external service, cost, privacy. (Bank statements
     now reconcile against a ledger; it is the import that needs the decision.)
@@ -104,7 +104,7 @@ The beta scope (`docs/beta-scope.md`) lists eleven P0 items. All eleven are buil
 company setup, multi-company, ledger masters, six voucher types with GST and live
 preview, cancel with reason, nine reports, CSV/JSON export, backup/restore/doctor,
 settings, a per-user Windows installer, a crash log, bank reconciliation against a ledger,
-and a Hindi window — 228 tests, `v0.5.0` tagged.
+and a Hindi window — 230 tests, `v0.5.0` tagged.
 
 That is a usable MVP for a small trader who keeps books on one machine. Stages A–C add
 the parts of Tally a shopkeeper notices first; D–E make it a serious tool; F is a

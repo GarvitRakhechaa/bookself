@@ -15,8 +15,9 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting used and the one that reproduces the tax legs wins. Both refuse to write a file
   whose own tax does not equal the GST summary's, to the paisa, and both leave out what the
   books cannot express (HSN, reverse charge, amendments, exports, advances) rather than
-  inventing a zero. No screen yet: the Reports tab and the Hindi strings are the next patch.
-  Twenty-six tests.
+  inventing a zero. The window has the screen behind `Ctrl+8`: a month field that defaults
+  to this month, one button that builds both returns, the numbers on screen, three export
+  buttons, and the engine's notes underneath -- in English or Hindi. Twenty-eight tests.
 
 ## [0.5.0] - 2026-12-27
 

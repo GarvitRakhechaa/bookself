@@ -59,7 +59,7 @@ Every number on screen comes from `bookself-core`. The window never computes mon
 |---|---|
 | `F1` | Show or hide the shortcut list |
 | `Esc` | Close that list |
-| `Ctrl+1` … `Ctrl+7` | Jump to Dashboard, Books, Vouchers, Reports, Backup, Settings, Bank |
+| `Ctrl+1` … `Ctrl+8` | Jump to Dashboard, Books, Vouchers, Reports, Backup, Settings, Bank, Returns |
 | `Ctrl+N` | Start a new voucher |
 | `Alt+S` | Post the voucher you are filling in |
 
@@ -128,8 +128,8 @@ throwaway demo books in `%TEMP%`.
 ### Run the tests
 
 ```bash
-cargo test                       # 227 tests: engine + app strings, no window
-cargo test --workspace --all-features   # 228 tests: adds the crash-log test
+cargo test                       # 228 tests: engine + app strings, no window
+cargo test --workspace --all-features   # 230 tests: adds the crash-log test
 ```
 
 The one extra test needs the `gui` feature, because it lives in the code the window
@@ -196,8 +196,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 
 | Command | What it does |
 |---|---|
-| `cargo test` | All engine tests (227) |
-| `cargo test --workspace --all-features` | Everything, including the window's test (228) |
+| `cargo test` | All engine tests (228) |
+| `cargo test --workspace --all-features` | Everything, including the window's test (230) |
 | `cargo test money` | Only the money suite (substring match) |
 | `cargo test -- --nocapture` | Show `println!` output |
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Lints as errors, exactly as CI |

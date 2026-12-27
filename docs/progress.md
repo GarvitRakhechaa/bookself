@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.5.0` · **tests:** 228
+**Last updated:** 2026-12-27 · **tag:** `v0.5.0` · **tests:** 230
 
 ```
 MVP      [##########] 11 / 11   done
@@ -13,9 +13,9 @@ Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
 Stage C  [##########]  2 / 2    notes post, and they have forms
 Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
-Stage F  [####......]  2 / 5    bank statements and Hindi; the rest needs a decision
+Stage F  [#####.....]  3 / 5    bank statements, Hindi and the returns; inventory is next
 ---------------------------------------------------------------
-OVERALL  29 / 32 milestones   90%      3 patches left, every one of them gated on a decision
+OVERALL  30 / 32 milestones   94%      2 patches left, both of them gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -90,7 +90,7 @@ OVERALL  29 / 32 milestones   90%      3 patches left, every one of them gated o
       `tests/masters_import.rs`. Transactions as JSON are still out of scope: vouchers
       bring dates, numbers and GST that deserve their own decision.
 
-## Stage F - what is left (2 / 5)
+## Stage F - what is left (3 / 5)
 
 - [x] **Hindi UI** (one patch, not two: the table and the switch came together). 244
       strings in Devanagari in an exhaustive table, a picker on the Settings screen, and the
@@ -100,12 +100,15 @@ OVERALL  29 / 32 milestones   90%      3 patches left, every one of them gated o
       keeps egui's face. No font on the machine means the Hindi option waits, switched off,
       with the reason on screen. Five tests for the font lookup, one for the language codes,
       and the string tests walk both tables now.
-- [ ] **GSTR-1 / GSTR-3B** — *the engine half is in, the screen is next.* `gstr1.rs` writes
-      the offline tool's JSON (Tables 4A, 5A, 7, 8, 9B, 13) and `gstr3b.rs` writes the
-      worksheet (3.1(a), 3.1(c), 3.2, 4A(5)); both refuse to write anything when their own
-      tax does not equal the GST summary's to the paisa. Twenty-six tests. The six scope
-      decisions are recorded in `docs/gstr1-scope.md`. Still to do: the Reports screen, the
-      month picker and the Hindi strings.
+- [x] **GSTR-1 / GSTR-3B.** `gstr1.rs` writes the offline tool's JSON (Tables 4A, 5A, 7, 8,
+      9B, 13) and `gstr3b.rs` writes the worksheet (3.1(a), 3.1(c), 3.2, 4A(5)); both
+      refuse to write anything when their own tax does not equal the GST summary's, to the
+      paisa. The window has the screen -- a month field that defaults to this month, one
+      Build button that makes both, three export buttons, and the notes from the engine
+      underneath -- with the strings in both languages (`Ctrl+8`). Twenty-six engine tests
+      plus two for the screen's naming, and the six scope decisions are recorded in
+      `docs/gstr1-scope.md`. What is still absent is deliberate: Table 12 needs the item
+      master, and amendments, exports, advances, reverse charge and TDS stay out.
 - [ ] **Inventory and order documents** (4-6 patches). A subsystem: stock ledgers, order
       and delivery documents, a valuation method.
 - [x] **Bank statement, read and reconciled** (the half of the old fourth item that needs
