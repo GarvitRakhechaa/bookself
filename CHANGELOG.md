@@ -8,6 +8,11 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Registers:** the voucher list has a register picker -- sale, purchase, payment,
+  receipt, contra, journal, credit note, debit note -- and the engine filters by type, so
+  the title reads "Sale register", the page holds that register's vouchers, and the count
+  and live total are the register's own. No new engine code: `VoucherFilter.kind`
+  already existed.
 - **Three usability fixes:** the reports tab opens on the year so far (financial year
   start to today) instead of a blank range, the voucher list has a search box that
   filters by number, narration or type without a database round trip, and the window

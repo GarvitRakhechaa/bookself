@@ -31,6 +31,10 @@ pub struct Vouchers {
     include_cancelled: bool,
     /// Free text: a voucher number, a narration, or a type. Never reaches the database.
     search: String,
+    /// The register: one voucher type, or `None` for every voucher in the range. This one
+    /// does reach the database -- `voucher::summaries` filters by kind, so the 500-row page
+    /// is the register's page, not a page of everything.
+    kind: Option<VoucherType>,
     rows: Vec<VoucherSummary>,
     selected: Option<i64>,
     reason: String,
@@ -47,6 +51,7 @@ impl Vouchers {
             to: String::new(),
             include_cancelled: false,
             search: String::new(),
+            kind: None,
             rows: Vec::new(),
             selected: None,
             reason: String::new(),
@@ -82,8 +87,14 @@ impl Vouchers {
 
         let mut cancelled_one = false;
 
+        // A register is the same list with one voucher type kept, so the title says which
+        // one: "Sale register", the way a shopkeeper reads it off Tally.
+        let title = match self.kind {
+            Some(kind) => format!("{} {}", type_label(kind, lang), lang.t(Key::FieldRegister)),
+            None => lang.t(Key::NavVouchers).to_string(),
+        };
         ui.horizontal(|ui| {
-            ui.heading(lang.t(Key::NavVouchers));
+            ui.heading(title);
             ui.separator();
             ui.label(lang.t(Key::FieldDateFrom));
             if ui
@@ -118,6 +129,30 @@ impl Vouchers {
             }
         });
         ui.horizontal(|ui| {
+            ui.label(lang.t(Key::FieldRegister));
+            let current = match self.kind {
+                Some(kind) => type_label(kind, lang),
+                None => lang.t(Key::OptionAllTypes),
+            };
+            egui::ComboBox::from_id_salt("voucher-register")
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_value(&mut self.kind, None, lang.t(Key::OptionAllTypes))
+                        .clicked()
+                    {
+                        self.dirty = true;
+                    }
+                    for kind in VoucherType::ALL {
+                        if ui
+                            .selectable_value(&mut self.kind, Some(kind), type_label(kind, lang))
+                            .clicked()
+                        {
+                            self.dirty = true;
+                        }
+                    }
+                });
+            ui.separator();
             ui.label(lang.t(Key::FieldSearch));
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
@@ -138,7 +173,11 @@ impl Vouchers {
         let mut selected = self.selected;
 
         if rows.is_empty() {
-            ui.label(lang.t(Key::MsgNoVouchers));
+            if self.kind.is_some() {
+                ui.label(lang.t(Key::MsgNoRegister));
+            } else {
+                ui.label(lang.t(Key::MsgNoVouchers));
+            }
         } else if shown.is_empty() {
             ui.label(lang.t(Key::MsgNoMatch));
         } else {
@@ -273,7 +312,7 @@ impl Vouchers {
         let from = optional(&self.from);
         let to = optional(&self.to);
         let filter = VoucherFilter {
-            kind: None,
+            kind: self.kind,
             date_from: from.as_deref(),
             date_to: to.as_deref(),
             limit: Some(PAGE),
