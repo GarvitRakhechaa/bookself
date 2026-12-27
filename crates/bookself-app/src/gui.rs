@@ -7,6 +7,7 @@
 
 use crate::entry::{Entry, Kind};
 use crate::i18n::{Key, Lang};
+use crate::reportview::ReportView;
 use crate::vouchers::Vouchers;
 use bookself_core::models::{Company, Group, Ledger};
 use bookself_core::reports::TrialBalance;
@@ -36,6 +37,8 @@ enum Screen {
     Entry,
     /// The voucher list: what is already in them, and the cancel box.
     Vouchers,
+    /// The reports: what the books add up to, and the export buttons.
+    Reports,
 }
 
 struct Books {
@@ -56,6 +59,7 @@ struct Books {
     screen: Screen,
     entry: Entry,
     vouchers: Vouchers,
+    reports: ReportView,
 }
 
 impl Books {
@@ -80,6 +84,7 @@ impl Books {
             screen: Screen::Books,
             entry: Entry::new(),
             vouchers: Vouchers::new(),
+            reports: ReportView::new(),
         };
         match db::init(&books.path) {
             Ok(conn) => {
@@ -260,6 +265,12 @@ impl Books {
             {
                 self.screen = Screen::Vouchers;
             }
+            if ui
+                .selectable_label(self.screen == Screen::Reports, lang.t(Key::NavReports))
+                .clicked()
+            {
+                self.screen = Screen::Reports;
+            }
             ui.separator();
             for kind in Kind::ALL {
                 let showing = self.screen == Screen::Entry && self.entry.kind() == kind;
@@ -419,6 +430,12 @@ impl eframe::App for Books {
                     };
                     if cancelled {
                         self.reload();
+                    }
+                }
+                Screen::Reports => {
+                    if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
+                    {
+                        self.reports.ui(ui, conn, &company, self.lang);
                     }
                 }
                 Screen::Books => {

@@ -8,6 +8,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Reports screen with CSV and JSON export (M3.1)** — a "Reports" tab picks any of the
+  six reports, takes a date range (and a ledger for the ledger statement) and draws the
+  result as a table: trial balance with its Dr/Cr totals, day book, ledger statement with
+  opening and closing, profit and loss, balance sheet with its balance check, and the GST
+  summary with net payable or credit carried forward. Each section shows its figure the
+  way the CSV writes it, and the export buttons write `%APPDATA%\Bookself\exports\
+  <report>-<date>.csv|json` and print the path.
 - **One request, one report** — `export::ReportKind`, `export::ReportRequest` and
   `export::build` turn "trial balance from April to December" into the report itself, so
   the window, the terminal and the CSV cannot disagree about which date lands where.

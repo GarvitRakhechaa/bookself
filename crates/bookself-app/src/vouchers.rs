@@ -273,7 +273,7 @@ impl Default for Vouchers {
 }
 
 /// The type column, in the same words as the entry tabs.
-fn type_label(kind: VoucherType, lang: Lang) -> &'static str {
+pub(crate) fn type_label(kind: VoucherType, lang: Lang) -> &'static str {
     match kind {
         VoucherType::Sale => lang.t(Key::NavSale),
         VoucherType::Purchase => lang.t(Key::NavPurchase),

@@ -26,3 +26,7 @@ pub mod entry;
 /// voided instead of deleted.
 #[cfg(feature = "gui")]
 pub mod vouchers;
+
+/// The reports screen: pick a report, read it, export it as CSV or JSON.
+#[cfg(feature = "gui")]
+pub mod reportview;
