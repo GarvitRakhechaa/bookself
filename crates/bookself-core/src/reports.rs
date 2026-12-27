@@ -477,3 +477,209 @@ pub fn side_label(net: i64) -> (&'static str, i64) {
 pub fn is_debit(side: Side) -> bool {
     side == Side::Debit
 }
+
+// ---------------------------------------------------------------------------
+// Ratios: what the trial balance means, in six numbers
+// ---------------------------------------------------------------------------
+
+/// Which ratio a row is. The engine names it; the window words it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RatioKey {
+    GrossMargin,
+    NetMargin,
+    CurrentRatio,
+    QuickRatio,
+    DebtorDays,
+    CreditorDays,
+}
+
+impl RatioKey {
+    /// Every ratio, in the order the screen reads them.
+    pub const ALL: [RatioKey; 6] = [
+        RatioKey::GrossMargin,
+        RatioKey::NetMargin,
+        RatioKey::CurrentRatio,
+        RatioKey::QuickRatio,
+        RatioKey::DebtorDays,
+        RatioKey::CreditorDays,
+    ];
+
+    /// Stable identifier: what the JSON carries and the i18n table labels.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::GrossMargin => "gross_margin",
+            Self::NetMargin => "net_margin",
+            Self::CurrentRatio => "current_ratio",
+            Self::QuickRatio => "quick_ratio",
+            Self::DebtorDays => "debtor_days",
+            Self::CreditorDays => "creditor_days",
+        }
+    }
+
+    /// The words a CSV gets. The window uses [`RatioKey::name`] and its own table.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::GrossMargin => "Gross margin",
+            Self::NetMargin => "Net margin",
+            Self::CurrentRatio => "Current ratio",
+            Self::QuickRatio => "Quick ratio",
+            Self::DebtorDays => "Debtor days",
+            Self::CreditorDays => "Creditor days",
+        }
+    }
+
+    /// How the number is read.
+    pub fn unit(self) -> RatioUnit {
+        match self {
+            Self::GrossMargin | Self::NetMargin => RatioUnit::Percent,
+            Self::CurrentRatio | Self::QuickRatio => RatioUnit::Times,
+            Self::DebtorDays | Self::CreditorDays => RatioUnit::Days,
+        }
+    }
+}
+
+/// How a ratio's number is read: a percentage in basis points (1,800 = 18.00%), a
+/// multiple in hundredths (203 = 2.03), or a count of days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RatioUnit {
+    Percent,
+    Times,
+    Days,
+}
+
+/// One ratio, with the two figures it came from so a shopkeeper can check it by hand.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RatioItem {
+    pub key: RatioKey,
+    pub unit: RatioUnit,
+    /// The number, already rounded. `None` when the divisor was zero: "not computable"
+    /// is honest, a fake zero is not.
+    pub value: Option<i64>,
+    pub numerator: i64,
+    pub denominator: i64,
+}
+
+/// Six ratios over a period.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ratios {
+    pub period_start: String,
+    pub period_end: String,
+    pub items: Vec<RatioItem>,
+}
+
+/// Round `num * scale / den` to the nearest whole number, or `None` when `den` is zero.
+fn scaled(num: i64, den: i64, scale: i64) -> Option<i64> {
+    if den == 0 {
+        return None;
+    }
+    let num = i128::from(num) * i128::from(scale);
+    let den = i128::from(den);
+    let negative = (num < 0) != (den < 0);
+    let magnitude = (num.abs() + den.abs() / 2) / den.abs();
+    let magnitude = i64::try_from(magnitude).unwrap_or(i64::MAX);
+    Some(if negative { -magnitude } else { magnitude })
+}
+
+/// The groups that make up working capital. The chart is flat, so the roll-up is a list
+/// of names rather than a walk up a tree.
+const CURRENT_ASSET_GROUPS: [&str; 5] = [
+    "Cash-in-Hand",
+    "Bank Accounts",
+    "Sundry Debtors",
+    "Stock-in-Hand",
+    "Loans & Advances (Asset)",
+];
+const CURRENT_LIABILITY_GROUPS: [&str; 4] = [
+    "Sundry Creditors",
+    "Duties & Taxes",
+    "Provisions",
+    "Bank OD A/c",
+];
+
+/// Six ratios, read off the profit and loss account and the balance sheet.
+///
+/// Nothing here is a new source of truth: sales and purchases are the period's movement
+/// on the sales and purchase groups, working capital is the closing balance of the groups
+/// above, and the profit is [`profit_and_loss`]'s own. A divisor of zero gives `None`,
+/// which the screen prints as a dash instead of inventing a number.
+pub fn ratios(
+    conn: &Connection,
+    company: &Company,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<Ratios> {
+    let pnl = profit_and_loss(conn, company, date_from, date_to)?;
+    let start = pnl.period_start.clone();
+    let end = pnl.period_end.clone();
+    let balances = ledger_balances(conn, company.id, Some(&start), Some(&end), false)?;
+    let sheet = balance_sheet(conn, company, Some(&end))?;
+
+    let movement = |group: &str| -> i64 {
+        balances
+            .iter()
+            .filter(|balance| balance.group_name == group)
+            .map(|balance| match balance.nature.as_str() {
+                "income" => balance.credit_movement(),
+                _ => balance.debit_movement(),
+            })
+            .sum()
+    };
+    let sales = movement("Sales Accounts");
+    let purchases = movement("Purchase Accounts");
+
+    let closing = |group: &str| -> i64 {
+        sheet
+            .assets
+            .iter()
+            .chain(sheet.liabilities.iter())
+            .filter(|balance| balance.group_name == group)
+            .map(|balance| balance.net())
+            .sum()
+    };
+    let current_assets: i64 = CURRENT_ASSET_GROUPS
+        .iter()
+        .map(|group| closing(group))
+        .sum();
+    let current_liabilities: i64 = -CURRENT_LIABILITY_GROUPS
+        .iter()
+        .map(|group| closing(group))
+        .sum::<i64>();
+    let stock = closing("Stock-in-Hand");
+    let receivables = closing(crate::chart::GROUP_DEBTORS);
+    let payables = -closing(crate::chart::GROUP_CREDITORS);
+    let profit = pnl.profit();
+
+    let item = |key: RatioKey, numerator: i64, denominator: i64| -> RatioItem {
+        let (scale, unit) = match key.unit() {
+            RatioUnit::Percent => (10_000, RatioUnit::Percent),
+            RatioUnit::Times => (100, RatioUnit::Times),
+            RatioUnit::Days => (365, RatioUnit::Days),
+        };
+        RatioItem {
+            key,
+            unit,
+            value: scaled(numerator, denominator, scale),
+            numerator,
+            denominator,
+        }
+    };
+
+    Ok(Ratios {
+        period_start: start,
+        period_end: end,
+        items: vec![
+            item(RatioKey::GrossMargin, sales - purchases, sales),
+            item(RatioKey::NetMargin, profit, sales),
+            item(RatioKey::CurrentRatio, current_assets, current_liabilities),
+            item(
+                RatioKey::QuickRatio,
+                current_assets - stock,
+                current_liabilities,
+            ),
+            item(RatioKey::DebtorDays, receivables, sales),
+            item(RatioKey::CreditorDays, payables, purchases),
+        ],
+    })
+}

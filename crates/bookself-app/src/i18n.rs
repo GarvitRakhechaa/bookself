@@ -62,6 +62,17 @@ strings! {
     ReportProfitAndLoss => "Profit and loss",
     ReportBalanceSheet => "Balance sheet",
     ReportGstSummary => "GST summary",
+    ReportRatios => "Ratios",
+
+    RatioGrossMargin => "Gross margin",
+    RatioNetMargin => "Net margin",
+    RatioCurrentRatio => "Current ratio",
+    RatioQuickRatio => "Quick ratio",
+    RatioDebtorDays => "Debtor days",
+    RatioCreditorDays => "Creditor days",
+    ColumnRatio => "Ratio",
+    ColumnValue => "Value",
+    ColumnFigures => "Figures",
     ReportUnknown => "Report",
 
     ColumnDate => "Date",
@@ -263,6 +274,7 @@ pub const REPORT_KINDS: &[&str] = &[
     "profit_and_loss",
     "balance_sheet",
     "gst_summary",
+    "ratios",
 ];
 
 impl Lang {
@@ -278,7 +290,21 @@ impl Lang {
             "profit_and_loss" => self.t(Key::ReportProfitAndLoss),
             "balance_sheet" => self.t(Key::ReportBalanceSheet),
             "gst_summary" => self.t(Key::ReportGstSummary),
+            "ratios" => self.t(Key::ReportRatios),
             _ => self.t(Key::ReportUnknown),
+        }
+    }
+
+    /// A ratio's own words, keyed by [`bookself_core::reports::RatioKey::name`].
+    pub fn ratio(self, key: &str) -> &'static str {
+        match key {
+            "gross_margin" => self.t(Key::RatioGrossMargin),
+            "net_margin" => self.t(Key::RatioNetMargin),
+            "current_ratio" => self.t(Key::RatioCurrentRatio),
+            "quick_ratio" => self.t(Key::RatioQuickRatio),
+            "debtor_days" => self.t(Key::RatioDebtorDays),
+            "creditor_days" => self.t(Key::RatioCreditorDays),
+            _ => self.t(Key::RatioGrossMargin),
         }
     }
 }

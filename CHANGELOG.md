@@ -8,6 +8,11 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Ratios:** a seventh report -- gross margin, net margin, current ratio, quick ratio,
+  debtor days and creditor days -- read off the profit and loss account and the balance
+  sheet, with the two figures behind each number so it can be checked by hand. A ratio
+  with no divisor is blank, not zero. Exported like the others (CSV `Ratio,Value,Unit`,
+  JSON with `"kind": "ratios"`). Five new tests in `tests/ratios.rs`.
 - **Credit note and debit note entry screens:** two new tabs, each a goods form with the
   party, the taxable value, a GST rate and a place of supply, previewing the note's own
   reversed legs (`Credit note` shows Sales **Dr** and the output tax **Dr**) and posting

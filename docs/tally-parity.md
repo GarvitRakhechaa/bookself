@@ -17,7 +17,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Day Book** | All vouchers for a day | Reports tab | **have** |
 | **Dashboard** | Counters, cash/bank, profit | `reports::snapshot` exists, **no screen** | **cheap** |
 | **GST Summary** | Output vs input, net payable | Reports tab | **have** |
-| **Ratio Analysis** | Gross margin, current ratio, etc. | none | **medium** |
+| **Ratio Analysis** | Gross margin, net margin, current/quick ratio, debtor and creditor days | a report of its own | **have** |
 | **Cash Flow** | Cash movement by activity | none | **medium** |
 | **Funds Flow** | Sources and uses of funds | none | **medium** |
 | **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | only the internal GST summary | **out of scope** |

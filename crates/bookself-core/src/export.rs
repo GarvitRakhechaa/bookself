@@ -14,7 +14,8 @@ use crate::error::{BookselfError, Result};
 use crate::models::{Company, LedgerBalance, Side, Voucher};
 use crate::money;
 use crate::reports::{
-    self, side_label, BalanceSheet, GstSummary, LedgerStatement, ProfitAndLoss, TrialBalance,
+    self, side_label, BalanceSheet, GstSummary, LedgerStatement, ProfitAndLoss, Ratios,
+    TrialBalance,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -32,6 +33,7 @@ pub enum Report {
     ProfitAndLoss(ProfitAndLoss),
     BalanceSheet(BalanceSheet),
     GstSummary(GstSummary),
+    Ratios(Ratios),
 }
 
 impl Report {
@@ -45,6 +47,7 @@ impl Report {
             Self::ProfitAndLoss(_) => "profit_and_loss",
             Self::BalanceSheet(_) => "balance_sheet",
             Self::GstSummary(_) => "gst_summary",
+            Self::Ratios(_) => "ratios",
         }
     }
 
@@ -57,6 +60,7 @@ impl Report {
             Self::ProfitAndLoss(pnl) => profit_and_loss_csv(pnl),
             Self::BalanceSheet(sheet) => balance_sheet_csv(sheet),
             Self::GstSummary(gst) => gst_summary_csv(gst),
+            Self::Ratios(ratios) => ratios_csv(ratios),
         }
     }
 
@@ -74,6 +78,7 @@ impl Report {
             Self::ProfitAndLoss(pnl) => serde_json::to_value(pnl),
             Self::BalanceSheet(sheet) => serde_json::to_value(sheet),
             Self::GstSummary(gst) => serde_json::to_value(gst),
+            Self::Ratios(ratios) => serde_json::to_value(ratios),
         }
         .map_err(json_error)?;
         let envelope = Envelope {
@@ -343,6 +348,45 @@ fn gst_summary_csv(gst: &GstSummary) -> String {
     out
 }
 
+/// Ratios as a small table: the ratio, its number, its unit and the two figures it came
+/// from. A ratio that could not be computed is an empty value, not a zero.
+fn ratios_csv(ratios: &Ratios) -> String {
+    let mut out = String::new();
+    out.push_str(&row(&[
+        "Ratio",
+        "Value",
+        "Unit",
+        "Numerator",
+        "Denominator",
+    ]));
+    for item in &ratios.items {
+        let unit = match item.unit {
+            reports::RatioUnit::Percent => "%",
+            reports::RatioUnit::Times => "x",
+            reports::RatioUnit::Days => "days",
+        };
+        out.push_str(&row(&[
+            item.key.label(),
+            &decimal(item),
+            unit,
+            &money::format_plain(item.numerator.abs()),
+            &money::format_plain(item.denominator.abs()),
+        ]));
+    }
+    out
+}
+
+/// A ratio's number as a spreadsheet reads it: `60.00` for a percentage, `2.03` for a
+/// multiple, a plain `431` for a count of days, and an empty cell when it could not be
+/// computed.
+fn decimal(item: &reports::RatioItem) -> String {
+    match (item.unit, item.value) {
+        (_, None) => String::new(),
+        (reports::RatioUnit::Days, Some(days)) => days.to_string(),
+        (_, Some(value)) => money::format_plain(value),
+    }
+}
+
 /// A ledger balance as `(Dr|Cr, amount)`, for callers that want the same convention
 /// the on-screen reports use.
 pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
@@ -353,7 +397,7 @@ pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
 // one request, one report: the seam every caller shares
 // ---------------------------------------------------------------------------
 
-/// The six reports a user can ask for by name.
+/// The seven reports a user can ask for by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportKind {
     TrialBalance,
@@ -362,17 +406,19 @@ pub enum ReportKind {
     ProfitAndLoss,
     BalanceSheet,
     GstSummary,
+    Ratios,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 6] = [
+    pub const ALL: [ReportKind; 7] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
         ReportKind::ProfitAndLoss,
         ReportKind::BalanceSheet,
         ReportKind::GstSummary,
+        ReportKind::Ratios,
     ];
 
     /// Stable identifier: the same string [`Report::kind`] produces, and the same one
@@ -385,6 +431,7 @@ impl ReportKind {
             Self::ProfitAndLoss => "profit_and_loss",
             Self::BalanceSheet => "balance_sheet",
             Self::GstSummary => "gst_summary",
+            Self::Ratios => "ratios",
         }
     }
 
@@ -460,6 +507,12 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             request.date_to,
         )?)),
         ReportKind::GstSummary => Ok(Report::GstSummary(reports::gst_summary(
+            conn,
+            company,
+            request.date_from,
+            request.date_to,
+        )?)),
+        ReportKind::Ratios => Ok(Report::Ratios(reports::ratios(
             conn,
             company,
             request.date_from,

@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-26 · **tag:** `v0.3.0` · **tests:** 150
+**Last updated:** 2026-12-26 · **tag:** `v0.3.0` · **tests:** 155
 
 ```
 MVP      [##########] 11 / 11   done
@@ -11,11 +11,11 @@ Polish   [##########]  4 / 4    done
 Stage A  [##########]  3 / 3    registers, group summary, cash / bank book
 Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
 Stage C  [##########]  2 / 2    notes post, and they have forms
-Stage D  [..........]  0 / 3
+Stage D  [###.......]  1 / 3    ratios done, cash flow and funds flow next
 Stage E  [..........]  0 / 2
 Stage F  [..........]  0 / 4    every one of these needs a decision, not code
 ---------------------------------------------------------------
-OVERALL  22 / 31 milestones   71%      9 patches left, 4 of them gated on a decision
+OVERALL  23 / 31 milestones   74%      8 patches left, 4 of them gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -66,9 +66,10 @@ OVERALL  22 / 31 milestones   71%      9 patches left, 4 of them gated on a deci
       preview, posting through the engine, with `Alt+S`. Their registers are the voucher
       list's register picker, which already carries all eight types.
 
-## Stage D - more reports (0 / 3)
+## Stage D - more reports (1 / 3)
 
-- [ ] Ratio analysis
+- [x] Ratio analysis: six ratios with their figures, a blank where the divisor is zero,
+      and the usual CSV/JSON export.
 - [ ] Cash flow
 - [ ] Funds flow
 

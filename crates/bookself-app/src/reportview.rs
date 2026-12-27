@@ -11,7 +11,7 @@ use crate::vouchers::type_label;
 use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
-    BalanceSheet, GstSummary, LedgerStatement, ProfitAndLoss, TrialBalance,
+    BalanceSheet, GstSummary, LedgerStatement, ProfitAndLoss, RatioUnit, Ratios, TrialBalance,
 };
 use bookself_core::{appdirs, dates, ledger, money};
 use eframe::egui;
@@ -269,7 +269,45 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang) {
         Report::ProfitAndLoss(pnl) => pnl_table(ui, pnl, lang),
         Report::BalanceSheet(sheet) => balance_sheet_table(ui, sheet, lang),
         Report::GstSummary(gst) => gst_table(ui, gst, lang),
+        Report::Ratios(ratios) => ratios_table(ui, ratios, lang),
     }
+}
+
+/// The six ratios, each with the two figures behind it so nobody has to trust a
+/// percentage they cannot check. A ratio with no divisor shows a dash, not a zero.
+fn ratios_table(ui: &mut egui::Ui, ratios: &Ratios, lang: Lang) {
+    if ratios.items.is_empty() {
+        empty(ui, lang);
+        return;
+    }
+    egui::Grid::new("report-ratios")
+        .num_columns(3)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnRatio));
+            ui.strong(lang.t(Key::ColumnValue));
+            ui.strong(lang.t(Key::ColumnFigures));
+            ui.end_row();
+
+            for item in &ratios.items {
+                ui.label(lang.ratio(item.key.name()));
+                ui.monospace(match (item.unit, item.value) {
+                    (_, None) => "-".to_string(),
+                    (RatioUnit::Days, Some(days)) => format!("{days}"),
+                    (RatioUnit::Percent, Some(bp)) => format!("{}%", money::format_plain(bp)),
+                    (RatioUnit::Times, Some(hundredths)) => {
+                        format!("{}x", money::format_plain(hundredths))
+                    }
+                });
+                ui.label(format!(
+                    "{} / {}",
+                    money::format_amount(item.numerator.abs()),
+                    money::format_amount(item.denominator.abs())
+                ));
+                ui.end_row();
+            }
+        });
 }
 
 fn trial_balance_table(ui: &mut egui::Ui, trial_balance: &TrialBalance, lang: Lang) {
