@@ -43,8 +43,11 @@ CREATE TABLE IF NOT EXISTS ledger (
 CREATE TABLE IF NOT EXISTS voucher (
     id           INTEGER PRIMARY KEY,
     company_id   INTEGER NOT NULL REFERENCES company(id) ON DELETE CASCADE,
+    -- The eight money vouchers, then the three documents (docs/order-scope.md, decision 1).
+    -- A money voucher posts ledger legs that balance; a document posts none.
     voucher_type TEXT    NOT NULL CHECK (voucher_type IN (
-                     'sale','purchase','payment','receipt','contra','journal','credit_note','debit_note')),
+                     'sale','purchase','payment','receipt','contra','journal','credit_note','debit_note',
+                     'purchase_order','sales_order','delivery_challan')),
     number       TEXT    NOT NULL,
     date         TEXT    NOT NULL,                    -- ISO date
     narration    TEXT    NOT NULL DEFAULT '',
@@ -58,6 +61,12 @@ CREATE TABLE IF NOT EXISTS voucher (
     -- voucher so a reprint says what the first print said.
     discount_paise  INTEGER NOT NULL DEFAULT 0,
     round_off_paise INTEGER NOT NULL DEFAULT 0,
+    -- Who a document is addressed to. A money voucher leaves this NULL: its party is a
+    -- debtor or creditor leg in `voucher_entry`, and nothing is stored twice.
+    party           TEXT,
+    -- The bill that billed this delivery challan. Once it is set, the challan is no longer
+    -- the document that moves the goods -- the bill is (docs/order-scope.md, decision 4).
+    billed_as       TEXT,
     UNIQUE (company_id, voucher_type, number)
 );
 

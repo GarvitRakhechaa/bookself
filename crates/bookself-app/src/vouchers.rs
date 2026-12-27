@@ -282,18 +282,17 @@ impl Vouchers {
                     }
                     // Only the four kinds with a paper offer one: a payment voucher has no
                     // bill, and the engine would refuse it by name.
-                    if is_document(chosen.kind)
+                    if has_paper(chosen.kind)
                         && ui.button(lang.t(Key::ActionPrintSelected)).clicked()
                     {
                         self.print_bill(conn, company, chosen.id, lang);
                     }
-                    if is_document(chosen.kind)
+                    if has_paper(chosen.kind)
                         && ui.button(lang.t(Key::ActionPrintThermal)).clicked()
                     {
                         self.print_thermal(conn, company, chosen.id, lang);
                     }
-                    if is_document(chosen.kind) && ui.button(lang.t(Key::ActionSaveText)).clicked()
-                    {
+                    if has_paper(chosen.kind) && ui.button(lang.t(Key::ActionSaveText)).clicked() {
                         self.save_text(conn, company, chosen.id, lang);
                     }
                 });
@@ -435,8 +434,9 @@ impl Default for Vouchers {
     }
 }
 
-/// The four voucher kinds that have a paper. The other four have no bill to print.
-fn is_document(kind: VoucherType) -> bool {
+/// The four voucher kinds that have a bill. The other four money vouchers have none, and the
+/// three documents have their own paper (`docs/order-scope.md`) rather than a GST bill.
+fn has_paper(kind: VoucherType) -> bool {
     matches!(
         kind,
         VoucherType::Sale
@@ -457,6 +457,9 @@ pub(crate) fn type_label(kind: VoucherType, lang: Lang) -> &'static str {
         VoucherType::Journal => lang.t(Key::NavJournal),
         VoucherType::CreditNote => lang.t(Key::NavCreditNote),
         VoucherType::DebitNote => lang.t(Key::NavDebitNote),
+        VoucherType::PurchaseOrder => lang.t(Key::NavPurchaseOrder),
+        VoucherType::SalesOrder => lang.t(Key::NavSalesOrder),
+        VoucherType::DeliveryChallan => lang.t(Key::NavDeliveryChallan),
     }
 }
 

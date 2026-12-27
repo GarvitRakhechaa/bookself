@@ -34,7 +34,13 @@ impl Side {
     }
 }
 
-/// The eight voucher kinds Bookself supports.
+/// The voucher kinds Bookself supports.
+///
+/// The first eight are **money** vouchers: every one of them posts ledger legs that balance.
+/// The last three are **documents**: they name goods and a party and post no money at all --
+/// an order asks for goods, a delivery challan sends them out before the bill is written. They
+/// are vouchers because they need a number, a date, a list and a cancel like everything else
+/// (`docs/order-scope.md`, decision 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VoucherType {
@@ -46,9 +52,20 @@ pub enum VoucherType {
     Journal,
     CreditNote,
     DebitNote,
+    /// What the shop asked its supplier for. Moves nothing, posts nothing.
+    PurchaseOrder,
+    /// What a customer asked the shop for. Moves nothing, posts nothing.
+    SalesOrder,
+    /// Goods out of the shop with no bill yet: the shelf moves, the books do not.
+    DeliveryChallan,
 }
 
 impl VoucherType {
+    /// The money vouchers, in the order the window lists them.
+    ///
+    /// The three documents are **not** here on purpose: the entry form that walks this list
+    /// posts ledger legs, and an order is not a sale. `DOCUMENTS` is the list for the screens
+    /// that hold goods.
     pub const ALL: [VoucherType; 8] = [
         Self::Sale,
         Self::Purchase,
@@ -60,6 +77,10 @@ impl VoucherType {
         Self::DebitNote,
     ];
 
+    /// The three documents: an order each way, and the challan that sends goods out.
+    pub const DOCUMENTS: [VoucherType; 3] =
+        [Self::PurchaseOrder, Self::SalesOrder, Self::DeliveryChallan];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Sale => "sale",
@@ -70,6 +91,9 @@ impl VoucherType {
             Self::Journal => "journal",
             Self::CreditNote => "credit_note",
             Self::DebitNote => "debit_note",
+            Self::PurchaseOrder => "purchase_order",
+            Self::SalesOrder => "sales_order",
+            Self::DeliveryChallan => "delivery_challan",
         }
     }
 
@@ -84,6 +108,9 @@ impl VoucherType {
             Self::Journal => "JRN",
             Self::CreditNote => "CRN",
             Self::DebitNote => "DBN",
+            Self::PurchaseOrder => "PO",
+            Self::SalesOrder => "SO",
+            Self::DeliveryChallan => "DC",
         }
     }
 
@@ -97,8 +124,36 @@ impl VoucherType {
             "journal" => Some(Self::Journal),
             "credit_note" | "creditnote" => Some(Self::CreditNote),
             "debit_note" | "debitnote" => Some(Self::DebitNote),
+            "purchase_order" | "purchaseorder" | "po" => Some(Self::PurchaseOrder),
+            "sales_order" | "salesorder" | "so" => Some(Self::SalesOrder),
+            "delivery_challan" | "deliverychallan" | "challan" | "dc" => {
+                Some(Self::DeliveryChallan)
+            }
             _ => None,
         }
+    }
+
+    /// True for the eight that post ledger legs, and false for the three that do not.
+    ///
+    /// One predicate for the whole codebase: the posting path, the doctor and the stock book
+    /// all ask this question instead of listing kinds themselves.
+    pub fn posts_ledger(self) -> bool {
+        !self.is_document()
+    }
+
+    /// True for an order -- what was asked for, nothing moved.
+    pub fn is_order(self) -> bool {
+        matches!(self, Self::PurchaseOrder | Self::SalesOrder)
+    }
+
+    /// True for the challan -- goods out of the shop, no bill yet.
+    pub fn is_challan(self) -> bool {
+        matches!(self, Self::DeliveryChallan)
+    }
+
+    /// True for the three documents: they hold goods, never money.
+    pub fn is_document(self) -> bool {
+        self.is_order() || self.is_challan()
     }
 }
 
@@ -158,6 +213,12 @@ pub struct Voucher {
     pub number: String,
     pub date: String,
     pub narration: String,
+    /// Who the paper is addressed to. Only a document carries one: a money voucher's party is
+    /// its debtor or creditor leg, which is in `entries`. `None` on every money voucher.
+    pub party: Option<String>,
+    /// The number of the bill that billed this delivery challan, once one has. `None` while the
+    /// challan is the document that moves the goods. See [`VoucherType::is_challan`].
+    pub billed_as: Option<String>,
     pub entries: Vec<Entry>,
     /// `None` while the voucher stands. A timestamp (UTC, ISO) means it was cancelled:
     /// the entries stay in the database for the audit trail, but no report counts them.

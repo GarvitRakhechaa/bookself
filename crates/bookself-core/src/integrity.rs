@@ -110,10 +110,13 @@ pub fn doctor(conn: &Connection, company_id: Option<i64>) -> Result<DoctorReport
         },
     });
 
-    // 5. Vouchers with fewer than two lines are meaningless.
+    // 5. Vouchers with fewer than two lines are meaningless -- except the documents, which
+    // have none by design: an order or a challan carries goods and no money
+    // (docs/order-scope.md, decision 1).
     let stub_vouchers: i64 = conn.query_row(
         "SELECT COUNT(*) FROM (
             SELECT v.id FROM voucher v LEFT JOIN voucher_entry e ON e.voucher_id = v.id
+            WHERE v.voucher_type NOT IN ('purchase_order','sales_order','delivery_challan')
             GROUP BY v.id HAVING COUNT(e.id) < 2)",
         [],
         |row| row.get(0),
@@ -122,7 +125,7 @@ pub fn doctor(conn: &Connection, company_id: Option<i64>) -> Result<DoctorReport
         name: "Voucher lines".into(),
         ok: stub_vouchers == 0,
         detail: if stub_vouchers == 0 {
-            "every voucher has at least two lines".into()
+            "every voucher has at least two lines (documents have none by design)".into()
         } else {
             format!("{stub_vouchers} voucher(s) with fewer than two lines")
         },

@@ -240,6 +240,7 @@ pub fn post(conn: &Connection, company: &Company, input: &NewVoucher<'_>) -> Res
         &input.lines,
         &[],
         Adjust::NONE,
+        None,
     )
 }
 
@@ -257,6 +258,7 @@ fn insert(
     lines: &[Line],
     item_lines: &[stock::PreparedLine],
     adjust: Adjust,
+    party: Option<&str>,
 ) -> Result<Voucher> {
     let date = match date {
         Some(value) if !value.trim().is_empty() => dates::validate(value)?,
@@ -272,7 +274,29 @@ fn insert(
         )));
     }
 
-    if lines.len() < 2 {
+    // A document carries goods and no money, so the double-entry rules do not apply to it and
+    // the rest of them do not either: no legs, no discount, no round-off, and never no goods.
+    if kind.is_document() {
+        if !lines.is_empty() {
+            return Err(BookselfError::validation(format!(
+                "a {} carries goods, not ledger lines; it posts no money",
+                kind.as_str().replace('_', " ")
+            )));
+        }
+        if adjust != Adjust::NONE {
+            return Err(BookselfError::validation(format!(
+                "a {} takes no discount and no round-off: nothing has been sold yet",
+                kind.as_str().replace('_', " ")
+            )));
+        }
+        if item_lines.is_empty() {
+            return Err(BookselfError::validation(format!(
+                "a {} needs at least one item line; a document with no goods on it is not a \
+                 document",
+                kind.as_str().replace('_', " ")
+            )));
+        }
+    } else if lines.len() < 2 {
         return Err(BookselfError::validation(
             "a voucher needs at least two lines (one debit, one credit)",
         ));
@@ -318,8 +342,8 @@ fn insert(
     tx.execute(
         "INSERT INTO voucher
              (company_id, voucher_type, number, date, narration, created_at,
-              discount_paise, round_off_paise)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+              discount_paise, round_off_paise, party)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             company.id,
             kind.as_str(),
@@ -328,7 +352,8 @@ fn insert(
             narration,
             db::now_iso(),
             adjust.discount,
-            adjust.round_off
+            adjust.round_off,
+            party
         ],
     )
     .map_err(|e| match e {
@@ -421,7 +446,8 @@ fn map_entry_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
 
 fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
     let mut voucher = conn.query_row(
-        "SELECT id, voucher_type, number, date, narration, cancelled_at, cancel_reason
+        "SELECT id, voucher_type, number, date, narration, cancelled_at, cancel_reason,
+                party, billed_as
          FROM voucher WHERE id = ?1",
         [voucher_id],
         |row| {
@@ -434,6 +460,8 @@ fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
                 narration: row.get("narration")?,
                 cancelled_at: row.get("cancelled_at")?,
                 cancel_reason: row.get("cancel_reason")?,
+                party: row.get("party")?,
+                billed_as: row.get("billed_as")?,
                 entries: Vec::new(),
             })
         },
@@ -726,6 +754,7 @@ pub fn sale_with_items(
             discount: totals.discount,
             round_off: totals.round_off,
         },
+        None,
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -845,6 +874,7 @@ pub fn purchase_with_items(
             discount: totals.discount,
             round_off: totals.round_off,
         },
+        None,
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -969,6 +999,7 @@ pub fn credit_note_with_items(
             discount: totals.discount,
             round_off: totals.round_off,
         },
+        None,
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -1092,9 +1123,166 @@ pub fn debit_note_with_items(
             discount: totals.discount,
             round_off: totals.round_off,
         },
+        None,
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
+}
+
+// ---------------------------------------------------------------------------
+// documents: an order each way, and the challan that sends the goods out
+// ---------------------------------------------------------------------------
+
+/// An order or a delivery challan, ready to be written.
+///
+/// A document names goods and a party and posts nothing: no ledger leg, no tax, no total in
+/// money. Which way the goods face is the document's own business -- a challan takes them out
+/// of the shop, an order only asks for them (`docs/order-scope.md`, decisions 1 and 2).
+#[derive(Debug, Clone)]
+pub struct DocumentInput<'a> {
+    pub kind: VoucherType,
+    /// The customer (a sales order or a challan) or the supplier (a purchase order).
+    pub party: &'a str,
+    pub date: Option<&'a str>,
+    pub narration: &'a str,
+    pub number: Option<&'a str>,
+}
+
+impl Default for DocumentInput<'_> {
+    fn default() -> Self {
+        Self {
+            kind: VoucherType::SalesOrder,
+            party: "",
+            date: None,
+            narration: "",
+            number: None,
+        }
+    }
+}
+
+/// Post an order or a delivery challan.
+///
+/// The goods are item lines and nothing else: a document is the list of what is being asked
+/// for or sent, so one with no lines is refused. A challan takes the goods out of the shelf --
+/// that is the whole point of a challan -- and a short shelf warns rather than stops, the same
+/// way a sale does. An order moves nothing at all.
+pub fn document(
+    conn: &Connection,
+    company: &Company,
+    input: &DocumentInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+) -> Result<Posted> {
+    let kind = input.kind;
+    if !kind.is_document() {
+        return Err(BookselfError::validation(format!(
+            "{} is a money voucher; post it with voucher::sale, voucher::purchase or \
+             voucher::post so that its ledger legs are written",
+            kind.as_str().replace('_', " ")
+        )));
+    }
+    let party = input.party.trim();
+    if party.is_empty() {
+        return Err(BookselfError::validation(
+            "a document is addressed to somebody: the party name is required",
+        ));
+    }
+
+    // The sign only says which way the goods face: an order stores them inward and is never
+    // replayed by the stock book; a challan stores them outward and is.
+    let flow = if kind.is_challan() {
+        stock::Flow::Out
+    } else {
+        stock::Flow::In
+    };
+    let items = stock::prepare(conn, company, item_lines, flow)?;
+    let mut notes = Vec::new();
+    if kind.is_challan() {
+        notes.extend(stock::shortfalls(conn, &items.rows)?);
+    }
+
+    let voucher = insert(
+        conn,
+        company,
+        kind,
+        input.date,
+        input.narration,
+        input.number,
+        &[],
+        &items.rows,
+        Adjust::NONE,
+        Some(party),
+    )?;
+    Ok(Posted { voucher, notes })
+}
+
+/// Bill a delivery challan: the bill that billed it is named on the challan.
+///
+/// From that moment the **bill** is the document that moves the goods and the challan is a
+/// paper trail (`docs/order-scope.md`, decision 4), so the goods are never taken off the shelf
+/// twice. Refuses a voucher that is not a challan, a cancelled challan, a challan that is
+/// already billed, and a number this shop does not have.
+pub fn mark_billed(
+    conn: &Connection,
+    company_id: i64,
+    challan_id: i64,
+    invoice_number: &str,
+) -> Result<Voucher> {
+    let challan = fetch(conn, challan_id)?;
+    if !challan.voucher_type.is_challan() {
+        return Err(BookselfError::validation(format!(
+            "{} {} is not a delivery challan, so it has no goods movement to hand over",
+            challan.voucher_type.prefix(),
+            challan.number
+        )));
+    }
+    if challan.cancelled_at.is_some() {
+        return Err(BookselfError::validation(format!(
+            "delivery challan {} is cancelled; there is nothing left to bill",
+            challan.number
+        )));
+    }
+    if let Some(billed) = &challan.billed_as {
+        return Err(BookselfError::validation(format!(
+            "delivery challan {} is already billed as {billed}",
+            challan.number
+        )));
+    }
+
+    let number = invoice_number.trim();
+    if number.is_empty() {
+        return Err(BookselfError::validation(
+            "name the bill that billed this challan",
+        ));
+    }
+    let bill = get_by_number(conn, company_id, number)?;
+    if bill.voucher_type.is_document() {
+        return Err(BookselfError::validation(format!(
+            "{number} is a {}, not a bill: a challan is billed by a sale or a credit note",
+            bill.voucher_type.as_str().replace('_', " ")
+        )));
+    }
+
+    conn.execute(
+        "UPDATE voucher SET billed_as = ?1 WHERE id = ?2",
+        params![number, challan_id],
+    )?;
+    fetch(conn, challan_id)
+}
+
+/// The challans nobody has billed yet, oldest first: the list a shop chases.
+pub fn unbilled_challans(conn: &Connection, company_id: i64) -> Result<Vec<Voucher>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM voucher
+         WHERE company_id = ?1 AND voucher_type = 'delivery_challan'
+           AND cancelled_at IS NULL AND billed_as IS NULL
+         ORDER BY date, id",
+    )?;
+    let ids = stmt.query_map([company_id], |row| row.get::<_, i64>(0))?;
+    let mut out = Vec::new();
+    for id in ids {
+        out.push(fetch(conn, id?)?);
+    }
+    Ok(out)
 }
 
 fn transfer_with_kind(
@@ -1138,6 +1326,7 @@ fn transfer_with_kind(
         &lines,
         &[],
         Adjust::NONE,
+        None,
     )?;
     Ok(Posted {
         voucher,
@@ -1197,6 +1386,7 @@ pub fn journal(conn: &Connection, company: &Company, input: &JournalInput<'_>) -
         &lines,
         &[],
         Adjust::NONE,
+        None,
     )?;
     Ok(Posted {
         voucher,
@@ -1234,6 +1424,7 @@ pub fn post_lines(
         &resolved,
         &[],
         Adjust::NONE,
+        None,
     )
 }
 

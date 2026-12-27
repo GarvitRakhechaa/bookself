@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 6;
+pub const SCHEMA_VERSION: i32 = 7;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -103,7 +103,61 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
     }
 
+    // v6 -> v7: the three documents (an order each way, and the delivery challan) and the two
+    // columns they need. SQLite cannot widen a CHECK constraint, so the voucher table is
+    // rebuilt once, copying every row as it stands. This is the only migration in the app that
+    // rewrites a table, which is why it is one transaction with foreign keys held off.
+    if version < 7 {
+        rebuild_voucher_for_documents(conn)?;
+    }
+
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(())
+}
+
+/// Rebuild `voucher` with the document kinds allowed, `party` and `billed_as` added.
+///
+/// A CHECK constraint cannot be widened in place, so the table is created again under a
+/// temporary name, every row is copied, and the old table is dropped in favour of it. The
+/// children (`voucher_entry`, `voucher_line`) point at the table **by name**, so they follow
+/// the rename; foreign keys are held off for the length of the transaction so the copy is not
+/// blocked by a half-written parent, and turned back on before anything else runs.
+fn rebuild_voucher_for_documents(conn: &Connection) -> Result<()> {
+    conn.pragma_update(None, "foreign_keys", "OFF")?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE voucher_v7 (
+             id              INTEGER PRIMARY KEY,
+             company_id      INTEGER NOT NULL REFERENCES company(id) ON DELETE CASCADE,
+             voucher_type    TEXT    NOT NULL CHECK (voucher_type IN (
+                                 'sale','purchase','payment','receipt','contra','journal',
+                                 'credit_note','debit_note',
+                                 'purchase_order','sales_order','delivery_challan')),
+             number          TEXT    NOT NULL,
+             date            TEXT    NOT NULL,
+             narration       TEXT    NOT NULL DEFAULT '',
+             created_at      TEXT    NOT NULL,
+             cancelled_at    TEXT,
+             cancel_reason   TEXT,
+             discount_paise  INTEGER NOT NULL DEFAULT 0,
+             round_off_paise INTEGER NOT NULL DEFAULT 0,
+             party           TEXT,
+             billed_as       TEXT,
+             UNIQUE (company_id, voucher_type, number)
+         );
+         INSERT INTO voucher_v7
+             (id, company_id, voucher_type, number, date, narration, created_at,
+              cancelled_at, cancel_reason, discount_paise, round_off_paise)
+         SELECT id, company_id, voucher_type, number, date, narration, created_at,
+                cancelled_at, cancel_reason, discount_paise, round_off_paise
+         FROM voucher;
+         DROP TABLE voucher;
+         ALTER TABLE voucher_v7 RENAME TO voucher;
+         CREATE INDEX IF NOT EXISTS idx_voucher_live
+             ON voucher (company_id, cancelled_at, date);",
+    )?;
+    tx.commit()?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
     Ok(())
 }
 

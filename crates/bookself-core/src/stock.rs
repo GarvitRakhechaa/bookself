@@ -24,6 +24,16 @@ use crate::items;
 use crate::models::{Company, Item};
 use rusqlite::Connection;
 
+/// Which voucher lines the stock book replays.
+///
+/// Not every line is a move: an **order** asks for goods and moves none, and a **challan** that
+/// a bill has billed has handed its movement over to that bill, so the goods are not taken off
+/// the shelf twice (`docs/order-scope.md`, decisions 2 and 4). A cancelled voucher moves
+/// nothing, as it always did.
+pub(crate) const STOCK_MOVES: &str = "v.cancelled_at IS NULL \
+     AND v.voucher_type IN ('sale','purchase','credit_note','debit_note','delivery_challan') \
+     AND (v.voucher_type <> 'delivery_challan' OR v.billed_as IS NULL)";
+
 /// Which way the goods move on one voucher. The voucher type decides it, never the line:
 /// a sale always takes goods out, a purchase always brings them in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,13 +213,13 @@ pub struct Movement {
 /// This is the item's side of the books: the same walk [`position`] replays, but handed
 /// back line by line so a statement can show it.
 pub fn movements(conn: &Connection, item_id: i64) -> Result<Vec<Movement>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT v.id, v.date, v.voucher_type, v.number, v.narration,
-                l.quantity, l.rate, l.amount
-         FROM voucher_line l JOIN voucher v ON v.id = l.voucher_id
-         WHERE l.item_id = ?1 AND v.cancelled_at IS NULL
-         ORDER BY v.date, v.id, l.position, l.id",
-    )?;
+                    l.quantity, l.rate, l.amount
+             FROM voucher_line l JOIN voucher v ON v.id = l.voucher_id
+             WHERE l.item_id = ?1 AND {STOCK_MOVES}
+             ORDER BY v.date, v.id, l.position, l.id"
+    ))?;
     let rows = stmt.query_map([item_id], |row| {
         Ok(Movement {
             voucher_id: row.get(0)?,
@@ -275,12 +285,12 @@ impl Position {
 /// One item's position, replayed from its live voucher lines in date order.
 pub fn position(conn: &Connection, item_id: i64) -> Result<Position> {
     let item = items::get_by_id(conn, item_id)?;
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT l.quantity, l.amount
-         FROM voucher_line l JOIN voucher v ON v.id = l.voucher_id
-         WHERE l.item_id = ?1 AND v.cancelled_at IS NULL
-         ORDER BY v.date, v.id, l.position, l.id",
-    )?;
+             FROM voucher_line l JOIN voucher v ON v.id = l.voucher_id
+             WHERE l.item_id = ?1 AND {STOCK_MOVES}
+             ORDER BY v.date, v.id, l.position, l.id"
+    ))?;
     let moves = stmt
         .query_map([item_id], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
@@ -299,14 +309,14 @@ pub fn positions(conn: &Connection, company_id: i64, active_only: bool) -> Resul
     let mut moves: std::collections::HashMap<i64, Vec<(i64, i64)>> =
         std::collections::HashMap::new();
     {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT l.item_id, l.quantity, l.amount
-             FROM voucher_line l
-             JOIN voucher v ON v.id = l.voucher_id
-             JOIN item i ON i.id = l.item_id
-             WHERE i.company_id = ?1 AND v.cancelled_at IS NULL
-             ORDER BY v.date, v.id, l.position, l.id",
-        )?;
+                 FROM voucher_line l
+                 JOIN voucher v ON v.id = l.voucher_id
+                 JOIN item i ON i.id = l.item_id
+                 WHERE i.company_id = ?1 AND {STOCK_MOVES}
+                 ORDER BY v.date, v.id, l.position, l.id"
+        ))?;
         let rows = stmt.query_map([company_id], |row| {
             Ok((
                 row.get::<_, i64>(0)?,

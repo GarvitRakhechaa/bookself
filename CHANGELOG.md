@@ -7,7 +7,20 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+- **Orders and delivery challans, on the engine's side (F3b, first patch).** A shop can now
+  record what it asked for and what it sent before the bill was written: a **purchase order**,
+  a **sales order** and a **delivery challan**, each with its own number series (`PO-0001`,
+  `SO-0001`, `DC-0001`). They are vouchers with **no ledger legs** -- a document carries goods
+  and a party, never money -- so the two-legs rule is unchanged for every sale, purchase, note,
+  payment, receipt, contra and journal, and a document with no goods on it is refused. An order
+  moves nothing at all; a **challan takes the quantity off the shelf** and leaves value, GST and
+  the total to the bill, so the return can only ever read the bill. When the bill is written,
+  `voucher::mark_billed` names it on the challan (`billed_as`) and the challan stops being a
+  movement, which is how the same 2 kg does not leave the shelf twice; `unbilled_challans` is
+  the list the shop chases. Schema **v7** adds the three kinds, `party` and `billed_as` -- one
+  table rebuild, and an older books file is carried forward on open. Seventeen tests, and the
+  three documents have names in both languages. The screens and the paper are the next patches.
 
 ## [0.8.0] - 2026-12-27
 
