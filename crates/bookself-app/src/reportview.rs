@@ -11,10 +11,10 @@ use crate::vouchers::type_label;
 use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
-    BalanceSheet, CashFlow, FundsFlow, GstSummary, LedgerStatement, ProfitAndLoss, RatioUnit,
-    Ratios, TrialBalance,
+    BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement, ProfitAndLoss,
+    RatioUnit, Ratios, StockSummary, TrialBalance,
 };
-use bookself_core::{appdirs, dates, ledger, money};
+use bookself_core::{appdirs, dates, items, ledger, money};
 use eframe::egui;
 use rusqlite::Connection;
 
@@ -23,6 +23,8 @@ pub struct ReportView {
     from: String,
     to: String,
     ledger: String,
+    /// Only the item ledger uses this.
+    item: String,
     /// Only offer cash and bank ledgers: that is the Cash / Bank Book.
     cash_only: bool,
     report: Option<Report>,
@@ -39,6 +41,7 @@ impl ReportView {
             from: String::new(),
             to: String::new(),
             ledger: String::new(),
+            item: String::new(),
             cash_only: false,
             report: None,
             outcome: None,
@@ -52,6 +55,7 @@ impl ReportView {
         if self.loaded_for != Some(company.id) {
             self.loaded_for = Some(company.id);
             self.ledger.clear();
+            self.item.clear();
             self.report = None;
             self.outcome = None;
             self.dirty = true;
@@ -147,6 +151,35 @@ impl ReportView {
             });
         }
 
+        if self.kind == ReportKind::ItemLedger {
+            let choices = self.item_choices(conn, company);
+            ui.horizontal(|ui| {
+                ui.label(lang.t(Key::FieldItem));
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.item)
+                            .hint_text(lang.t(Key::HintItemName))
+                            .desired_width(240.0),
+                    )
+                    .changed()
+                {
+                    self.dirty = true;
+                }
+                egui::ComboBox::from_id_salt("report-item")
+                    .selected_text(lang.t(Key::ActionChoose))
+                    .show_ui(ui, |ui| {
+                        for name in &choices {
+                            if ui
+                                .selectable_value(&mut self.item, name.clone(), name.as_str())
+                                .clicked()
+                            {
+                                self.dirty = true;
+                            }
+                        }
+                    });
+            });
+        }
+
         if self.dirty || run {
             self.rebuild(conn, company);
         }
@@ -187,11 +220,13 @@ impl ReportView {
         let from = optional(&self.from);
         let to = optional(&self.to);
         let ledger = optional(&self.ledger);
+        let item = optional(&self.item);
         let request = ReportRequest {
             kind: self.kind,
             date_from: from.as_deref(),
             date_to: to.as_deref(),
             ledger: ledger.as_deref(),
+            item: item.as_deref(),
         };
         match export::build(conn, company, &request) {
             Ok(report) => self.report = Some(report),
@@ -234,6 +269,13 @@ impl ReportView {
         }
     }
 
+    /// Every item still on the picker, for the item ledger's choose button.
+    fn item_choices(&self, conn: &Connection, company: &Company) -> Vec<String> {
+        items::list(conn, company.id, true)
+            .map(|list| list.into_iter().map(|item| item.name).collect())
+            .unwrap_or_default()
+    }
+
     /// Every ledger, or only the cash and bank ones when the box is ticked. This picker
     /// is Tally's "Cash / Bank Book": choose the account, read its statement.
     fn ledger_choices(&self, conn: &Connection, company: &Company) -> Vec<String> {
@@ -266,7 +308,109 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang) {
         Report::Ratios(ratios) => ratios_table(ui, ratios, lang),
         Report::CashFlow(flow) => cash_flow_table(ui, flow, lang),
         Report::FundsFlow(flow) => funds_flow_table(ui, flow, lang),
+        Report::StockSummary(summary) => stock_summary_table(ui, summary, lang),
+        Report::ItemLedger(ledger) => item_ledger_table(ui, ledger, lang),
     }
+}
+
+/// The shelf in one page: what each item's closing quantity is, at what rate, worth how
+/// much -- and the same total the CSV writes.
+fn stock_summary_table(ui: &mut egui::Ui, summary: &StockSummary, lang: Lang) {
+    if summary.is_empty() {
+        ui.label(lang.t(Key::NoItemYet));
+        return;
+    }
+    egui::Grid::new("report-stock")
+        .num_columns(6)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnItem));
+            ui.strong(lang.t(Key::ColumnUnit));
+            ui.strong(lang.t(Key::ColumnHsn));
+            ui.strong(lang.t(Key::ColumnClosing));
+            ui.strong(lang.t(Key::ColumnRate));
+            ui.strong(lang.t(Key::ColumnValue));
+            ui.end_row();
+
+            for row in &summary.rows {
+                ui.label(row.item.as_str());
+                ui.label(row.unit.as_str());
+                ui.label(row.hsn.as_deref().unwrap_or("-"));
+                ui.monospace(items::quantity_text(row.closing_qty));
+                ui.monospace(money::format_amount(row.average_rate));
+                ui.monospace(money::format_amount(row.value));
+                ui.end_row();
+            }
+        });
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.strong(lang.t(Key::RowTotalValue));
+        ui.monospace(money::format_amount(summary.total_value));
+        if summary.short_items > 0 {
+            ui.label(lang.short_items(summary.short_items));
+        }
+    });
+}
+
+/// One item's statement: the opening line, every move with the balance beside it, and the
+/// closing line -- the same sheet the CSV writes.
+fn item_ledger_table(ui: &mut egui::Ui, ledger: &ItemLedger, lang: Lang) {
+    let period = format!(
+        "{}  ..  {}",
+        ledger.period_start.as_deref().unwrap_or("-"),
+        ledger.period_end.as_deref().unwrap_or("-")
+    );
+    ui.label(period);
+    ui.add_space(4.0);
+
+    ui.horizontal(|ui| {
+        ui.label(lang.t(Key::ColumnItem));
+        ui.strong(ledger.item.as_str());
+        ui.monospace(format!(
+            "{} {}",
+            lang.t(Key::ColumnOpening),
+            items::quantity_text(ledger.opening_qty)
+        ));
+        ui.monospace(money::format_amount(ledger.opening_value));
+    });
+
+    egui::Grid::new("report-item-ledger")
+        .num_columns(8)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnDate));
+            ui.strong(lang.t(Key::ColumnVoucher));
+            ui.strong(lang.t(Key::ColumnType));
+            ui.strong(lang.t(Key::ColumnQty));
+            ui.strong(lang.t(Key::ColumnRate));
+            ui.strong(lang.t(Key::ColumnAmount));
+            ui.strong(lang.t(Key::ColumnBalance));
+            ui.strong(lang.t(Key::ColumnValue));
+            ui.end_row();
+
+            for movement in &ledger.rows {
+                ui.label(movement.date.as_str());
+                ui.label(movement.number.as_str());
+                let kind = bookself_core::models::VoucherType::parse(&movement.voucher_type)
+                    .unwrap_or(bookself_core::models::VoucherType::Journal);
+                ui.label(type_label(kind, lang));
+                ui.monospace(items::quantity_text(movement.quantity));
+                ui.monospace(money::format_amount(movement.rate));
+                ui.monospace(money::format_amount(movement.amount));
+                ui.monospace(items::quantity_text(movement.balance_qty));
+                ui.monospace(money::format_amount(movement.balance_value));
+                ui.end_row();
+            }
+        });
+
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.strong(lang.t(Key::ColumnClosing));
+        ui.monospace(items::quantity_text(ledger.closing_qty));
+        ui.monospace(money::format_amount(ledger.closing_value));
+    });
 }
 
 /// The six ratios, each with the two figures behind it so nobody has to trust a

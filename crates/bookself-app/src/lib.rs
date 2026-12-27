@@ -65,3 +65,8 @@ pub mod wizard;
 /// Ledger masters: create, edit and delete a ledger with the engine's guard rails.
 #[cfg(feature = "gui")]
 pub mod masters;
+
+/// The item master and the shelf underneath it: what the shop trades in, and what the
+/// stock book says is left of it.
+#[cfg(feature = "gui")]
+pub mod items;

@@ -12,8 +12,10 @@
 use crate::company::fiscal_year_range;
 use crate::dates;
 use crate::error::{BookselfError, Result};
+use crate::items;
 use crate::ledger;
-use crate::models::{Company, LedgerBalance, Side, Voucher};
+use crate::models::{Company, Item, LedgerBalance, Side, Voucher};
+use crate::stock::{self, Stepper};
 use crate::voucher::{self, VoucherFilter};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -1093,4 +1095,211 @@ pub fn funds_flow(
         total_applications,
         net_change: total_sources - total_applications,
     })
+}
+
+// ---------------------------------------------------------------------------
+// stock: what is on the shelf, and how it got there
+// ---------------------------------------------------------------------------
+
+/// One item on the stock summary: what the shop started with, what moved, and what that
+/// leaves -- in the item's own unit and in paise.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockRow {
+    pub item: String,
+    pub unit: String,
+    /// The HSN code when the item master carries one, ready for GSTR-1 Table 12.
+    pub hsn: Option<String>,
+    /// Basis points: 1800 = 18%.
+    pub gst_rate_bp: i64,
+    /// Milli-units the shop started with.
+    pub opening_qty: i64,
+    /// Milli-units that came in.
+    pub in_qty: i64,
+    /// Milli-units that went out.
+    pub out_qty: i64,
+    /// Closing milli-units, signed: negative means the shop is short.
+    pub closing_qty: i64,
+    /// What the closing quantity is worth, in paise. Never negative.
+    pub value: i64,
+    /// The closing value at a rate, in paise per whole unit. Zero while short.
+    pub average_rate: i64,
+}
+
+impl StockRow {
+    /// True when more has gone out than came in.
+    pub fn is_short(&self) -> bool {
+        self.closing_qty < 0
+    }
+}
+
+/// Every item of the company, in name order, with the closing stock and its value.
+///
+/// This is the whole stock book in one page: the figures come from `stock::positions`,
+/// which replays the live item lines, so the summary cannot disagree with the vouchers it
+/// came from. `active_only` hides retired items from the screen without hiding their
+/// history from anybody who asks for everything.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockSummary {
+    pub rows: Vec<StockRow>,
+    /// The closing value of every item on the page, in paise.
+    pub total_value: i64,
+    /// How many items are short. A shop that is short is told on the dashboard, not here
+    /// alone, but the count belongs with the figures that produced it.
+    pub short_items: usize,
+}
+
+impl StockSummary {
+    /// True when the shop has no items yet.
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// The stock summary: one row per item, quantity and value, both sides of the movement.
+pub fn stock_summary(
+    conn: &Connection,
+    company_id: i64,
+    active_only: bool,
+) -> Result<StockSummary> {
+    let catalogue = items::list(conn, company_id, active_only)?;
+    let details: std::collections::HashMap<i64, &Item> =
+        catalogue.iter().map(|item| (item.id, item)).collect();
+
+    let positions = stock::positions(conn, company_id, active_only)?;
+    let mut rows = Vec::with_capacity(positions.len());
+    let mut total_value = 0;
+    let mut short_items = 0;
+
+    for position in &positions {
+        let item = details.get(&position.item_id);
+        if position.is_short() {
+            short_items += 1;
+        }
+        total_value += position.value;
+        rows.push(StockRow {
+            item: position.item_name.clone(),
+            unit: position.unit.clone(),
+            hsn: item.and_then(|item| item.hsn.clone()),
+            gst_rate_bp: item.map(|item| item.gst_rate_bp).unwrap_or(0),
+            opening_qty: position.opening_qty,
+            in_qty: position.in_qty,
+            out_qty: position.out_qty,
+            closing_qty: position.qty,
+            value: position.value,
+            average_rate: position.average_rate(),
+        });
+    }
+
+    Ok(StockSummary {
+        rows,
+        total_value,
+        short_items,
+    })
+}
+
+/// One move of an item, with the balance it left behind.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemMovementRow {
+    pub date: String,
+    pub number: String,
+    pub voucher_type: String,
+    pub narration: String,
+    /// Signed milli-units.
+    pub quantity: i64,
+    /// Paise per whole unit.
+    pub rate: i64,
+    /// Paise, always positive.
+    pub amount: i64,
+    /// Signed milli-units after this move.
+    pub balance_qty: i64,
+    /// Paise after this move, at the moving average.
+    pub balance_value: i64,
+}
+
+/// One item's statement over a period: opening stock, every move, closing stock.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemLedger {
+    pub item: String,
+    pub unit: String,
+    pub period_start: Option<String>,
+    pub period_end: Option<String>,
+    /// Milli-units before the period opened.
+    pub opening_qty: i64,
+    /// Paise the opening quantity was worth.
+    pub opening_value: i64,
+    pub rows: Vec<ItemMovementRow>,
+    /// Signed milli-units after the last move in the period.
+    pub closing_qty: i64,
+    /// Paise after the last move in the period.
+    pub closing_value: i64,
+}
+
+/// The item ledger: what moved this item and what it was worth after each move.
+///
+/// The opening line is the state the item was in *before* the period, replayed from the
+/// same rule the summary uses, so the sheet adds up by hand: opening + the moves in the
+/// period = closing.
+pub fn item_ledger(
+    conn: &Connection,
+    company_id: i64,
+    item_name: &str,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<ItemLedger> {
+    let from = date_from.map(dates::validate).transpose()?;
+    let to = date_to.map(dates::validate).transpose()?;
+    let item = items::get(conn, company_id, item_name)?;
+    let movements = stock::movements(conn, item.id)?;
+
+    let mut stepper = Stepper::for_item(&item);
+    for movement in &movements {
+        if before_start(&movement.date, from.as_deref()) {
+            stepper.step(movement.quantity, movement.amount);
+        }
+    }
+    let opening_qty = stepper.qty();
+    let opening_value = stepper.value();
+
+    let mut rows = Vec::new();
+    for movement in &movements {
+        if before_start(&movement.date, from.as_deref()) || after_end(&movement.date, to.as_deref())
+        {
+            continue;
+        }
+        stepper.step(movement.quantity, movement.amount);
+        rows.push(ItemMovementRow {
+            date: movement.date.clone(),
+            number: movement.number.clone(),
+            voucher_type: movement.voucher_type.clone(),
+            narration: movement.narration.clone(),
+            quantity: movement.quantity,
+            rate: movement.rate,
+            amount: movement.amount,
+            balance_qty: stepper.qty(),
+            balance_value: stepper.value(),
+        });
+    }
+
+    Ok(ItemLedger {
+        item: item.name,
+        unit: item.unit,
+        period_start: from,
+        period_end: to,
+        opening_qty,
+        opening_value,
+        rows,
+        closing_qty: stepper.qty(),
+        closing_value: stepper.value(),
+    })
+}
+
+/// True when `date` is before a period that starts on `start`. Dates are ISO, so the
+/// string comparison is the calendar comparison.
+fn before_start(date: &str, start: Option<&str>) -> bool {
+    start.is_some_and(|start| date < start)
+}
+
+/// True when `date` is after a period that ends on `end`.
+fn after_end(date: &str, end: Option<&str>) -> bool {
+    end.is_some_and(|end| date > end)
 }

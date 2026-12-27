@@ -40,15 +40,18 @@ pub mod export;
 pub mod gstr1;
 pub mod gstr3b;
 pub mod integrity;
+pub mod items;
 pub mod ledger;
 pub mod masters;
 pub mod models;
 pub mod money;
 pub mod reports;
+pub mod stock;
 pub mod voucher;
 
 pub use error::{BookselfError, Result};
-pub use models::{Company, Entry, Group, Ledger, LedgerBalance, Side, Voucher, VoucherType};
+pub use models::{Company, Entry, Group, Item, Ledger, LedgerBalance, Side, Voucher, VoucherType};
+pub use stock::{ItemLine, NewLine, Position};
 
 /// Options for [`company::create`]. All fields are optional except the name.
 #[derive(Debug, Clone, Default)]

@@ -7,7 +7,42 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet: the first patch after `v0.6.0` opens a new section here._
+### Added
+- **The item master (first slice of inventory).** A shop can now say what it trades in: a
+  name, a unit (`pcs`, `kg`, `box`), an optional 4/6/8-digit HSN code, a GST rate off the
+  slab list, and an opening stock. Quantities are stored in milli-units and rates in paise,
+  so 2.5 kg at ₹12.34 is exact and worth ₹30.85 to the paisa. **An item is not a ledger**:
+  stock is a separate book, and nothing here posts anything. The schema goes to v4 -- `item`
+  and `voucher_line` -- and an older books file gains both tables when it is opened. An item
+  that has moved stock can be retired but not deleted; a test winds a file back to v3 and
+  proves it carries forward. Thirteen tests. Lines, stock movements, valuation and the
+  reports are the next patches.
+- **Item lines, and a stock book that cannot drift from them.** A sale, purchase, credit
+  note or debit note can now carry the item lines behind its taxable value, and one rule
+  is an invariant rather than a warning: **the lines add up to the taxable value to the
+  paisa**, or nothing is posted. Nothing new is stored twice -- what is on the shelf is
+  replayed from the live voucher lines in date order at a moving weighted average, so
+  cancelling a voucher puts the goods back and a voucher nobody itemised moves nothing.
+  A shop is allowed to run **short** (a bag of rice is often sold before the bill comes):
+  the quantity goes negative, the value sits at zero, the shop is told in a note, and the
+  next bill that fills the hole sets the rate for whatever is left over. Eighteen tests.
+- **The stock reports.** `reports::stock_summary` is the shelf in one page -- one row per
+  item with its opening, in, out, closing, the value of what is left and the rate that
+  value implies -- and `reports::item_ledger` is one item's statement over a period, an
+  opening line and a closing line around every move with the balance running beside it.
+  Both are built on the same replay the stock book uses (`stock::Stepper`), so a summary
+  and a statement cannot disagree, and neither can disagree with the vouchers. CSV in plain
+  decimal rupees for a spreadsheet, JSON in integer paise for a tool. Fifteen tests. The
+  Items and Stock screens are the next patch.
+- **The Items screen, and the stock reports in the picker.** A shop can now add what it
+  trades in without leaving the window: name, unit, HSN, a GST rate off the slab list and an
+  opening stock, with edit, retire and delete (and the engine's own refusal when an item has
+  already moved stock). The shelf underneath the table is the stock book's own figure -- the
+  closing quantity, the rate it implies, the total value and a count of the items that are
+  short. `ReportKind` grows to eleven, so **Stock summary** and **Item ledger** are reports
+  like any other: read on screen, exported as CSV or JSON, in either language. Thirty-eight
+  new strings in both tables. Typing a quantity now goes through `items::parse_quantity`,
+  which refuses a fourth decimal instead of quietly rounding it away. Four tests.
 
 ## [0.6.0] - 2026-12-27
 

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -62,8 +62,31 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
     }
 
+    // v3 -> v4: the item master and the voucher lines. Both arrive complete in
+    // schema.sql (every CREATE is IF NOT EXISTS, so an older file gains them on open),
+    // which is why there is nothing to backfill here -- a books file with no items has
+    // no items, and that is a correct state. The step exists to stamp the version, and
+    // to be the place where a future backfill would go.
+    if version < 4 {
+        debug_assert!(
+            table_exists(conn, "item").unwrap_or(false),
+            "schema.sql must create `item` before migrate runs"
+        );
+    }
+
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
+}
+
+/// Does this table exist in the file? Used by [`migrate`] to keep itself honest.
+pub(crate) fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+    debug_assert!(table.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [table],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
 }
 
 /// `ALTER TABLE ... ADD COLUMN`, skipped when the column is already there.

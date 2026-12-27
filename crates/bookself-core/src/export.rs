@@ -11,11 +11,12 @@
 //!   step in between.
 
 use crate::error::{BookselfError, Result};
+use crate::items;
 use crate::models::{Company, LedgerBalance, Side, Voucher};
 use crate::money;
 use crate::reports::{
-    self, side_label, BalanceSheet, CashFlow, FundsFlow, GstSummary, LedgerStatement,
-    ProfitAndLoss, Ratios, TrialBalance,
+    self, side_label, BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement,
+    ProfitAndLoss, Ratios, StockSummary, TrialBalance,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -36,6 +37,8 @@ pub enum Report {
     Ratios(Ratios),
     CashFlow(CashFlow),
     FundsFlow(FundsFlow),
+    StockSummary(StockSummary),
+    ItemLedger(ItemLedger),
 }
 
 impl Report {
@@ -52,6 +55,8 @@ impl Report {
             Self::Ratios(_) => "ratios",
             Self::CashFlow(_) => "cash_flow",
             Self::FundsFlow(_) => "funds_flow",
+            Self::StockSummary(_) => "stock_summary",
+            Self::ItemLedger(_) => "item_ledger",
         }
     }
 
@@ -67,6 +72,8 @@ impl Report {
             Self::Ratios(ratios) => ratios_csv(ratios),
             Self::CashFlow(flow) => cash_flow_csv(flow),
             Self::FundsFlow(flow) => funds_flow_csv(flow),
+            Self::StockSummary(summary) => stock_summary_csv(summary),
+            Self::ItemLedger(ledger) => item_ledger_csv(ledger),
         }
     }
 
@@ -87,14 +94,18 @@ impl Report {
             Self::Ratios(ratios) => serde_json::to_value(ratios),
             Self::CashFlow(flow) => serde_json::to_value(flow),
             Self::FundsFlow(flow) => serde_json::to_value(flow),
+            Self::StockSummary(summary) => serde_json::to_value(summary),
+            Self::ItemLedger(ledger) => serde_json::to_value(ledger),
         }
         .map_err(json_error)?;
-        let envelope = Envelope {
-            kind: self.kind(),
-            data,
-        };
-        serde_json::to_string_pretty(&envelope).map_err(json_error)
+        envelope_json(self.kind(), data)
     }
+}
+
+/// `{"kind": "...", "data": ...}`, pretty-printed. One shape for every export, so a tool
+/// that reads one report reads them all.
+fn envelope_json(kind: &str, data: serde_json::Value) -> Result<String> {
+    serde_json::to_string_pretty(&Envelope { kind, data }).map_err(json_error)
 }
 
 fn json_error(error: serde_json::Error) -> BookselfError {
@@ -509,7 +520,7 @@ pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
 // one request, one report: the seam every caller shares
 // ---------------------------------------------------------------------------
 
-/// The nine reports a user can ask for by name.
+/// The eleven reports a user can ask for by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportKind {
     TrialBalance,
@@ -521,11 +532,13 @@ pub enum ReportKind {
     Ratios,
     CashFlow,
     FundsFlow,
+    StockSummary,
+    ItemLedger,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 9] = [
+    pub const ALL: [ReportKind; 11] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -535,6 +548,8 @@ impl ReportKind {
         ReportKind::Ratios,
         ReportKind::CashFlow,
         ReportKind::FundsFlow,
+        ReportKind::StockSummary,
+        ReportKind::ItemLedger,
     ];
 
     /// Stable identifier: the same string [`Report::kind`] produces, and the same one
@@ -550,6 +565,8 @@ impl ReportKind {
             Self::Ratios => "ratios",
             Self::CashFlow => "cash_flow",
             Self::FundsFlow => "funds_flow",
+            Self::StockSummary => "stock_summary",
+            Self::ItemLedger => "item_ledger",
         }
     }
 
@@ -576,6 +593,8 @@ pub struct ReportRequest<'a> {
     pub date_to: Option<&'a str>,
     /// Only the ledger statement uses this.
     pub ledger: Option<&'a str>,
+    /// Only the item ledger uses this.
+    pub item: Option<&'a str>,
 }
 
 /// Build the report a caller asked for.
@@ -648,5 +667,135 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             request.date_from,
             request.date_to,
         )?)),
+        // The summary is a report about the books, so it shows every item, retired or
+        // not: hiding one would hide the stock that is still sitting on the shelf.
+        ReportKind::StockSummary => Ok(Report::StockSummary(reports::stock_summary(
+            conn, company.id, false,
+        )?)),
+        ReportKind::ItemLedger => {
+            let item = request.item.map(str::trim).filter(|name| !name.is_empty());
+            let Some(item) = item else {
+                return Err(BookselfError::validation(
+                    "pick an item first — the item ledger is about one item",
+                ));
+            };
+            Ok(Report::ItemLedger(reports::item_ledger(
+                conn,
+                company.id,
+                item,
+                request.date_from,
+                request.date_to,
+            )?))
+        }
     }
+}
+
+// ---------------------------------------------------------------------------
+// the stock reports
+// ---------------------------------------------------------------------------
+//
+// These two are reports with a CSV and a JSON shape of their own; they join `ReportKind`
+// (and so the report picker) when the Stock screen lands. They follow the same rule as
+// every other export: CSV writes plain decimal rupees a spreadsheet can add up, JSON keeps
+// the engine's integer paise.
+
+/// One row per item: what came in, what went out, what is left, and what it is worth.
+pub fn stock_summary_csv(summary: &StockSummary) -> String {
+    let mut out = row(&[
+        "Item", "Unit", "HSN", "GST %", "Opening", "In", "Out", "Closing", "Rate", "Value",
+    ]);
+    for line in &summary.rows {
+        out.push_str(&row(&[
+            &line.item,
+            &line.unit,
+            line.hsn.as_deref().unwrap_or(""),
+            &money::rate_text(line.gst_rate_bp),
+            &items::quantity_text(line.opening_qty),
+            &items::quantity_text(line.in_qty),
+            &items::quantity_text(line.out_qty),
+            &items::quantity_text(line.closing_qty),
+            &money::format_plain(line.average_rate),
+            &money::format_plain(line.value),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        &money::format_plain(summary.total_value),
+    ]));
+    out
+}
+
+/// The stock summary with the engine's integer paise kept intact.
+pub fn stock_summary_json(summary: &StockSummary) -> Result<String> {
+    envelope_json(
+        "stock_summary",
+        serde_json::to_value(summary).map_err(json_error)?,
+    )
+}
+
+/// The item ledger, with an opening line and a closing line around the moves.
+pub fn item_ledger_csv(ledger: &ItemLedger) -> String {
+    let mut out = row(&[
+        "Date",
+        "Voucher",
+        "Type",
+        "Narration",
+        "Quantity",
+        "Rate",
+        "Amount",
+        "Balance quantity",
+        "Balance value",
+    ]);
+    out.push_str(&row(&[
+        "",
+        "",
+        "",
+        "Opening",
+        "",
+        "",
+        "",
+        &items::quantity_text(ledger.opening_qty),
+        &money::format_plain(ledger.opening_value),
+    ]));
+    for movement in &ledger.rows {
+        out.push_str(&row(&[
+            &movement.date,
+            &movement.number,
+            &movement.voucher_type,
+            &movement.narration,
+            &items::quantity_text(movement.quantity),
+            &money::format_plain(movement.rate),
+            &money::format_plain(movement.amount),
+            &items::quantity_text(movement.balance_qty),
+            &money::format_plain(movement.balance_value),
+        ]));
+    }
+    out.push_str(&row(&[
+        "",
+        "",
+        "",
+        "Closing",
+        "",
+        "",
+        "",
+        &items::quantity_text(ledger.closing_qty),
+        &money::format_plain(ledger.closing_value),
+    ]));
+    out
+}
+
+/// The item ledger as JSON, paise and all.
+pub fn item_ledger_json(ledger: &ItemLedger) -> Result<String> {
+    envelope_json(
+        "item_ledger",
+        serde_json::to_value(ledger).map_err(json_error)?,
+    )
 }

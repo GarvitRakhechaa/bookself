@@ -348,8 +348,9 @@ fn a_v2_books_file_gains_the_cancellation_columns() {
     let version: i32 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("user_version");
+    // A v2 file is carried forward to whatever version is current, not just to
+    // the one that added cancellation.
     assert_eq!(version, db::SCHEMA_VERSION);
-    assert_eq!(version, 3);
 
     let mut stmt = conn
         .prepare("PRAGMA table_info(voucher)")

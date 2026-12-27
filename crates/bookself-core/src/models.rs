@@ -213,6 +213,36 @@ impl VoucherSummary {
 }
 
 /// A ledger with its computed balance for a period.
+/// Something the shop trades in.
+///
+/// Quantities are milli-units and rates are paise, so both are exact integers. An item is
+/// not a ledger: it lives in the stock book, beside the ledgers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: i64,
+    pub company_id: i64,
+    pub name: String,
+    /// Free text: `pcs`, `kg`, `box` -- whatever the shop counts in.
+    pub unit: String,
+    /// 4, 6 or 8 digits, or nothing.
+    pub hsn: Option<String>,
+    /// Basis points: 1800 = 18%.
+    pub gst_rate_bp: i64,
+    /// Milli-units the shop started with.
+    pub opening_qty: i64,
+    /// Paise per whole unit.
+    pub opening_rate: i64,
+    /// A retired item keeps its history but stops being offered in the picker.
+    pub is_active: bool,
+}
+
+impl Item {
+    /// What the opening stock is worth, in paise.
+    pub fn opening_value(&self) -> i64 {
+        crate::items::value_of(self.opening_qty, self.opening_rate)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LedgerBalance {
     pub ledger_id: i64,

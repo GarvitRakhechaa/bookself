@@ -360,6 +360,45 @@ strings! {
     MsgNoGstin => "This company has no GSTIN: set it before a return can be built.",
     MsgReturnBuilt => "Built for",
     MsgReturnNothingSent => "Nothing was sent anywhere: the files are yours to upload.",
+
+    NavItems => "Items",
+    HeadingItems => "Item master",
+    HeadingItemForm => "Edit item",
+    ActionNewItem => "New item",
+    ActionAddItem => "Add item",
+    ActionRetire => "Retire",
+    ActionUnretire => "Un-retire",
+    ColumnItem => "Item",
+    ColumnUnit => "Unit",
+    ColumnHsn => "HSN",
+    ColumnGstRate => "GST rate",
+    ColumnOpening => "Opening",
+    ColumnIn => "In",
+    ColumnOut => "Out",
+    ColumnClosing => "Closing",
+    ColumnRate => "Rate",
+    ColumnQty => "Qty",
+    FieldItem => "Item",
+    FieldItemName => "Item name",
+    FieldUnit => "Unit",
+    FieldHsn => "HSN code",
+    FieldOpeningQty => "Opening quantity",
+    FieldOpeningRate => "Opening rate",
+    HintItemName => "e.g. Urad Dal",
+    HintUnit => "pcs, kg, box",
+    HintHsn => "4, 6 or 8 digits",
+    HintOpeningQty => "e.g. 2.5",
+    HintOpeningRate => "e.g. 120.00",
+    NoItemYet => "No items yet. Add one below.",
+    MsgItemCreated => "Item added:",
+    MsgItemSaved => "Item saved:",
+    MsgItemRetired => "Item retired:",
+    MsgItemUnretired => "Item back in the picker:",
+    MsgItemDeleted => "Item deleted:",
+    HeadingStock => "Stock on the shelf",
+    RowTotalValue => "Total stock value",
+    ReportStockSummary => "Stock summary",
+    ReportItemLedger => "Item ledger",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -627,6 +666,45 @@ hindi! {
     MsgNoGstin => "इस कंपनी का GSTIN नहीं है: रिटर्न बनाने से पहले उसे भरें।",
     MsgReturnBuilt => "बन गया, अवधि",
     MsgReturnNothingSent => "कहीं भेजा नहीं गया: फ़ाइलें आपकी हैं, आप अपलोड करें।",
+
+    NavItems => "वस्तुएँ",
+    HeadingItems => "वस्तु मास्टर",
+    HeadingItemForm => "वस्तु संपादित करें",
+    ActionNewItem => "नई वस्तु",
+    ActionAddItem => "वस्तु जोड़ें",
+    ActionRetire => "हटाओ",
+    ActionUnretire => "वापस जोड़ो",
+    ColumnItem => "वस्तु",
+    ColumnUnit => "इकाई",
+    ColumnHsn => "HSN",
+    ColumnGstRate => "जीएसटी दर",
+    ColumnOpening => "प्रारंभिक",
+    ColumnIn => "आया",
+    ColumnOut => "गया",
+    ColumnClosing => "शेष",
+    ColumnRate => "दर",
+    ColumnQty => "मात्रा",
+    FieldItem => "वस्तु",
+    FieldItemName => "वस्तु का नाम",
+    FieldUnit => "इकाई",
+    FieldHsn => "HSN कोड",
+    FieldOpeningQty => "प्रारंभिक मात्रा",
+    FieldOpeningRate => "प्रारंभिक दर",
+    HintItemName => "जैसे उड़द दाल",
+    HintUnit => "pcs, kg, बोरी",
+    HintHsn => "4, 6 या 8 अंक",
+    HintOpeningQty => "जैसे 2.5",
+    HintOpeningRate => "जैसे 120.00",
+    NoItemYet => "अभी कोई वस्तु नहीं। नीचे एक जोड़ें।",
+    MsgItemCreated => "वस्तु जोड़ी गई:",
+    MsgItemSaved => "वस्तु सहेजी गई:",
+    MsgItemRetired => "वस्तु हटाई गई:",
+    MsgItemUnretired => "वस्तु फिर से चुनने योग्य:",
+    MsgItemDeleted => "वस्तु मिटाई गई:",
+    HeadingStock => "शेल्फ पर स्टॉक",
+    RowTotalValue => "कुल स्टॉक मूल्य",
+    ReportStockSummary => "स्टॉक सारांश",
+    ReportItemLedger => "वस्तु बही",
 }
 
 impl Lang {
@@ -653,6 +731,8 @@ pub const REPORT_KINDS: &[&str] = &[
     "ratios",
     "cash_flow",
     "funds_flow",
+    "stock_summary",
+    "item_ledger",
 ];
 
 impl Lang {
@@ -706,6 +786,15 @@ impl Lang {
         }
     }
 
+    /// "2 items are short", or nothing at all when the shelf is fine.
+    pub fn short_items(self, count: usize) -> String {
+        match self {
+            Lang::En if count == 1 => "1 item is short of stock.".to_string(),
+            Lang::En => format!("{count} items are short of stock."),
+            Lang::Hi => format!("{count} वस्तुओं का स्टॉक शून्य से नीचे है।"),
+        }
+    }
+
     /// Label for a report kind, e.g. `"gst_summary"` -> `"GST summary"`.
     ///
     /// An unknown kind falls back to [`Key::ReportUnknown`] rather than showing a
@@ -721,6 +810,8 @@ impl Lang {
             "ratios" => self.t(Key::ReportRatios),
             "cash_flow" => self.t(Key::ReportCashFlow),
             "funds_flow" => self.t(Key::ReportFundsFlow),
+            "stock_summary" => self.t(Key::ReportStockSummary),
+            "item_ledger" => self.t(Key::ReportItemLedger),
             _ => self.t(Key::ReportUnknown),
         }
     }

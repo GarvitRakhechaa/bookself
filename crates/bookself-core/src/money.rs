@@ -128,6 +128,15 @@ pub fn format_paise(paise: i64) -> String {
 ///
 /// No currency symbol and no digit grouping, so a spreadsheet reads the cell as a
 /// number rather than text. Use [`format_paise`] when a human is reading it.
+/// A GST rate in basis points as the portal and the forms write it: `18`, `5`, `0.25`.
+pub fn rate_text(bp: i64) -> String {
+    if bp % 100 == 0 {
+        format!("{}", bp / 100)
+    } else {
+        format!("{}.{:02}", bp / 100, (bp % 100).abs())
+    }
+}
+
 pub fn format_plain(paise: i64) -> String {
     let value = i128::from(paise);
     let sign = if value < 0 { "-" } else { "" };

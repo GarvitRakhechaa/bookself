@@ -138,6 +138,7 @@ fn the_ratios_export_like_every_other_report() {
         date_from: Some(FY_START),
         date_to: Some(FY_START),
         ledger: None,
+        item: None,
     };
     let report = export::build(&f.conn, &f.company, &request).expect("build");
     match &report {

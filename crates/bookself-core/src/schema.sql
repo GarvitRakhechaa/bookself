@@ -61,6 +61,38 @@ CREATE TABLE IF NOT EXISTS voucher_entry (
     position   INTEGER NOT NULL DEFAULT 0
 );
 
+-- The item master. Stock is a separate book from the ledgers on purpose: selling
+-- something moves a quantity here, it does not post a cost of goods sold journal.
+-- Quantities are milli-units (qty x 1000) and rates are paise, so 2.5 kg of something
+-- at 12.34 a unit is exact -- there is no floating point anywhere in the engine.
+CREATE TABLE IF NOT EXISTS item (
+    id           INTEGER PRIMARY KEY,
+    company_id   INTEGER NOT NULL REFERENCES company(id) ON DELETE CASCADE,
+    name         TEXT    NOT NULL,
+    unit         TEXT    NOT NULL DEFAULT 'pcs',
+    hsn          TEXT,                                   -- 4, 6 or 8 digits when set
+    gst_rate_bp  INTEGER NOT NULL DEFAULT 0,             -- 1800 = 18%
+    opening_qty  INTEGER NOT NULL DEFAULT 0,             -- milli-units, never negative
+    opening_rate INTEGER NOT NULL DEFAULT 0,             -- paise per whole unit
+    is_active    INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT    NOT NULL,
+    UNIQUE (company_id, name)
+);
+
+-- The item lines behind one voucher's taxable amount. The accounting stays at ledger
+-- level -- these rows are the invoice detail, and they have to add up to that amount.
+-- `quantity` is signed so the direction is readable: positive is inward, negative is
+-- outward, and a purchase return can be a debit note with a negative quantity.
+CREATE TABLE IF NOT EXISTS voucher_line (
+    id         INTEGER PRIMARY KEY,
+    voucher_id INTEGER NOT NULL REFERENCES voucher(id) ON DELETE CASCADE,
+    item_id    INTEGER NOT NULL REFERENCES item(id),
+    quantity   INTEGER NOT NULL CHECK (quantity <> 0),   -- milli-units, signed
+    rate       INTEGER NOT NULL CHECK (rate >= 0),       -- paise per whole unit
+    amount     INTEGER NOT NULL,                         -- paise, rounded half-up
+    position   INTEGER NOT NULL DEFAULT 0
+);
+
 -- App-level settings that must travel with the file (desktop app preferences,
 -- last backup time, schema bookkeeping). One row per key.
 CREATE TABLE IF NOT EXISTS app_meta (
@@ -74,3 +106,6 @@ CREATE INDEX IF NOT EXISTS idx_voucher_type_number ON voucher (company_id, vouch
 CREATE INDEX IF NOT EXISTS idx_entry_voucher ON voucher_entry (voucher_id);
 CREATE INDEX IF NOT EXISTS idx_entry_ledger ON voucher_entry (ledger_id);
 CREATE INDEX IF NOT EXISTS idx_ledger_company ON ledger (company_id);
+CREATE INDEX IF NOT EXISTS idx_item_company ON item (company_id);
+CREATE INDEX IF NOT EXISTS idx_line_voucher ON voucher_line (voucher_id);
+CREATE INDEX IF NOT EXISTS idx_line_item ON voucher_line (item_id);

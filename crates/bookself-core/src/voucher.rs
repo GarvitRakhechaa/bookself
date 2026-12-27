@@ -14,6 +14,7 @@ use crate::db;
 use crate::error::{BookselfError, Result};
 use crate::ledger;
 use crate::models::{Company, Entry, Side, Voucher, VoucherSummary, VoucherType};
+use crate::stock;
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// One internal voucher line (ledger already resolved to an id).
@@ -57,9 +58,14 @@ pub fn post(conn: &Connection, company: &Company, input: &NewVoucher<'_>) -> Res
         input.narration,
         input.number,
         &input.lines,
+        &[],
     )
 }
 
+// The single write path for a voucher: two kinds of line, the header, and the
+// transaction that makes them all or nothing. Splitting it into a builder would only
+// move the same eight arguments somewhere else.
+#[allow(clippy::too_many_arguments)]
 fn insert(
     conn: &Connection,
     company: &Company,
@@ -68,6 +74,7 @@ fn insert(
     narration: &str,
     number: Option<&str>,
     lines: &[Line],
+    item_lines: &[stock::PreparedLine],
 ) -> Result<Voucher> {
     let date = match date {
         Some(value) if !value.trim().is_empty() => dates::validate(value)?,
@@ -167,6 +174,23 @@ fn insert(
         }
     }
 
+    if !item_lines.is_empty() {
+        let mut stmt = tx.prepare(
+            "INSERT INTO voucher_line (voucher_id, item_id, quantity, rate, amount, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        for (position, line) in item_lines.iter().enumerate() {
+            stmt.execute(params![
+                voucher_id,
+                line.item_id,
+                line.quantity,
+                line.rate,
+                line.amount,
+                position as i64
+            ])?;
+        }
+    }
+
     tx.commit()?;
     fetch(conn, voucher_id)
 }
@@ -245,6 +269,12 @@ fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
 
 /// GST amount in paise for a taxable value, rounded half-up.
 /// `rate_bp` is basis points: 1800 = 18%, 1250 = 12.5%.
+/// The GST slabs this app posts at, in basis points.
+///
+/// One list, three users: [`tax_for`] rounds with it, the item master refuses a rate that
+/// is not on it, and `gstr1::rate_for` recovers the rate that was charged by trying them.
+pub const GST_RATES_BP: [i64; 7] = [0, 25, 300, 500, 1200, 1800, 2800];
+
 pub fn tax_for(taxable: i64, rate_bp: i64) -> i64 {
     if taxable <= 0 || rate_bp <= 0 {
         return 0;
@@ -382,13 +412,29 @@ pub struct LineInput<'a> {
 
 /// Sales invoice: party **Dr** (total), Sales **Cr** (taxable), GST output **Cr**.
 pub fn sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Result<Posted> {
+    sale_with_items(conn, company, input, &[])
+}
+
+/// The same sale with the item lines that make up its taxable value.
+///
+/// Each line takes goods out of the shelf and the lines have to add up to
+/// [`SaleInput::taxable`] to the paisa; nothing is posted unless both hold. Read
+/// [`crate::stock`] for what happens to a shop that sells more than it had.
+pub fn sale_with_items(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+) -> Result<Posted> {
     let party = input.party.trim();
     if party.is_empty() {
         return Err(BookselfError::validation(
             "party (customer) name is required",
         ));
     }
-    if input.taxable <= 0 {
+    let items = stock::prepare(conn, company, item_lines, stock::Flow::Out)?;
+    let taxable = items.taxable(input.taxable)?;
+    if taxable <= 0 {
         return Err(BookselfError::validation(
             "amount must be greater than zero",
         ));
@@ -413,17 +459,17 @@ pub fn sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Resu
         input.sales_ledger.unwrap_or(chart::LEDGER_SALES),
     )?;
 
-    let tax = tax_for(input.taxable, input.gst_rate_bp);
+    let tax = tax_for(taxable, input.gst_rate_bp);
     let mut lines = vec![
         Line {
             ledger_id: party_ledger.id,
             side: Side::Debit,
-            amount: input.taxable + tax,
+            amount: taxable + tax,
         },
         Line {
             ledger_id: sales.id,
             side: Side::Credit,
-            amount: input.taxable,
+            amount: taxable,
         },
     ];
 
@@ -467,17 +513,34 @@ pub fn sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Resu
         input.narration,
         input.number,
         &lines,
+        &items.rows,
     )?;
+    notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
 }
 
 /// Purchase bill: Purchase **Dr** (taxable), GST input **Dr**, supplier **Cr** (total).
 pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>) -> Result<Posted> {
+    purchase_with_items(conn, company, input, &[])
+}
+
+/// The same purchase with the item lines that make up its taxable value.
+///
+/// Each line brings goods in at its own rate and the lines have to add up to
+/// [`PurchaseInput::taxable`] to the paisa.
+pub fn purchase_with_items(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+) -> Result<Posted> {
     let supplier = input.supplier.trim();
     if supplier.is_empty() {
         return Err(BookselfError::validation("supplier name is required"));
     }
-    if input.taxable <= 0 {
+    let items = stock::prepare(conn, company, item_lines, stock::Flow::In)?;
+    let taxable = items.taxable(input.taxable)?;
+    if taxable <= 0 {
         return Err(BookselfError::validation(
             "amount must be greater than zero",
         ));
@@ -504,17 +567,17 @@ pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>)
         input.purchase_ledger.unwrap_or(chart::LEDGER_PURCHASE),
     )?;
 
-    let tax = tax_for(input.taxable, input.gst_rate_bp);
+    let tax = tax_for(taxable, input.gst_rate_bp);
     let mut lines = vec![
         Line {
             ledger_id: purchases.id,
             side: Side::Debit,
-            amount: input.taxable,
+            amount: taxable,
         },
         Line {
             ledger_id: supplier_ledger.id,
             side: Side::Credit,
-            amount: input.taxable + tax,
+            amount: taxable + tax,
         },
     ];
 
@@ -558,7 +621,9 @@ pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>)
         input.narration,
         input.number,
         &lines,
+        &items.rows,
     )?;
+    notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
 }
 
@@ -570,13 +635,27 @@ pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>)
 /// why the GST summary and the profit fall by a note without either of them knowing notes
 /// exist -- they read these ledgers.
 pub fn credit_note(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Result<Posted> {
+    credit_note_with_items(conn, company, input, &[])
+}
+
+/// The same credit note with the item lines behind it.
+///
+/// A credit note is a sales return, so its lines bring the goods **back**.
+pub fn credit_note_with_items(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+) -> Result<Posted> {
     let party = input.party.trim();
     if party.is_empty() {
         return Err(BookselfError::validation(
             "party (customer) name is required",
         ));
     }
-    if input.taxable <= 0 {
+    let items = stock::prepare(conn, company, item_lines, stock::Flow::In)?;
+    let taxable = items.taxable(input.taxable)?;
+    if taxable <= 0 {
         return Err(BookselfError::validation(
             "amount must be greater than zero",
         ));
@@ -601,17 +680,17 @@ pub fn credit_note(conn: &Connection, company: &Company, input: &SaleInput<'_>) 
         input.sales_ledger.unwrap_or(chart::LEDGER_SALES),
     )?;
 
-    let tax = tax_for(input.taxable, input.gst_rate_bp);
+    let tax = tax_for(taxable, input.gst_rate_bp);
     let mut lines = vec![
         Line {
             ledger_id: sales.id,
             side: Side::Debit,
-            amount: input.taxable,
+            amount: taxable,
         },
         Line {
             ledger_id: party_ledger.id,
             side: Side::Credit,
-            amount: input.taxable + tax,
+            amount: taxable + tax,
         },
     ];
 
@@ -655,7 +734,9 @@ pub fn credit_note(conn: &Connection, company: &Company, input: &SaleInput<'_>) 
         input.narration,
         input.number,
         &lines,
+        &items.rows,
     )?;
+    notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
 }
 
@@ -667,11 +748,25 @@ pub fn debit_note(
     company: &Company,
     input: &PurchaseInput<'_>,
 ) -> Result<Posted> {
+    debit_note_with_items(conn, company, input, &[])
+}
+
+/// The same debit note with the item lines behind it.
+///
+/// A debit note is a purchase return, so its lines take the goods **out**.
+pub fn debit_note_with_items(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+) -> Result<Posted> {
     let supplier = input.supplier.trim();
     if supplier.is_empty() {
         return Err(BookselfError::validation("supplier name is required"));
     }
-    if input.taxable <= 0 {
+    let items = stock::prepare(conn, company, item_lines, stock::Flow::Out)?;
+    let taxable = items.taxable(input.taxable)?;
+    if taxable <= 0 {
         return Err(BookselfError::validation(
             "amount must be greater than zero",
         ));
@@ -698,17 +793,17 @@ pub fn debit_note(
         input.purchase_ledger.unwrap_or(chart::LEDGER_PURCHASE),
     )?;
 
-    let tax = tax_for(input.taxable, input.gst_rate_bp);
+    let tax = tax_for(taxable, input.gst_rate_bp);
     let mut lines = vec![
         Line {
             ledger_id: purchases.id,
             side: Side::Credit,
-            amount: input.taxable,
+            amount: taxable,
         },
         Line {
             ledger_id: supplier_ledger.id,
             side: Side::Debit,
-            amount: input.taxable + tax,
+            amount: taxable + tax,
         },
     ];
 
@@ -752,7 +847,9 @@ pub fn debit_note(
         input.narration,
         input.number,
         &lines,
+        &items.rows,
     )?;
+    notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
 }
 
@@ -795,6 +892,7 @@ fn transfer_with_kind(
         input.narration,
         input.number,
         &lines,
+        &[],
     )?;
     Ok(Posted {
         voucher,
@@ -852,6 +950,7 @@ pub fn journal(conn: &Connection, company: &Company, input: &JournalInput<'_>) -
         input.narration,
         input.number,
         &lines,
+        &[],
     )?;
     Ok(Posted {
         voucher,
@@ -879,7 +978,7 @@ pub fn post_lines(
             amount: line.amount,
         });
     }
-    insert(conn, company, kind, date, narration, number, &resolved)
+    insert(conn, company, kind, date, narration, number, &resolved, &[])
 }
 
 // ---------------------------------------------------------------------------

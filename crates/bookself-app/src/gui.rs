@@ -11,6 +11,7 @@ use crate::diagnostics;
 use crate::entry::{Entry, Kind};
 use crate::fonts;
 use crate::i18n::{Key, Lang};
+use crate::items::Items;
 use crate::masters::Masters;
 use crate::reportview::ReportView;
 use crate::returns::Returns;
@@ -73,6 +74,8 @@ enum Screen {
     Settings,
     /// The ledger masters: create, edit and delete a ledger.
     Masters,
+    /// The item master, and what the stock book says is on the shelf.
+    Items,
 }
 
 /// Where the chosen language is remembered, beside the window size.
@@ -100,6 +103,7 @@ struct Books {
     today_sales: i64,
     wizard: Wizard,
     masters: Masters,
+    items: Items,
     new_ledger: String,
     status: String,
     screen: Screen,
@@ -136,6 +140,7 @@ impl Books {
             today_sales: 0,
             wizard: Wizard::new(),
             masters: Masters::new(),
+            items: Items::new(),
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
             screen: Screen::Dashboard,
@@ -188,6 +193,7 @@ impl Books {
         };
         self.entry.sync_date(&company);
         self.vouchers.invalidate();
+        self.items.invalidate();
         match ledger::list(conn, company.id, None) {
             Ok(list) => self.ledgers = list,
             Err(error) => {
@@ -356,6 +362,13 @@ impl Books {
             {
                 self.screen = Screen::Masters;
                 self.masters.invalidate();
+            }
+            if ui
+                .selectable_label(self.screen == Screen::Items, lang.t(Key::NavItems))
+                .clicked()
+            {
+                self.screen = Screen::Items;
+                self.items.invalidate();
             }
             if ui
                 .selectable_label(self.screen == Screen::Vouchers, lang.t(Key::NavVouchers))
@@ -903,6 +916,15 @@ impl eframe::App for Books {
                         (Some(company), Some(conn)) => {
                             self.masters.ui(ui, conn, &company, self.lang)
                         }
+                        _ => false,
+                    };
+                    if changed {
+                        self.reload();
+                    }
+                }
+                Screen::Items => {
+                    let changed = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => self.items.ui(ui, conn, &company, self.lang),
                         _ => false,
                     };
                     if changed {

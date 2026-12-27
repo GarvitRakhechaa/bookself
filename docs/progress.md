@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.6.0` · **tests:** 230
+**Last updated:** 2026-12-27 · **tag:** `v0.6.0` · **tests:** 280
 
 ```
 MVP      [##########] 11 / 11   done
@@ -109,8 +109,15 @@ OVERALL  30 / 32 milestones   94%      2 patches left, both of them gated on a d
       plus two for the screen's naming, and the six scope decisions are recorded in
       `docs/gstr1-scope.md`. What is still absent is deliberate: Table 12 needs the item
       master, and amendments, exports, advances, reverse charge and TDS stay out.
-- [ ] **Inventory and order documents** (4-6 patches). A subsystem: stock ledgers, order
-      and delivery documents, a valuation method.
+- [~] **Inventory** (3 of 4 patches in). The item master and schema v4 are in (`item`,
+      `voucher_line`), so are the item lines: a sale or purchase can carry the lines behind
+      its taxable value, the lines have to add up to it to the paisa, and the stock book is
+      replayed from those lines at a moving weighted average. A shop may run short and is
+      told so, not stopped. The stock summary and the item ledger read that replay, in CSV
+      and in JSON, and both are reports in the picker now. The Items screen writes the
+      master and shows the shelf underneath it. Still to come: item lines in the bill form
+      (a patch of its own), and HSN into GSTR-1 Table 12. Order and delivery documents
+      (F3b) come after that, on their own decision.
 - [x] **Bank statement, read and reconciled** (the half of the old fourth item that needs
       no service and no decision). A bank's CSV is read through its preamble, matched
       against one ledger on amount and a three-day date window, and shown as three lists

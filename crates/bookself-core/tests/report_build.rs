@@ -31,6 +31,16 @@ fn build(f: &Fixture, request: &export::ReportRequest<'_>) -> export::Report {
     export::build(&f.conn, &f.company, request).expect("report")
 }
 
+/// One item, so the item ledger has something to be about.
+fn an_item(f: &Fixture, name: &str) {
+    bookself_core::items::create(
+        &f.conn,
+        f.company.id,
+        &bookself_core::items::NewItem::new(name),
+    )
+    .expect("item");
+}
+
 #[test]
 fn every_kind_has_a_name_and_parses_back() {
     for kind in export::ReportKind::ALL {
@@ -57,11 +67,13 @@ fn every_kind_has_a_name_and_parses_back() {
 fn a_request_builds_the_report_it_names() {
     let f = fixture();
     common::seed_demo(&f);
+    an_item(&f, "Rice");
 
     for kind in export::ReportKind::ALL {
         let request = export::ReportRequest {
             kind,
             ledger: Some("Cash"),
+            item: Some("Rice"),
             ..Default::default()
         };
         let report = build(&f, &request);
@@ -225,10 +237,14 @@ fn an_empty_company_reports_the_engine_rule() {
     // Empty books are a normal state: the day after a company is created, every screen
     // still has to draw. The one documented exception is the GST summary, which the
     // engine refuses rather than report a meaningless zero.
+    // An item is a master, not a voucher: the shop has something to sell before it has
+    // sold anything, so the item ledger answers with an empty statement.
+    an_item(&f, "Rice");
     for kind in export::ReportKind::ALL {
         let request = export::ReportRequest {
             kind,
             ledger: Some("Cash"),
+            item: Some("Rice"),
             ..Default::default()
         };
         match export::build(&f.conn, &f.company, &request) {
@@ -240,4 +256,82 @@ fn an_empty_company_reports_the_engine_rule() {
             ),
         }
     }
+}
+
+#[test]
+fn the_item_ledger_needs_an_item() {
+    let f = fixture();
+    an_item(&f, "Rice");
+
+    let blank = export::build(
+        &f.conn,
+        &f.company,
+        &export::ReportRequest {
+            kind: export::ReportKind::ItemLedger,
+            ..Default::default()
+        },
+    )
+    .expect_err("no item");
+    assert!(
+        matches!(blank, bookself_core::BookselfError::Validation(_)),
+        "{blank}"
+    );
+
+    let spaces = export::build(
+        &f.conn,
+        &f.company,
+        &export::ReportRequest {
+            kind: export::ReportKind::ItemLedger,
+            item: Some("   "),
+            ..Default::default()
+        },
+    )
+    .expect_err("blank item");
+    assert!(
+        matches!(spaces, bookself_core::BookselfError::Validation(_)),
+        "{spaces}"
+    );
+}
+
+#[test]
+fn the_stock_reports_export_like_the_others() {
+    let f = fixture();
+    common::seed_demo(&f);
+    an_item(&f, "Rice");
+
+    let summary = build(
+        &f,
+        &export::ReportRequest {
+            kind: export::ReportKind::StockSummary,
+            ..Default::default()
+        },
+    );
+    assert_eq!(summary.kind(), "stock_summary");
+    assert!(summary
+        .to_csv()
+        .starts_with("Item,Unit,HSN,GST %,Opening,In,Out,Closing,Rate,Value\r\n"));
+    assert!(summary.to_csv().contains("\r\nTotal,"));
+    assert!(summary
+        .to_json()
+        .expect("json")
+        .contains("\"kind\": \"stock_summary\""));
+
+    let ledger = build(
+        &f,
+        &export::ReportRequest {
+            kind: export::ReportKind::ItemLedger,
+            item: Some("Rice"),
+            ..Default::default()
+        },
+    );
+    assert_eq!(ledger.kind(), "item_ledger");
+    assert!(ledger.to_csv().starts_with("Date,Voucher,Type,Narration"));
+    assert!(ledger
+        .to_json()
+        .expect("json")
+        .contains("\"kind\": \"item_ledger\""));
+    assert_eq!(
+        ledger.file_name("2026-12-26", "csv"),
+        "item_ledger-2026-12-26.csv"
+    );
 }

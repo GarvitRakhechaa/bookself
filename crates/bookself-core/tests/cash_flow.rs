@@ -360,6 +360,7 @@ fn the_cash_flow_exports_like_every_other_report() {
             date_from: Some(FY_START),
             date_to: Some(LATER),
             ledger: None,
+            item: None,
         },
     )
     .expect("build");

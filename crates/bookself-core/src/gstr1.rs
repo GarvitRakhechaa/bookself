@@ -46,9 +46,6 @@ use crate::models::{Company, Ledger, Voucher, VoucherType};
 use crate::reports;
 use crate::voucher::{self, VoucherFilter};
 
-/// The slabs the engine posts at, in basis points.
-const SLABS: [i64; 7] = [0, 25, 300, 500, 1200, 1800, 2800];
-
 /// Table 5A starts above ₹2,50,000, tax included, and only for inter-state B2C.
 const B2CL_LIMIT: i64 = 25_000_000;
 
@@ -316,7 +313,7 @@ pub fn rate_for(taxable: i64, cgst: i64, sgst: i64, igst: i64) -> i64 {
     if taxable <= 0 || tax <= 0 {
         return 0;
     }
-    for slab in SLABS {
+    for slab in voucher::GST_RATES_BP {
         let expected = voucher::tax_for(taxable, slab);
         if igst > 0 {
             if cgst == 0 && sgst == 0 && igst == expected {
@@ -912,13 +909,10 @@ pub fn rupees(paise: i64) -> String {
 }
 
 /// A rate in basis points as the portal writes it: `18`, `5`, `0.25`.
-pub fn rate_text(bp: i64) -> String {
-    if bp % 100 == 0 {
-        format!("{}", bp / 100)
-    } else {
-        format!("{}.{:02}", bp / 100, (bp % 100).abs())
-    }
-}
+///
+/// The formatting lives in [`crate::money`] with the rest of it, so the item master and a
+/// return cannot write the same rate two different ways.
+pub use crate::money::rate_text;
 
 /// ISO `2026-12-05` as the portal's `05-12-2026`.
 fn portal_date(iso: &str) -> String {
