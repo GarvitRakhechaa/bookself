@@ -46,7 +46,7 @@ Then:
 
 ```bash
 cargo test          # engine tests, ~2 seconds after the first build
-cargo run -p bookself-app     # desktop app (Phase 2)
+cargo run -p bookself-app --features gui --bin bookself   # desktop app
 ```
 
 **Windows needs the MSVC C++ build tools** (the linker). The setup script detects this
@@ -72,7 +72,7 @@ crates/bookself-core/     the engine — no UI, no network, no async
   src/backup.rs           VACUUM INTO backups, rotation, safe restore
   src/integrity.rs        doctor checks
   tests/                  integration suites
-crates/bookself-app/      desktop UI (egui, Phase 2)
+crates/bookself-app/      desktop UI (egui)
 docs/                     guides + ADRs (architecture decisions)
 ```
 

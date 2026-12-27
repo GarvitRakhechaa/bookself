@@ -1,7 +1,7 @@
 # Architecture
 
 Bookself is a **Rust workspace** with a strict split: a UI-free accounting engine, and
-(for Phase 2) a desktop shell that is only a client of that engine.
+a desktop shell that is only a client of that engine.
 
 ```
 bookself/
@@ -22,7 +22,7 @@ bookself/
 │   │   ├── src/backup.rs    VACUUM INTO backups, rotation, safe restore
 │   │   ├── src/integrity.rs doctor checks (read-only)
 │   │   └── src/appdirs.rs   platform data/config paths
-│   └── bookself-app/        desktop UI (egui) — Phase 2
+│   └── bookself-app/        desktop UI (egui)
 └── docs/                    guides + ADRs
 ```
 
@@ -110,9 +110,9 @@ Unit tests live next to the code (`#[cfg(test)]`) for money formatting, date mat
 size formatting. The fixture in `tests/common/mod.rs` gives every test a fresh database
 in a temporary directory — never your real books.
 
-## UI layer (Phase 2)
+## UI layer
 
-The desktop shell will use egui and hold no accounting logic:
+The desktop shell uses egui and holds no accounting logic:
 
 ```
 egui window  ──►  bookself-core  ──►  SQLite (books.db)

@@ -1,32 +1,105 @@
-# Getting started (developers)
+# Getting started
 
-Bookself is in two phases. **Phase 1 — the accounting engine — is ready and tested.**
-Phase 2 adds the desktop window. This page gets you from a fresh clone to green tests in
-a few minutes.
+Two audiences, one page:
 
-- [1. Prerequisites](#1-prerequisites)
-- [2. Setup](#2-setup)
-- [3. Run the tests](#3-run-the-tests)
-- [4. Try the engine without any UI](#4-try-the-engine-without-any-ui)
-- [5. Where your data will live](#5-where-your-data-will-live)
-- [6. Everyday commands](#6-everyday-commands)
-- [7. Troubleshooting](#7-troubleshooting)
+- [Using Bookself](#using-bookself) — installing it and putting your first voucher in.
+- [Developing Bookself](#developing-bookself) — from a fresh clone to green tests.
 
-## 1. Prerequisites
+## Using Bookself
+
+### Install (Windows)
+
+Download `Bookself-<version>-setup.exe` from [Releases](https://github.com/GarvitRakhechaa/bookself/releases)
+and double-click it.
+
+- **No administrator rights.** It installs for the current user, under
+  `%LOCALAPPDATA%\Programs\Bookself`.
+- Windows SmartScreen may say "Windows protected your PC" because the beta is unsigned:
+  **More info → Run anyway**. That banner is expected, not a sign of damage.
+- Uninstalling removes the program and **leaves your books alone**.
+
+Portable instead? Copy `bookself.exe` anywhere and run it. The books still default to
+`%APPDATA%\Bookself`; point them elsewhere with `%BOOKSELF_DB%`.
+
+Full packaging details: [installer.md](installer.md).
+
+### First run
+
+The first window asks for four things and then gets out of the way:
+
+| Field | Notes |
+|---|---|
+| Company name | Anything you like; rename later from the books file, not the UI |
+| GSTIN | Optional. Leave it blank if you are not registered |
+| State code | Two digits, e.g. `08` for Rajasthan. Decides CGST/SGST vs IGST |
+| Financial year start | `2026-04-01` by default |
+
+A standard chart of accounts comes with the company — cash, bank, sundry debtors,
+sundry creditors, GST output/input and the usual expense groups — so there is nothing to
+set up before posting.
+
+### The screens
+
+| Tab | What it is for |
+|---|---|
+| **Trial balance** (Books) | Every ledger with its Dr/Cr balance, and the total row that must tally |
+| **Ledgers** | Create, edit and delete a ledger: group, opening balance, GSTIN, state code. A ledger with entries cannot be deleted, and the screen says why |
+| **Sale / Purchase / Payment / Receipt / Contra / Journal** | One form per voucher type, with a live preview of the double entry before anything is written |
+| **Vouchers** | Everything already posted: date range, "show cancelled", a search box, the live total, and a cancel box that demands a reason |
+| **Reports** | Trial balance, day book, ledger statement, P&L, balance sheet and GST summary — each with a date range and **CSV / JSON** export |
+| **Backup** | Back up now, read the list of backups with sizes, restore (with an automatic safety copy), and "Check my books" |
+| **Settings** | The books file, every folder around it with an Open button, the app version, and the crash logs |
+
+Every number on screen comes from `bookself-core`. The window never computes money.
+
+### Keyboard
+
+| Keys | Does |
+|---|---|
+| `F1` | Show or hide the shortcut list |
+| `Esc` | Close that list |
+| `Ctrl+1` … `Ctrl+5` | Jump to Books, Vouchers, Reports, Backup, Settings |
+| `Ctrl+N` | Start a new voucher |
+| `Alt+S` | Post the voucher you are filling in |
+
+`Tab` and `Shift+Tab` move between fields; `Enter` confirms a list.
+
+### Where your books live
+
+| Thing | Windows path |
+|---|---|
+| Books | `%APPDATA%\Bookself\books.db` |
+| Backups | `%APPDATA%\Bookself\backups\` |
+| Exports (CSV/JSON) | `%APPDATA%\Bookself\exports\` |
+| Crash logs | `%APPDATA%\Bookself\logs\` |
+
+macOS: `~/Library/Application Support/Bookself/`. Linux: `~/.local/share/bookself/`.
+
+A backup is taken every time the app starts (10 kept by default, both settings on the
+**Backup** tab), and "Check my books" runs the integrity doctor — voucher balance, entry
+counts, orphaned lines — and prints what it found.
+
+Overrides: `BOOKSELF_DB` (the file) and `BOOKSELF_DATA_DIR` (the folder). See
+[offline-first.md](offline-first.md) for the full model.
+
+## Developing Bookself
+
+### Prerequisites
 
 | Platform | You need | Notes |
 |---|---|---|
 | Windows | **Rust 1.89+** and **MSVC C++ build tools** | The MSVC tools are the linker: "Desktop development with C++" in the Visual Studio Build Tools installer. One-time, roughly 2–4 GB. |
 | macOS | Rust 1.89+ | `xcode-select --install` if the linker is missing |
-| Linux | Rust 1.89+ and a few dev packages | `sudo apt install build-essential pkg-config libxkbcommon-dev` (the last two matter for the egui window in Phase 2) |
+| Linux | Rust 1.89+ and a few dev packages | `sudo apt install build-essential pkg-config libxkbcommon-dev` (the last two are for the egui window) |
 
 Install Rust with [rustup](https://rustup.rs/). On Windows, `winget install Rustlang.Rustup`
-works too.
+works too. The Windows installer additionally needs **Inno Setup 6.3+** —
+see [installer.md](installer.md).
 
-## 2. Setup
+### Setup
 
 ```powershell
-# Windows — checks Rust, MSVC, rustfmt and clippy, and says exactly what is missing
+# Windows - checks Rust, MSVC, rustfmt and clippy, and says exactly what is missing
 powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
 
 # optionally let it install Rust for you
@@ -41,23 +114,37 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1 -Install
 The first build compiles SQLite from source (bundled `rusqlite`), which takes a minute or
 two. After that, builds are seconds.
 
-## 3. Run the tests
+### Run the app
 
-```bash
-cargo test
+```powershell
+cargo run -p bookself-app --features gui --bin bookself
 ```
 
-Expected: all suites green (money, voucher rules, reports, GST, backups). To run exactly
-what CI runs:
+The `gui` feature is what pulls in egui, so the engine builds and tests stay fast without
+it. Two other binaries exist: `bookself-preview` prints reports to a terminal from
+throwaway demo books in `%TEMP%`.
+
+### Run the tests
+
+```bash
+cargo test                       # 137 tests: engine + app strings, no window
+cargo test --workspace --all-features   # 138 tests: adds the crash-log test
+```
+
+The one extra test needs the `gui` feature, because it lives in the code the window
+brings in. To run exactly what CI runs:
 
 ```bash
 ./scripts/test.sh            # macOS / Linux
 .\scripts\test.ps1          # Windows
 ```
 
-## 4. Try the engine without any UI
+Expected: everything green — money, voucher rules, GST, reports, export, backups,
+cancellation, masters, summaries, report building, i18n and the crash log.
 
-Tests are the friendliest way to exercise the engine today. A one-off program:
+### Try the engine without any UI
+
+Tests are the friendliest way to exercise the engine. A one-off program:
 
 ```bash
 cargo new --bin /tmp/try-bookself
@@ -89,40 +176,37 @@ fn main() -> bookself_core::Result<()> {
     })?;
 
     let tb = reports::trial_balance(&conn, acme.id, None)?;
-    println!("tallies: {} · debit {}", tb.balanced(), money::format_amount(tb.total_debit));
+    println!("tallies: {} - debit {}", tb.balanced(), money::format_amount(tb.total_debit));
     println!("profit:  {}", money::format_amount(reports::profit_and_loss(&conn, &acme, None, None)?.profit()));
     Ok(())
 }
 ```
 
-The same functions will be called by the desktop app over IPC in Phase 2.
+Those are the same calls the window makes: it collects input and draws what comes back.
 
-## 5. Where your data will live
+### Build the installer
 
-Not in the repo, and not next to the binary:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
+# dist\Bookself-<version>-setup.exe
+```
 
-| Platform | Path |
-|---|---|
-| Windows | `%APPDATA%\Bookself\books.db` |
-| macOS | `~/Library/Application Support/Bookself/books.db` |
-| Linux | `~/.local/share/bookself/books.db` |
-
-Backups go in the `backups/` folder beside it. Override with `BOOKSELF_DATA_DIR`.
-See [offline-first.md](offline-first.md) for the full model.
-
-## 6. Everyday commands
+### Everyday commands
 
 | Command | What it does |
 |---|---|
-| `cargo test` | All tests |
+| `cargo test` | All engine tests (137) |
+| `cargo test --workspace --all-features` | Everything, including the window's test (138) |
 | `cargo test money` | Only the money suite (substring match) |
 | `cargo test -- --nocapture` | Show `println!` output |
-| `cargo clippy --all-targets -- -D warnings` | Lints as errors |
-| `cargo fmt` | Format everything |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Lints as errors, exactly as CI |
+| `cargo fmt --all` | Format everything |
 | `cargo doc --open` | Browsable API docs for the engine |
-| `cargo run -p bookself-app` | Desktop app (available in Phase 2) |
+| `cargo run -p bookself-app --features gui --bin bookself` | The desktop app |
+| `cargo run -p bookself-app --bin bookself-preview` | Reports in the terminal |
+| `.\scripts\build-installer.ps1` | Windows installer into `dist\` |
 
-## 7. Troubleshooting
+### Troubleshooting
 
 | Symptom | Fix |
 |---|---|
@@ -130,7 +214,10 @@ See [offline-first.md](offline-first.md) for the full model.
 | `error: linker 'cc' not found` on Linux | `sudo apt install build-essential` |
 | Build fails on the bundled SQLite | `cargo clean` and rebuild; on Linux ensure `pkg-config` and a C compiler exist |
 | `cargo` not recognised after install | Close and reopen the terminal so PATH refreshes |
-| Tests pass but the app window does not open (Phase 2) | Linux needs `libxkbcommon-dev` and a display; on WSL use WSLg or run natively |
+| Window does not open on Linux | Needs `libxkbcommon-dev` and a display; on WSL use WSLg or run natively |
+| `could not determine which binary` | Add `--bin bookself --features gui` — the crate has two binaries |
+| Window closes on its own | A crash log lands in `%APPDATA%\Bookself\logs\crash-*.log`; attach it to the issue |
+| The installer build cannot parse the scripts | Save `scripts\*.ps1` as plain ASCII (see [installer.md](installer.md)) |
 | Want a clean slate | `cargo clean` (does not touch your books file in `%APPDATA%`) |
 
 Still stuck? Open a discussion with the full error text and your OS + `rustc --version`.

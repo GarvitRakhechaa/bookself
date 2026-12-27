@@ -46,14 +46,14 @@ sync service is only safe when **one computer** has it open at a time.
 
 ### Recommended habit
 
-1. Let the app back up automatically on start (Phase 2 default).
+1. Let the app back up automatically on start (the default).
 2. Once a week, copy the newest backup to a second place: pen drive, another disk, or a
    private git repo of your own.
 3. Before any upgrade, take a manual backup.
 
 ## Restoring
 
-1. Open Settings → Backups in the app (Phase 2), pick a file, confirm.
+1. Open the Backup tab in the app, pick a file, confirm.
 2. Or, from a terminal with the app closed:
    ```bash
    # stop Bookself first

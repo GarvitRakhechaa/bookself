@@ -18,6 +18,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   filters by number, narration or type without a database round trip, and the window
   remembers its size in the books file -- one write at most every couple of seconds.
 
+### Changed
+- **Docs that match the app.** `docs/getting-started.md` now starts with installing and
+  using Bookself -- first run, every tab, the keyboard list, where the books live -- and
+  keeps the developer path below it, with the real run command
+  (`--features gui --bin bookself`) and the 137/138 test split. `README.md` and
+  `CONTRIBUTING.md` show that same command instead of the one that fails on a two-binary
+  crate, `ROADMAP.md` no longer calls the finished desktop UI "in progress", and
+  `docs/tally-parity.md` maps TallyPrime's Gateway onto what exists here.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

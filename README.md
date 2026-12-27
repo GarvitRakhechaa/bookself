@@ -76,7 +76,15 @@ cargo test
 ./scripts/test.sh
 ```
 
-The desktop app arrives in Phase 2 as `cargo run -p bookself-app`.
+### Run the app
+
+```powershell
+cargo run -p bookself-app --features gui --bin bookself
+```
+
+The `gui` feature carries egui; without it the engine builds and its tests run in
+seconds. New to Bookself? [docs/getting-started.md](docs/getting-started.md) walks
+through the screens, where the data lives, and the keyboard shortcuts.
 
 ## What the engine does today
 
@@ -123,7 +131,7 @@ crates/bookself-core/     the accounting engine — no UI, no network
   src/integrity.rs        doctor checks
   src/schema.sql          6 tables + app_meta
   tests/                  5 integration suites (~65 tests)
-crates/bookself-app/      desktop UI (Phase 2, egui)
+crates/bookself-app/      desktop UI (egui)
 docs/                     guides + ADRs
 ```
 

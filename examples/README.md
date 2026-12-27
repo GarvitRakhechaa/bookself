@@ -25,7 +25,7 @@ screen will send to the engine:
 Amounts are rupee strings in JSON so a human can read them; the engine converts to paise
 with `money::parse_amount` and rejects anything that does not balance.
 
-## Running it today (Phase 1: engine only)
+## Running it today (engine only)
 
 Rust snippet that posts the same voucher:
 

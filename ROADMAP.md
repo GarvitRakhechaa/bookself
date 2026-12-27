@@ -22,18 +22,22 @@ the Rust rewrite; the CLI is not a product we ship.
 - [x] Platform data/config paths, no network dependencies (CI enforced)
 - [x] ~65 tests across 5 integration suites + unit tests
 
-## v0.2 — Desktop UI (in progress, Phase 2)
+## v0.2 — Desktop UI (shipped in v0.2.0)
 
-- [ ] `crates/bookself-app` — egui window, menu, keyboard-first navigation
-- [ ] First-run company wizard; company switcher
-- [ ] Voucher entry screens: sale, purchase, payment, receipt, contra, journal
+- [x] `crates/bookself-app` — egui window, menu, keyboard-first navigation
+- [x] First-run company wizard; company switcher
+- [x] Voucher entry screens: sale, purchase, payment, receipt, contra, journal
       (live Dr/Cr balance indicator, GST fields, "notes" surfaced from the engine)
-- [ ] Masters: ledgers, groups, opening balances
-- [ ] Report viewer with print/CSV/JSON export
-- [ ] Settings: data folder, backups, restore, "Check my books"
-- [ ] Windows installer (`.msi`/`.exe`), macOS `.dmg`, Linux AppImage via CI
+- [x] Masters: ledgers, groups, opening balances
+- [x] Report viewer with CSV/JSON export
+- [x] Settings: data folder, backups, restore, "Check my books"
+- [x] Windows installer (`.exe`, per-user, no admin)
+- [ ] macOS `.dmg`, Linux AppImage via CI
 
 ## v0.3 — usable by a real small business
+
+Shipped in v0.3.0: voucher cancel with a reason, backup/restore/doctor, crash logs, the
+installer, remembered window size, and voucher registers.
 
 - [ ] Tally XML/CSV import (masters + vouchers) — biggest adoption unlock
 - [ ] Opening balance import from CSV

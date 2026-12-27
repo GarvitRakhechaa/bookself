@@ -1,0 +1,104 @@
+# Tally parity plan
+
+What TallyPrime shows in its Gateway, what Bookself already does, and what each missing
+item actually costs. Written for deciding what to build next, not for marketing.
+
+Status key: **have** (works today) · **cheap** (a view over data we already have) ·
+**medium** (a new engine function with tests) · **big** (a new subsystem) ·
+**out of scope** (deliberately not in the beta, needs a decision).
+
+## The screens in the Gateway
+
+| Tally item | What it is | Bookself today | Cost |
+|---|---|---|---|
+| **Balance Sheet** | Assets vs liabilities | Reports tab | **have** |
+| **Profit & Loss A/c** | Income vs expense | Reports tab | **have** |
+| **Trial Balance** | Every ledger, Dr/Cr, must tally | Books tab | **have** |
+| **Day Book** | All vouchers for a day | Reports tab | **have** |
+| **Dashboard** | Counters, cash/bank, profit | `reports::snapshot` exists, **no screen** | **cheap** |
+| **GST Summary** | Output vs input, net payable | Reports tab | **have** |
+| **Ratio Analysis** | Gross margin, current ratio, etc. | none | **medium** |
+| **Cash Flow** | Cash movement by activity | none | **medium** |
+| **Funds Flow** | Sources and uses of funds | none | **medium** |
+| **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | only the internal GST summary | **out of scope** |
+| **Exception Reports** | Negative cash, unbalanced vouchers, missing GSTIN | `integrity::doctor` covers 5 checks | **cheap** (surface it) |
+| **Analysis & Verification** | Same, with detail | as above | **cheap** |
+
+## Account Books (the sub-menu in your screenshot)
+
+| Tally item | What it is | Bookself today | Cost |
+|---|---|---|---|
+| **Cash/Bank Book(s)** | A day book restricted to cash and bank ledgers | `ledger_statement` already gives this per ledger | **cheap** — a picker over cash/bank ledgers |
+| **Ledger** | Statement for one ledger with running balance | Reports tab (ledger statement) | **have** |
+| **Group Summary** | Total per account group | group totals exist inside the trial balance | **cheap** — a grouped view |
+| **Group Vouchers** | Every voucher touching a group | none | **medium** — needs a group-scoped query |
+| **Sales / Purchase / Payment / Receipt / Contra / Journal Register** | The voucher list, filtered by type | Vouchers tab filters by date and searches text, but not by type | **cheap** — `VoucherFilter.kind` already exists |
+| **Debit Note / Credit Note Register** | Same for notes | `VoucherType::CreditNote/DebitNote` exist in the enum, **but there is no posting function and no form** | **medium** |
+| **Voucher Clarification** | Tally's "why is this voucher like this" notes | cancellation reason + doctor detail | **cheap** |
+
+## Voucher types in Tally vs Bookself
+
+| Tally voucher type | Bookself | Note |
+|---|---|---|
+| Sales, Purchase, Payment, Receipt, Contra, Journal | **have** | full forms, GST split, live preview |
+| Credit Note, Debit Note | enum only | posting function and entry form are missing |
+| Delivery Note, Receipt Note, Rejections In/Out, Sales Order, Purchase Order | **out of scope** | order documents, not accounting entries; needs new tables |
+| Stock Journal, Physical Stock, Material In/Out, Job Work In/Out | **out of scope** | inventory, which the beta deliberately does not have |
+| Memorandum | **out of scope** | non-accounting memo entries |
+| Reversing Journal | none | **medium** — a journal with a reversal date |
+| GST Purchase / GST Sales | **have** | that is what Sale and Purchase do with a GST rate |
+
+## Import / Export (your last screenshots)
+
+| Tally item | Bookself today | Cost |
+|---|---|---|
+| Export → Reports (Current) | CSV + JSON per report | **have** |
+| Export → Masters / Transactions | none | **medium** — a JSON/CSV dump and re-import |
+| Import → Masters / Transactions | none | **medium** — same format, validated by the engine |
+| Import → GST Returns | none | **out of scope** |
+| Import → Bank Statement (PDF/CSV) | none | **big** — parsing, matching, and a rules screen |
+| Docs by Ira (AI invoice entry) | none | **big** — needs an OCR/LLM service, a cost, and a privacy decision |
+
+## What I would build, in this order
+
+**Stage A — the shape of Tally, cheaply (2 patches, no new accounting rules)**
+1. **Registers**: a type filter on the Vouchers tab (Contra, Payment, Receipt, Sale,
+   Purchase, Journal, and the notes once they exist), plus the total per register.
+2. **Cash/Bank Book**: a picker over cash and bank ledgers that opens the ledger
+   statement for the day, with an opening and a closing figure.
+3. **Group Summary**: group totals with a drill-down to the ledgers inside.
+
+**Stage B — dashboard and exceptions (2 patches)**
+4. **Dashboard**: cards for today's sales, cash in hand, bank balance, GST payable —
+   all four are `reports::snapshot` figures that already exist.
+5. **Exception Reports**: the doctor's checks on screen, with the voucher each one
+   points at.
+
+**Stage C — the notes actually work (2 patches)**
+6. `voucher::credit_note` / `voucher::debit_note` with tests (they reuse the sale and
+   purchase rules, reversed), then the entry forms and their registers.
+
+**Stage D — more reports (3 patches)**
+7. Ratio Analysis, 8. Cash Flow, 9. Funds Flow — each is an engine function, its tests,
+   and a section in the Reports tab.
+
+**Stage E — moving data in and out (2 patches)**
+10. Masters and transactions as JSON (export, then import with engine validation), so a
+    shop can be moved in or out without a Tally licence.
+
+**Stage F — only with a decision**
+11. Hindi UI (1–2 patches) — the string table is ready for it.
+12. GSTR-1/3B (3–4 patches) — deliberately out of the beta; needs statutory sign-off.
+13. Inventory and orders (4–6 patches) — a subsystem, not a screen.
+14. Bank statement / AI invoice import (5+ patches) — external service, cost, privacy.
+
+## What "MVP" means here
+
+The beta scope (`docs/beta-scope.md`) lists eleven P0 items. All eleven are built:
+company setup, multi-company, ledger masters, six voucher types with GST and live
+preview, cancel with reason, six reports, CSV/JSON export, backup/restore/doctor,
+settings, a per-user Windows installer, and a crash log — 138 tests, `v0.3.0` tagged.
+
+That is a usable MVP for a small trader who keeps books on one machine. Stages A–C add
+the parts of Tally a shopkeeper notices first; D–E make it a serious tool; F is a
+product decision, not a build decision.
