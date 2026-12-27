@@ -5,6 +5,7 @@
 //! and every label comes from [`crate::i18n`], so the window is a view over the
 //! engine rather than a second implementation of it.
 
+use crate::books;
 use crate::diagnostics;
 use crate::entry::{Entry, Kind};
 use crate::i18n::{Key, Lang};
@@ -14,9 +15,11 @@ use crate::safety::{self, Safety};
 use crate::settings::Settings;
 use crate::vouchers::Vouchers;
 use crate::wizard::Wizard;
-use bookself_core::models::{Company, Group, Ledger};
-use bookself_core::reports::TrialBalance;
-use bookself_core::{appdirs, backup, company, db, ledger, money, reports, CompanyOptions};
+use bookself_core::models::{Company, Group, Ledger, VoucherType};
+use bookself_core::reports::{Snapshot, TrialBalance};
+use bookself_core::{
+    appdirs, backup, company, dates, db, integrity, ledger, money, reports, voucher, CompanyOptions,
+};
 use eframe::egui;
 use rusqlite::Connection;
 use std::path::PathBuf;
@@ -38,6 +41,9 @@ pub fn run() -> Result<(), eframe::Error> {
 /// Which of the two screens the middle panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
+    /// The dashboard: today's sales, cash and bank, receivables and payables, and the
+    /// exceptions the doctor is worried about.
+    Dashboard,
     /// The trial balance and the ledger list: what the books say.
     Books,
     /// The voucher form: what you are about to put in them.
@@ -64,6 +70,14 @@ struct Books {
     groups: Vec<Group>,
     group: String,
     trial_balance: Option<TrialBalance>,
+    /// Show the trial balance rolled up to its groups instead of ledger by ledger.
+    group_view: bool,
+    /// The dashboard figures, refreshed by `reload` so the screen never queries per frame.
+    snapshot: Option<Snapshot>,
+    /// The doctor's checks, run with the same reload.
+    exceptions: Option<integrity::DoctorReport>,
+    /// Sales posted today, in paise.
+    today_sales: i64,
     wizard: Wizard,
     masters: Masters,
     new_ledger: String,
@@ -93,11 +107,15 @@ impl Books {
             groups: Vec::new(),
             group: String::new(),
             trial_balance: None,
+            group_view: false,
+            snapshot: None,
+            exceptions: None,
+            today_sales: 0,
             wizard: Wizard::new(),
             masters: Masters::new(),
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
-            screen: Screen::Books,
+            screen: Screen::Dashboard,
             entry: Entry::new(),
             vouchers: Vouchers::new(),
             reports: ReportView::new(),
@@ -170,6 +188,34 @@ impl Books {
             Ok(trial_balance) => self.trial_balance = Some(trial_balance),
             Err(error) => self.status = error.to_string(),
         }
+
+        // The dashboard reads what the engine already knows: the snapshot, the doctor,
+        // and the day's sales. One reload, no query per frame.
+        match reports::snapshot(conn, &company) {
+            Ok(snapshot) => self.snapshot = Some(snapshot),
+            Err(error) => {
+                self.snapshot = None;
+                self.status = error.to_string();
+            }
+        }
+        match integrity::doctor(conn, Some(company.id)) {
+            Ok(report) => self.exceptions = Some(report),
+            Err(error) => {
+                self.exceptions = None;
+                self.status = error.to_string();
+            }
+        }
+        let today = dates::today();
+        let filter = voucher::VoucherFilter {
+            kind: Some(VoucherType::Sale),
+            date_from: Some(today.as_str()),
+            date_to: Some(today.as_str()),
+            limit: None,
+            include_cancelled: false,
+        };
+        self.today_sales = voucher::summaries(conn, company.id, &filter)
+            .map(|rows| books::live_total(&rows))
+            .unwrap_or(0);
     }
 
     fn create_company(&mut self, name: String, options: CompanyOptions) {
@@ -264,6 +310,12 @@ impl Books {
         let lang = self.lang;
         ui.horizontal(|ui| {
             if ui
+                .selectable_label(self.screen == Screen::Dashboard, lang.t(Key::NavDashboard))
+                .clicked()
+            {
+                self.screen = Screen::Dashboard;
+            }
+            if ui
                 .selectable_label(
                     self.screen == Screen::Books,
                     lang.t(Key::ReportTrialBalance),
@@ -314,7 +366,7 @@ impl Books {
         });
     }
 
-    /// Keyboard: F1 for the list, Ctrl+1 to Ctrl+5 for the screens, Ctrl+N to start a
+    /// Keyboard: F1 for the list, Ctrl+1 to Ctrl+6 for the screens, Ctrl+N to start a
     /// voucher, Esc to close the list. Nothing here writes to the books.
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let (help, escape, ctrl, jump, new) = ctx.input(|input| {
@@ -325,6 +377,7 @@ impl Books {
                 egui::Key::Num3,
                 egui::Key::Num4,
                 egui::Key::Num5,
+                egui::Key::Num6,
             ]
             .map(|key| input.key_pressed(key));
             (
@@ -344,6 +397,7 @@ impl Books {
         }
         if ctrl {
             let screens = [
+                Screen::Dashboard,
                 Screen::Books,
                 Screen::Vouchers,
                 Screen::Reports,
@@ -555,6 +609,127 @@ impl Books {
             });
     }
 
+    /// The dashboard: the figures a shopkeeper opens the app to see, then the checks the
+    /// doctor is worried about. Both were computed by `reload`.
+    fn dashboard(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        ui.heading(lang.t(Key::NavDashboard));
+        ui.add_space(4.0);
+
+        match self.snapshot.clone() {
+            Some(snapshot) => {
+                ui.horizontal_wrapped(|ui| {
+                    card(ui, lang.t(Key::NavVouchers), &snapshot.vouchers.to_string());
+                    card(ui, lang.t(Key::NavLedgers), &snapshot.ledgers.to_string());
+                    card(
+                        ui,
+                        lang.t(Key::FieldCashInBank),
+                        &money::format_amount(snapshot.cash_and_bank),
+                    );
+                    card(
+                        ui,
+                        lang.t(Key::FieldReceivables),
+                        &money::format_amount(snapshot.receivables),
+                    );
+                    card(
+                        ui,
+                        lang.t(Key::FieldPayables),
+                        &money::format_amount(snapshot.payables),
+                    );
+                    card(
+                        ui,
+                        lang.t(Key::FieldTodaySales),
+                        &money::format_amount(self.today_sales),
+                    );
+                });
+                ui.add_space(6.0);
+                if snapshot.trial_balance_ok {
+                    ui.colored_label(
+                        GREEN,
+                        format!(
+                            "{} {}",
+                            lang.t(Key::ReportTrialBalance),
+                            lang.t(Key::MsgInBalance)
+                        ),
+                    );
+                } else {
+                    ui.colored_label(
+                        RED,
+                        format!(
+                            "{} {} ({} / {})",
+                            lang.t(Key::ReportTrialBalance),
+                            lang.t(Key::MsgOutOfBalance),
+                            money::format_amount(snapshot.total_debit),
+                            money::format_amount(snapshot.total_credit)
+                        ),
+                    );
+                }
+            }
+            None => {
+                ui.label(lang.t(Key::MsgNoRows));
+            }
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.heading(lang.t(Key::HeadingExceptions));
+        match self.exceptions.as_ref() {
+            Some(report) => {
+                let colour = if report.ok() { GREEN } else { RED };
+                ui.colored_label(colour, report.summary());
+                for failed in report.failures() {
+                    ui.label(format!("{}: {}", failed.name, failed.detail));
+                }
+            }
+            None => {
+                ui.label(lang.t(Key::MsgRunCheck));
+            }
+        }
+    }
+
+    /// The trial balance rolled up to its groups: Tally's "Group Summary". The same rows
+    /// the trial balance draws, so the totals at the bottom are the trial balance's own.
+    fn group_summary_table(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let Some(trial_balance) = self.trial_balance.clone() else {
+            ui.label(lang.t(Key::ReportTrialBalance));
+            return;
+        };
+        let totals = books::group_totals(&trial_balance.rows);
+        if totals.is_empty() {
+            ui.label(lang.t(Key::MsgNoRows));
+            return;
+        }
+        egui::Grid::new("group-summary")
+            .num_columns(5)
+            .striped(true)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                ui.strong(lang.t(Key::ColumnGroup));
+                ui.strong(lang.t(Key::ColumnNature));
+                ui.strong(lang.t(Key::NavLedgers));
+                ui.strong(lang.t(Key::ColumnDebit));
+                ui.strong(lang.t(Key::ColumnCredit));
+                ui.end_row();
+
+                for total in &totals {
+                    ui.label(total.group.as_str());
+                    ui.label(total.nature.as_str());
+                    ui.monospace(total.ledgers.to_string());
+                    ui.monospace(money::format_amount(total.debit));
+                    ui.monospace(money::format_amount(total.credit));
+                    ui.end_row();
+                }
+
+                ui.strong(lang.t(Key::RowTotal));
+                ui.label("");
+                ui.monospace(trial_balance.rows.len().to_string());
+                ui.monospace(money::format_amount(trial_balance.total_debit));
+                ui.monospace(money::format_amount(trial_balance.total_credit));
+                ui.end_row();
+            });
+    }
+
     fn add_ledger_form(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
         ui.separator();
@@ -660,10 +835,19 @@ impl eframe::App for Books {
                         self.reports.ui(ui, conn, &company, self.lang);
                     }
                 }
+                Screen::Dashboard => self.dashboard(ui),
                 Screen::Books => {
-                    ui.heading(self.lang.t(Key::ReportTrialBalance));
+                    ui.horizontal(|ui| {
+                        ui.heading(self.lang.t(Key::ReportTrialBalance));
+                        ui.separator();
+                        ui.checkbox(&mut self.group_view, self.lang.t(Key::FieldGroupSummary));
+                    });
                     ui.add_space(4.0);
-                    self.trial_balance_table(ui);
+                    if self.group_view {
+                        self.group_summary_table(ui);
+                    } else {
+                        self.trial_balance_table(ui);
+                    }
                     ui.add_space(8.0);
                     self.add_ledger_form(ui);
                 }
@@ -672,6 +856,21 @@ impl eframe::App for Books {
         self.help_window(ctx);
         self.remember_window(ctx);
     }
+}
+
+/// Every figure on the dashboard is drawn in one of these two colours: green when the
+/// books are happy, red when they are not.
+const GREEN: egui::Color32 = egui::Color32::from_rgb(24, 116, 60);
+const RED: egui::Color32 = egui::Color32::from_rgb(176, 42, 24);
+
+/// One dashboard figure: a label and its value, boxed so six of them read as cards.
+fn card(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.group(|ui| {
+        ui.vertical(|ui| {
+            ui.label(label);
+            ui.heading(value);
+        });
+    });
 }
 
 /// The window size, as the previous run left it.

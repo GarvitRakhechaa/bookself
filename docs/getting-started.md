@@ -42,11 +42,12 @@ set up before posting.
 
 | Tab | What it is for |
 |---|---|
-| **Trial balance** (Books) | Every ledger with its Dr/Cr balance, and the total row that must tally |
+| **Dashboard** | Today's sales, cash and bank, receivables, payables, the voucher and ledger counts, whether the trial balance tallies, and the doctor's exceptions. Nothing here writes |
+| **Trial balance** (Books) | Every ledger with its Dr/Cr balance, the total row that must tally, and a **Group summary** box that rolls the same rows up to their account groups |
 | **Ledgers** | Create, edit and delete a ledger: group, opening balance, GSTIN, state code. A ledger with entries cannot be deleted, and the screen says why |
 | **Sale / Purchase / Payment / Receipt / Contra / Journal** | One form per voucher type, with a live preview of the double entry before anything is written |
-| **Vouchers** | Everything already posted: date range, "show cancelled", a search box, the live total, and a cancel box that demands a reason |
-| **Reports** | Trial balance, day book, ledger statement, P&L, balance sheet and GST summary — each with a date range and **CSV / JSON** export |
+| **Vouchers** | Everything already posted: a register picker (sale, purchase, payment, receipt, contra, journal, notes), date range, "show cancelled", a search box, the live total, and a cancel box that demands a reason |
+| **Reports** | Trial balance, day book, ledger statement, P&L, balance sheet and GST summary — each with a date range and **CSV / JSON** export. The ledger statement has a **Cash and bank only** box, which is the cash / bank book |
 | **Backup** | Back up now, read the list of backups with sizes, restore (with an automatic safety copy), and "Check my books" |
 | **Settings** | The books file, every folder around it with an Open button, the app version, and the crash logs |
 
@@ -58,7 +59,7 @@ Every number on screen comes from `bookself-core`. The window never computes mon
 |---|---|
 | `F1` | Show or hide the shortcut list |
 | `Esc` | Close that list |
-| `Ctrl+1` … `Ctrl+5` | Jump to Books, Vouchers, Reports, Backup, Settings |
+| `Ctrl+1` … `Ctrl+6` | Jump to Dashboard, Books, Vouchers, Reports, Backup, Settings |
 | `Ctrl+N` | Start a new voucher |
 | `Alt+S` | Post the voucher you are filling in |
 

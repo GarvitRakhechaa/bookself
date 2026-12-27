@@ -23,6 +23,8 @@ pub struct ReportView {
     from: String,
     to: String,
     ledger: String,
+    /// Only offer cash and bank ledgers: that is the Cash / Bank Book.
+    cash_only: bool,
     report: Option<Report>,
     /// The last thing that happened: a written file, or the engine's complaint.
     outcome: Option<String>,
@@ -37,6 +39,7 @@ impl ReportView {
             from: String::new(),
             to: String::new(),
             ledger: String::new(),
+            cash_only: false,
             report: None,
             outcome: None,
             loaded_for: None,
@@ -135,6 +138,12 @@ impl ReportView {
                             }
                         }
                     });
+                if ui
+                    .checkbox(&mut self.cash_only, lang.t(Key::FieldCashBank))
+                    .changed()
+                {
+                    self.dirty = true;
+                }
             });
         }
 
@@ -225,9 +234,17 @@ impl ReportView {
         }
     }
 
+    /// Every ledger, or only the cash and bank ones when the box is ticked. This picker
+    /// is Tally's "Cash / Bank Book": choose the account, read its statement.
     fn ledger_choices(&self, conn: &Connection, company: &Company) -> Vec<String> {
+        let cash_only = self.cash_only;
         ledger::list(conn, company.id, None)
-            .map(|list| list.into_iter().map(|ledger| ledger.name).collect())
+            .map(|list| {
+                list.into_iter()
+                    .filter(|ledger| !cash_only || crate::books::is_cash_or_bank(ledger))
+                    .map(|ledger| ledger.name)
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }

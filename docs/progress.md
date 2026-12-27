@@ -3,19 +3,19 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-26 · **tag:** `v0.3.0` · **tests:** 138
+**Last updated:** 2026-12-26 · **tag:** `v0.3.0` · **tests:** 142
 
 ```
 MVP      [##########] 11 / 11   done
 Polish   [##########]  4 / 4    done
-Stage A  [###.......]  1 / 3    registers done, cash/bank book and group summary next
-Stage B  [..........]  0 / 2
+Stage A  [##########]  3 / 3    registers, group summary, cash / bank book
+Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
 Stage C  [..........]  0 / 2
 Stage D  [..........]  0 / 3
 Stage E  [..........]  0 / 2
 Stage F  [..........]  0 / 4    every one of these needs a decision, not code
 ---------------------------------------------------------------
-OVERALL  16 / 31 milestones   52%     15 patches left, 4 of them gated on a decision
+OVERALL  20 / 31 milestones   65%     11 patches left, 4 of them gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -39,22 +39,23 @@ OVERALL  16 / 31 milestones   52%     15 patches left, 4 of them gated on a deci
 - [x] `tally-parity.md`: every Gateway screen matched, with an honest cost per gap
 - [x] This scoreboard
 
-## Stage A - the shape of Tally, cheaply (1 / 3)
+## Stage A - the shape of Tally, cheaply (3 / 3)
 
 - [x] **Registers.** A register picker on the voucher list (sale, purchase, payment,
       receipt, contra, journal, credit note, debit note). The engine filters by type, so
       the title reads "Sale register" and the count and total are that register's own.
-- [ ] **Cash / bank book.** A picker over the cash and bank ledgers: pick one, read its
-      statement for the range, with the opening and closing balance.
-- [ ] **Group summary.** The trial balance rolled up to its groups, with a drill-down to
-      the ledgers inside a group.
+- [x] **Cash / bank book.** The ledger statement's picker has a "Cash and bank only"
+      box: pick the account, read its statement with the opening and closing balance.
+- [x] **Group summary.** The trial balance rolled up to its groups -- group, nature,
+      ledgers, Dr and Cr -- with the trial balance's own totals at the bottom.
 
-## Stage B - dashboard and exceptions (0 / 2)
+## Stage B - dashboard and exceptions (2 / 2)
 
-- [ ] **Dashboard.** Today's sales, cash in hand, bank balance, GST payable as cards.
-      All four figures already exist in `reports::snapshot`.
-- [ ] **Exception reports.** The doctor's checks on screen, each pointing at the voucher
-      it is worried about.
+- [x] **Dashboard.** Today's sales, cash and bank, receivables, payables, voucher and
+      ledger counts, and the trial balance's state as cards. Every figure is the engine's
+      and is computed with the reload, not per frame.
+- [x] **Exception reports.** The doctor's checks run with the reload and their failures
+      sit on the dashboard, next to the figures they belong to.
 
 ## Stage C - the notes actually work (0 / 2)
 

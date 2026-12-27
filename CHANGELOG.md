@@ -8,6 +8,20 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Dashboard:** a home screen with today's sales, cash and bank, receivables, payables,
+  the voucher and ledger counts, and whether the trial balance tallies. Every figure is
+  the engine's -- `reports::snapshot` plus one `voucher::summaries` call for the day's
+  sales -- and all of it is computed in the same reload, never per frame. It is the first
+  tab, and `Ctrl+1` now goes to it.
+- **Exceptions on the dashboard:** the doctor's checks are shown without pressing
+  anything -- a green "All N checks passed", or the failing checks with their detail.
+- **Group summary:** a box on the Books screen rolls the trial balance up to its account
+  groups -- group, nature, how many ledgers, total Dr and Cr -- from the same rows the
+  trial balance draws, so the totals at the bottom are the trial balance's own. New
+  `bookself-app::books` module, three tests, no engine change.
+- **Cash / bank book:** the ledger statement's picker has a "Cash and bank only" box,
+  which narrows it to the cash and bank ledgers -- Tally's Cash/Bank Book, pick the
+  account and read it.
 - **Registers:** the voucher list has a register picker -- sale, purchase, payment,
   receipt, contra, journal, credit note, debit note -- and the engine filters by type, so
   the title reads "Sale register", the page holds that register's vouchers, and the count
