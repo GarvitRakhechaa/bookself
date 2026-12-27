@@ -14,8 +14,8 @@ use crate::error::{BookselfError, Result};
 use crate::models::{Company, LedgerBalance, Side, Voucher};
 use crate::money;
 use crate::reports::{
-    self, side_label, BalanceSheet, CashFlow, GstSummary, LedgerStatement, ProfitAndLoss, Ratios,
-    TrialBalance,
+    self, side_label, BalanceSheet, CashFlow, FundsFlow, GstSummary, LedgerStatement,
+    ProfitAndLoss, Ratios, TrialBalance,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -35,6 +35,7 @@ pub enum Report {
     GstSummary(GstSummary),
     Ratios(Ratios),
     CashFlow(CashFlow),
+    FundsFlow(FundsFlow),
 }
 
 impl Report {
@@ -50,6 +51,7 @@ impl Report {
             Self::GstSummary(_) => "gst_summary",
             Self::Ratios(_) => "ratios",
             Self::CashFlow(_) => "cash_flow",
+            Self::FundsFlow(_) => "funds_flow",
         }
     }
 
@@ -64,6 +66,7 @@ impl Report {
             Self::GstSummary(gst) => gst_summary_csv(gst),
             Self::Ratios(ratios) => ratios_csv(ratios),
             Self::CashFlow(flow) => cash_flow_csv(flow),
+            Self::FundsFlow(flow) => funds_flow_csv(flow),
         }
     }
 
@@ -83,6 +86,7 @@ impl Report {
             Self::GstSummary(gst) => serde_json::to_value(gst),
             Self::Ratios(ratios) => serde_json::to_value(ratios),
             Self::CashFlow(flow) => serde_json::to_value(flow),
+            Self::FundsFlow(flow) => serde_json::to_value(flow),
         }
         .map_err(json_error)?;
         let envelope = Envelope {
@@ -434,6 +438,67 @@ fn cash_flow_csv(flow: &CashFlow) -> String {
     out
 }
 
+/// Funds flow as a statement: where working capital started, what brought funds in,
+/// what took them out, and where it ended. Sources and applications are separate blocks
+/// with their own totals, so the reader adds two columns rather than juggling signs.
+fn funds_flow_csv(flow: &FundsFlow) -> String {
+    let mut out = String::new();
+    out.push_str(&row(&["Side", "Particulars", "Group", "Amount"]));
+    out.push_str(&row(&[
+        "Opening",
+        "Working capital at the start",
+        "",
+        &money::format_plain(flow.opening_working_capital),
+    ]));
+    out.push_str(&row(&[
+        "Source",
+        "Profit for the period",
+        "",
+        &money::format_plain(flow.profit),
+    ]));
+    for item in &flow.sources {
+        out.push_str(&row(&[
+            "Source",
+            &item.ledger,
+            &item.group,
+            &money::format_plain(item.amount),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Source",
+        "Total sources",
+        "",
+        &money::format_plain(flow.total_sources),
+    ]));
+    for item in &flow.applications {
+        out.push_str(&row(&[
+            "Application",
+            &item.ledger,
+            &item.group,
+            &money::format_plain(item.amount),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Application",
+        "Total applications",
+        "",
+        &money::format_plain(flow.total_applications),
+    ]));
+    out.push_str(&row(&[
+        "Net change",
+        "Sources less applications",
+        "",
+        &money::format_plain(flow.net_change),
+    ]));
+    out.push_str(&row(&[
+        "Closing",
+        "Working capital at the end",
+        "",
+        &money::format_plain(flow.closing_working_capital),
+    ]));
+    out
+}
+
 /// A ledger balance as `(Dr|Cr, amount)`, for callers that want the same convention
 /// the on-screen reports use.
 pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
@@ -444,7 +509,7 @@ pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
 // one request, one report: the seam every caller shares
 // ---------------------------------------------------------------------------
 
-/// The eight reports a user can ask for by name.
+/// The nine reports a user can ask for by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportKind {
     TrialBalance,
@@ -455,11 +520,12 @@ pub enum ReportKind {
     GstSummary,
     Ratios,
     CashFlow,
+    FundsFlow,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 8] = [
+    pub const ALL: [ReportKind; 9] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -468,6 +534,7 @@ impl ReportKind {
         ReportKind::GstSummary,
         ReportKind::Ratios,
         ReportKind::CashFlow,
+        ReportKind::FundsFlow,
     ];
 
     /// Stable identifier: the same string [`Report::kind`] produces, and the same one
@@ -482,6 +549,7 @@ impl ReportKind {
             Self::GstSummary => "gst_summary",
             Self::Ratios => "ratios",
             Self::CashFlow => "cash_flow",
+            Self::FundsFlow => "funds_flow",
         }
     }
 
@@ -569,6 +637,12 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             request.date_to,
         )?)),
         ReportKind::CashFlow => Ok(Report::CashFlow(reports::cash_flow(
+            conn,
+            company,
+            request.date_from,
+            request.date_to,
+        )?)),
+        ReportKind::FundsFlow => Ok(Report::FundsFlow(reports::funds_flow(
             conn,
             company,
             request.date_from,

@@ -924,3 +924,173 @@ pub fn cash_flow(
         closing: opening + net_change,
     })
 }
+
+// ---------------------------------------------------------------------------
+// Funds flow: sources and uses of working capital
+// ---------------------------------------------------------------------------
+
+/// Working capital: what the business owns and owes in the short run, cash included.
+///
+/// These are the accounts a funds flow statement deliberately leaves out of its two
+/// columns -- the statement explains the *change* in this number, so the number itself
+/// is the answer, not one of the workings.
+const FUNDS_CURRENT_GROUPS: [&str; 9] = [
+    crate::chart::GROUP_CASH,
+    crate::chart::GROUP_BANK,
+    "Sundry Debtors",
+    "Stock-in-Hand",
+    "Loans & Advances (Asset)",
+    "Sundry Creditors",
+    "Duties & Taxes",
+    "Provisions",
+    "Bank OD A/c",
+];
+
+/// Is this group long-term? Capital, borrowings, fixed assets and investments are the
+/// four that move funds; everything else is working capital.
+fn is_long_term_group(group: &str) -> bool {
+    matches!(
+        group,
+        "Capital Account" | "Loans (Liability)" | "Fixed Assets" | "Investments"
+    )
+}
+
+/// One line of the statement: a ledger, its group, and its effect on funds.
+///
+/// Signed: positive money came into the funds, negative money left them. A source is a
+/// positive line, an application a negative one, and the screen decides which column to
+/// draw it in -- the engine does not write the same rupee twice with two signs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FundsItem {
+    pub ledger: String,
+    pub group: String,
+    pub amount: i64,
+}
+
+/// Sources and uses of working capital over a period.
+///
+/// The arithmetic, so a reader can check the statement instead of trusting it. Assets
+/// equal liabilities plus capital plus profit, so splitting every account into long-term
+/// and short-term gives
+///
+/// ```text
+/// (long-term liabilities + capital + profit) - (long-term assets) = working capital
+/// ```
+///
+/// and therefore
+///
+/// ```text
+/// sources - applications = closing working capital - opening working capital
+/// ```
+///
+/// Every long-term account contributes `credits - debits` to the sources side: capital
+/// paid in, a loan taken and a fixed asset sold are all credits and all bring funds in;
+/// a fixed asset bought and a loan repaid are debits and take funds out. The period's
+/// profit brings funds in too, which is why it is a source even though no voucher
+/// mentions it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FundsFlow {
+    pub period_start: String,
+    pub period_end: String,
+    pub opening_working_capital: i64,
+    pub closing_working_capital: i64,
+    /// The period's profit, the first source: trading brought this in.
+    pub profit: i64,
+    /// Lines that brought funds in, each with a positive amount, sorted by ledger.
+    pub sources: Vec<FundsItem>,
+    /// Lines that took funds out, each with a negative amount, sorted by ledger.
+    pub applications: Vec<FundsItem>,
+    pub total_sources: i64,
+    pub total_applications: i64,
+    /// Sources less applications: what working capital had to absorb.
+    pub net_change: i64,
+}
+
+impl FundsFlow {
+    /// Sources less applications is the change in working capital. If this ever fails,
+    /// the statement is lying about where the money went, so it is asserted rather than
+    /// assumed.
+    pub fn reconciles(&self) -> bool {
+        self.net_change == self.closing_working_capital - self.opening_working_capital
+    }
+}
+
+/// Working capital on a date: the short-term accounts, cash and bank included.
+pub fn working_capital(conn: &Connection, company_id: i64, as_of: &str) -> Result<i64> {
+    Ok(ledger_balances(conn, company_id, None, Some(as_of), true)?
+        .iter()
+        .filter(|balance| FUNDS_CURRENT_GROUPS.contains(&balance.group_name.as_str()))
+        .map(|balance| balance.net())
+        .sum())
+}
+
+/// Sources and uses of working capital over a period.
+pub fn funds_flow(
+    conn: &Connection,
+    company: &Company,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<FundsFlow> {
+    let (fy_start, fy_end) = fiscal_period(company)?;
+    let start = date_from
+        .filter(|s| !s.trim().is_empty())
+        .map(dates::validate)
+        .transpose()?
+        .unwrap_or(fy_start);
+    let end = date_to
+        .filter(|s| !s.trim().is_empty())
+        .map(dates::validate)
+        .transpose()?
+        .unwrap_or(fy_end);
+
+    let day_before = dates::previous_day(&start)?;
+    let opening_working_capital = working_capital(conn, company.id, &day_before)?;
+    let closing_working_capital = working_capital(conn, company.id, &end)?;
+    let profit = profit_and_loss(conn, company, Some(&start), Some(&end))?.profit();
+
+    // Only the long-term accounts appear as lines: a source or an application is money
+    // crossing the line between long-term and short-term, so a working-capital account
+    // moving is the *result*, never one of the reasons.
+    let balances = ledger_balances(conn, company.id, Some(&start), Some(&end), false)?;
+    let mut sources = Vec::new();
+    let mut applications = Vec::new();
+    for balance in &balances {
+        if !is_long_term_group(&balance.group_name) {
+            continue;
+        }
+        let contribution = balance.credits - balance.debits;
+        if contribution == 0 {
+            continue;
+        }
+        let item = FundsItem {
+            ledger: balance.name.clone(),
+            group: balance.group_name.clone(),
+            amount: contribution,
+        };
+        if contribution > 0 {
+            sources.push(item);
+        } else {
+            applications.push(item);
+        }
+    }
+    sources.sort_by(|a, b| a.ledger.cmp(&b.ledger));
+    applications.sort_by(|a, b| a.ledger.cmp(&b.ledger));
+
+    let drawn: i64 = sources.iter().map(|item| item.amount).sum();
+    let spent: i64 = applications.iter().map(|item| item.amount).sum();
+    let total_sources = profit + drawn;
+    let total_applications = -spent;
+
+    Ok(FundsFlow {
+        period_start: start,
+        period_end: end,
+        opening_working_capital,
+        closing_working_capital,
+        profit,
+        sources,
+        applications,
+        total_sources,
+        total_applications,
+        net_change: total_sources - total_applications,
+    })
+}

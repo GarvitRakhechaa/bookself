@@ -19,7 +19,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **GST Summary** | Output vs input, net payable | Reports tab | **have** |
 | **Ratio Analysis** | Gross margin, net margin, current/quick ratio, debtor and creditor days | a report of its own | **have** |
 | **Cash Flow** | Operating, investing and financing sections, opening and closing cash and bank | a report of its own, classified by group | **have** |
-| **Funds Flow** | Sources and uses of funds | none | **medium** |
+| **Funds Flow** | Sources and uses of working capital | a report of its own: long-term accounts, plus the period's profit | **have** |
 | **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | only the internal GST summary | **out of scope** |
 | **Exception Reports** | Negative cash, unbalanced vouchers, missing GSTIN | `integrity::doctor` covers 5 checks | **cheap** (surface it) |
 | **Analysis & Verification** | Same, with detail | as above | **cheap** |
@@ -79,7 +79,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
    purchase rules, reversed), then the entry forms and their registers.
 
 **Stage D — more reports (3 patches)**
-7. Ratio Analysis — done. 8. Cash Flow — done. 9. Funds Flow — next: each is an engine
+7. Ratio Analysis — done. 8. Cash Flow — done. 9. Funds Flow — done. Each was an engine
    function, its tests, and a section in the Reports tab.
 
 **Stage E — moving data in and out (2 patches)**

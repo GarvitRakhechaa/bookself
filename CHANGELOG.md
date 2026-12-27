@@ -8,6 +8,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Funds flow:** a ninth report, and the last of the three analysis statements -- the
+  sources and uses of working capital. Long-term accounts move funds (capital paid in, a
+  loan taken or repaid, a fixed asset bought or sold), the period's profit is a source no
+  voucher mentions, and the two sides add up to the change in working capital. The
+  identity `sources - applications = closing working capital - opening working capital`
+  is asserted against the short-term accounts read one by one off the trial balance, not
+  against the statement itself. Exported like the others (CSV
+  `Side,Particulars,Group,Amount`, JSON with `"kind": "funds_flow"`). Seven new tests
+  in `tests/funds_flow.rs`.
 - **Cash flow:** an eighth report, the statement an accountant reads before a loan
   application -- operating, investing and financing activities, the cash and bank
   balance at the start, the net change and the balance at the end. Every line is a

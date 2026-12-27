@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.3.0` · **tests:** 162
+**Last updated:** 2026-12-27 · **tag:** `v0.3.0` · **tests:** 169
 
 ```
 MVP      [##########] 11 / 11   done
@@ -11,11 +11,11 @@ Polish   [##########]  4 / 4    done
 Stage A  [##########]  3 / 3    registers, group summary, cash / bank book
 Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
 Stage C  [##########]  2 / 2    notes post, and they have forms
-Stage D  [######....]  2 / 3    ratios and cash flow done, funds flow next
+Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [..........]  0 / 2
 Stage F  [..........]  0 / 4    every one of these needs a decision, not code
 ---------------------------------------------------------------
-OVERALL  24 / 31 milestones   77%      7 patches left, 4 of them gated on a decision
+OVERALL  25 / 31 milestones   81%      6 patches left, 4 of them gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -66,7 +66,7 @@ OVERALL  24 / 31 milestones   77%      7 patches left, 4 of them gated on a deci
       preview, posting through the engine, with `Alt+S`. Their registers are the voucher
       list's register picker, which already carries all eight types.
 
-## Stage D - more reports (2 / 3)
+## Stage D - more reports (3 / 3)
 
 - [x] Ratio analysis: six ratios with their figures, a blank where the divisor is zero,
       and the usual CSV/JSON export.
@@ -74,7 +74,10 @@ OVERALL  24 / 31 milestones   77%      7 patches left, 4 of them gated on a deci
       that moved cash or bank, with the opening and closing balance around them. Seven
       tests in `tests/cash_flow.rs`, among them that the statement agrees with the cash
       and bank ledgers and that a contra is not a cash flow.
-- [ ] Funds flow
+- [x] Funds flow: sources and uses of working capital -- long-term accounts on both
+      sides, the period's profit as the first source -- with the change in working
+      capital as the answer. Seven tests in `tests/funds_flow.rs`, among them that the
+      two sides reconcile with the short-term accounts read off the trial balance.
 
 ## Stage E - moving data in and out (0 / 2)
 

@@ -81,6 +81,15 @@ strings! {
     CashNetChange => "Net change",
     CashClosing => "Cash and bank at the end",
     CashTotal => "Total",
+    ReportFundsFlow => "Funds flow",
+    FundsOpening => "Working capital at the start",
+    FundsClosing => "Working capital at the end",
+    FundsProfit => "Profit for the period",
+    FundsSources => "Sources",
+    FundsApplications => "Applications",
+    FundsTotalSources => "Total sources",
+    FundsTotalApplications => "Total applications",
+    FundsNetChange => "Sources less applications",
     ReportUnknown => "Report",
 
     ColumnDate => "Date",
@@ -284,6 +293,7 @@ pub const REPORT_KINDS: &[&str] = &[
     "gst_summary",
     "ratios",
     "cash_flow",
+    "funds_flow",
 ];
 
 impl Lang {
@@ -301,6 +311,7 @@ impl Lang {
             "gst_summary" => self.t(Key::ReportGstSummary),
             "ratios" => self.t(Key::ReportRatios),
             "cash_flow" => self.t(Key::ReportCashFlow),
+            "funds_flow" => self.t(Key::ReportFundsFlow),
             _ => self.t(Key::ReportUnknown),
         }
     }
