@@ -1,0 +1,483 @@
+//! A bill written in dollars, and the rupees it becomes.
+//!
+//! Two promises hold the whole feature together, and every test here is one of them:
+//!
+//! 1. **The books are rupees.** Whatever the bill says, the legs that are posted are rupee
+//!    legs, so every report, every return and every total in the app is exactly what it was
+//!    before the shop ever sold abroad. The bill's own figures are kept beside them.
+//! 2. **One rate, and the paisa goes to Round Off.** A shop that finds a stray paisa in a
+//!    customer's balance has no way to explain it; a Round Off leg says what happened.
+//!
+//! Settlement is the second half: the bank never pays the number the bill was converted at, and
+//! the difference has to land somewhere a shop can read ([`fx::EXCHANGE_DIFFERENCE`]).
+
+mod common;
+
+use bookself_core::fx::{self, Settlement};
+use bookself_core::ledger;
+use bookself_core::voucher::{self, PurchaseInput, SaleInput};
+use bookself_core::vouchers::{self, Vouchers};
+use bookself_core::VoucherType;
+use common::{fixture, Fixture, LATER};
+
+/// A sale in dollars with no tax, so the arithmetic is the rate alone.
+fn dollars(f: &Fixture, taxable: i64, rate: &str) -> voucher::Posted {
+    voucher::sale_in_currency(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable,
+            gst_rate_bp: 0,
+            narration: "Export invoice",
+            ..SaleInput::default()
+        },
+        "USD",
+        fx::parse_rate(rate).expect("a rate"),
+    )
+    .expect("sale in dollars")
+}
+
+fn entry_of<'a>(
+    voucher: &'a bookself_core::Voucher,
+    ledger_name: &str,
+) -> &'a bookself_core::Entry {
+    voucher
+        .entries
+        .iter()
+        .find(|entry| entry.ledger_name == ledger_name)
+        .unwrap_or_else(|| panic!("no {ledger_name} leg in {}", voucher.number))
+}
+
+// ---------------------------------------------------------------------------
+// the bill
+// ---------------------------------------------------------------------------
+
+/// USD 100.00 at 83.25 is 8,325.00, and that is what the two legs say.
+#[test]
+fn a_bill_in_dollars_posts_its_legs_in_rupees() {
+    let f = fixture();
+    let posted = voucher::sale_in_currency(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 10_000, // USD 100.00
+            gst_rate_bp: 0,
+            narration: "Export invoice",
+            ..SaleInput::default()
+        },
+        "USD",
+        fx::parse_rate("83.25").unwrap(),
+    )
+    .expect("sale in dollars");
+
+    assert_eq!(posted.voucher.total(), 832_500, "100 dollars at 83.25 is 8325 rupees");
+    assert_eq!(entry_of(&posted.voucher, "Ram Traders").amount, 832_500);
+    assert_eq!(entry_of(&posted.voucher, "Sales A/c").amount, 832_500);
+    assert_eq!(entry_of(&posted.voucher, "Ram Traders").side, bookself_core::Side::Debit);
+    assert_eq!(entry_of(&posted.voucher, "Sales A/c").side, bookself_core::Side::Credit);
+}
+
+/// The bill keeps its own figures beside the rupee legs: what it was written in, at what rate,
+/// and for how much. A reprint has to say what the first print said.
+#[test]
+fn the_bill_keeps_its_own_figures_beside_the_rupee_legs() {
+    let f = fixture();
+    let posted = dollars(&f, 10_000, "83.25");
+    let stored = voucher::get(&f.conn, posted.voucher.id).expect("the voucher back");
+
+    assert_eq!(stored.currency.as_deref(), Some("USD"));
+    assert_eq!(stored.fx_rate_micro, 83_250_000);
+    assert_eq!(stored.fx_total, 10_000, "one hundred dollars, in cents");
+}
+
+/// A rupee bill says nothing about currencies, and storing `"INR"` on it would be a claim that
+/// it had been converted.
+#[test]
+fn a_rupee_bill_carries_no_currency() {
+    let f = fixture();
+    let posted = voucher::sale(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 10_000,
+            gst_rate_bp: 0,
+            narration: "Ordinary sale",
+            ..SaleInput::default()
+        },
+    )
+    .expect("sale");
+
+    assert_eq!(posted.voucher.currency, None);
+    assert_eq!(posted.voucher.fx_rate_micro, 0);
+    assert_eq!(posted.voucher.fx_total, 0);
+    assert_eq!(posted.voucher.total(), 10_000);
+}
+
+/// The GST on a foreign bill is charged in the bill's own currency and converted with
+/// everything else -- and when the three legs do not add up to the paisa, the difference goes
+/// to Round Off rather than into whoever is holding it.
+///
+/// USD 5.55 at 83.1234 is 461.33 and change; the halves of the 1.00 tax convert to 41.56 each,
+/// so the credits come to one paisa less than the debit. One paisa, on Round Off.
+#[test]
+fn the_paisa_the_rounding_leaves_over_goes_to_round_off() {
+    let f = fixture();
+    let posted = voucher::sale_in_currency(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 555,
+            gst_rate_bp: 1800,
+            narration: "Export invoice",
+            ..SaleInput::default()
+        },
+        "USD",
+        fx::parse_rate("83.1234").unwrap(),
+    )
+    .expect("sale in dollars");
+
+    // 655 hundredths at 83.1234 is 54,445.827 -> 54,446; the legs it has to cover are
+    // 555 -> 46,133, 50 -> 4,156 and 50 -> 4,156, which is 54,445.
+    assert_eq!(entry_of(&posted.voucher, "Ram Traders").amount, 54_446);
+    let round_off = entry_of(&posted.voucher, "Round Off");
+    assert_eq!(round_off.amount, 1);
+    assert_eq!(round_off.side, bookself_core::Side::Credit);
+    assert_eq!(posted.voucher.total(), 54_446, "debits and credits still agree");
+
+    let note = posted
+        .notes
+        .iter()
+        .find(|note| note.contains("Round Off"))
+        .expect("a note about the paisa");
+    assert!(note.contains("83.1234"), "{note}");
+}
+
+/// A purchase is the same bill the other way round: the supplier is a creditor, and the rupees
+/// are what the shop paid.
+#[test]
+fn a_purchase_in_dollars_is_the_mirror_of_a_sale() {
+    let f = fixture();
+    let posted = voucher::purchase_in_currency(
+        &f.conn,
+        &f.company,
+        &PurchaseInput {
+            supplier: "Acme Exports",
+            taxable: 20_000, // USD 200.00
+            gst_rate_bp: 0,
+            narration: "Imported parts",
+            ..PurchaseInput::default()
+        },
+        "USD",
+        fx::parse_rate("80").unwrap(),
+    )
+    .expect("purchase in dollars");
+
+    assert_eq!(posted.voucher.total(), 1_600_000);
+    assert_eq!(entry_of(&posted.voucher, "Purchase A/c").side, bookself_core::Side::Debit);
+    assert_eq!(entry_of(&posted.voucher, "Acme Exports").side, bookself_core::Side::Credit);
+    assert_eq!(posted.voucher.currency.as_deref(), Some("USD"));
+    assert_eq!(posted.voucher.fx_rate_micro, 80_000_000);
+    assert_eq!(posted.voucher.fx_total, 20_000);
+}
+
+// ---------------------------------------------------------------------------
+// what is refused, and why
+// ---------------------------------------------------------------------------
+
+/// A bill in dollars with no rate is a bill whose rupee value nobody knows. This app does not
+/// fetch one, and it does not guess: it refuses (forex scope, D3).
+#[test]
+fn a_currency_without_a_rate_is_refused() {
+    let f = fixture();
+    let refused = voucher::sale_in_currency(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 10_000,
+            gst_rate_bp: 0,
+            narration: "Export invoice",
+            ..SaleInput::default()
+        },
+        "USD",
+        0,
+    )
+    .expect_err("no rate");
+
+    assert!(format!("{refused}").contains("needs a rate"), "{refused}");
+}
+
+/// The books' own currency is not a foreign currency: a rupee bill has no rate to be converted
+/// at, and saying otherwise is how a shop ends up with a rupee bill wearing a rate.
+#[test]
+fn the_books_own_currency_is_not_a_foreign_currency() {
+    let f = fixture();
+    let refused = voucher::sale_in_currency(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 10_000,
+            gst_rate_bp: 0,
+            narration: "Ordinary sale",
+            ..SaleInput::default()
+        },
+        "INR",
+        fx::parse_rate("83.25").unwrap(),
+    )
+    .expect_err("INR");
+
+    assert!(format!("{refused}").contains("books are kept in"), "{refused}");
+}
+
+/// A code this shop does not bill in is refused by name, not converted at somebody else's rate.
+#[test]
+fn a_currency_the_shop_does_not_bill_in_is_refused() {
+    let f = fixture();
+    let refused = voucher::sale_in_currency(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 10_000,
+            gst_rate_bp: 0,
+            narration: "Export invoice",
+            ..SaleInput::default()
+        },
+        "XYZ",
+        fx::parse_rate("83.25").unwrap(),
+    )
+    .expect_err("XYZ");
+
+    assert!(format!("{refused}").contains("XYZ"), "{refused}");
+}
+
+/// The rate the shop types is the rate that is stored, to six decimals of a rupee.
+#[test]
+fn the_rate_the_shop_types_is_the_rate_that_is_stored() {
+    let f = fixture();
+    let posted = dollars(&f, 10_000, "83.1234");
+    let stored = voucher::get(&f.conn, posted.voucher.id).expect("the voucher back");
+
+    assert_eq!(stored.fx_rate_micro, 83_123_400);
+    assert_eq!(fx::rate_text(stored.fx_rate_micro), "83.1234");
+}
+
+/// The seeded list is the list, and the books' own currency is first.
+#[test]
+fn the_currency_list_is_seeded_with_the_books_own_first() {
+    let f = fixture();
+    let currencies = fx::list(&f.conn).expect("currencies");
+
+    assert_eq!(currencies.len(), fx::SEED.len());
+    assert_eq!(currencies[0].code, fx::BASE);
+    assert!(currencies[0].is_base);
+    assert_eq!(currencies.iter().filter(|c| c.is_base).count(), 1);
+    assert!(currencies.iter().any(|c| c.code == "USD"));
+    assert_eq!(fx::get(&f.conn, "usd").expect("case-insensitive").decimals, 2);
+}
+
+/// A foreign bill goes through the vouchers file with its currency, its rate and its own total,
+/// and comes back the same bill -- the legs are not converted a second time on the way in.
+#[test]
+fn a_bill_in_another_currency_survives_the_vouchers_file() {
+    let source = fixture();
+    let posted = dollars(&source, 10_000, "83.25");
+    let target = fixture();
+
+    let masters =
+        bookself_core::masters::Masters::read(&source.conn, &source.company).expect("masters");
+    bookself_core::masters::import(&target.conn, &target.company, &masters).expect("masters in");
+
+    let document = Vouchers::read(&source.conn, &source.company).expect("vouchers");
+    assert_eq!(document.vouchers[0].currency.as_deref(), Some("USD"));
+    vouchers::import(&target.conn, &target.company, &document).expect("import");
+
+    let landed = voucher::get_by_number(&target.conn, target.company.id, &posted.voucher.number)
+        .expect("the voucher in the new books");
+    assert_eq!(landed.currency.as_deref(), Some("USD"));
+    assert_eq!(landed.fx_rate_micro, 83_250_000);
+    assert_eq!(landed.fx_total, 10_000);
+    assert_eq!(landed.total(), 832_500, "the legs were already rupees");
+}
+
+/// A file that says a bill is in dollars **and** carries item lines is refused: the shelf is
+/// valued in rupees, and one line cannot be in two currencies at once.
+#[test]
+fn a_foreign_bill_carrying_item_lines_is_refused() {
+    let source = fixture();
+    bookself_core::items::create(
+        &source.conn,
+        source.company.id,
+        &bookself_core::items::NewItem {
+            unit: "kg",
+            hsn: Some("1701"),
+            gst_rate_bp: 1800,
+            opening_qty: 100_000,
+            opening_rate: 4_500,
+            ..bookself_core::items::NewItem::new("Sugar 1kg")
+        },
+    )
+    .expect("item");
+    voucher::sale_with_items(
+        &source.conn,
+        &source.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 9_000,
+            gst_rate_bp: 1800,
+            narration: "Sugar",
+            ..SaleInput::default()
+        },
+        &[bookself_core::NewLine::new("Sugar 1kg", 2_000, 4_500)],
+    )
+    .expect("sale");
+
+    let mut document = Vouchers::read(&source.conn, &source.company).expect("vouchers");
+    document.vouchers[0].currency = Some("USD".to_string());
+    document.vouchers[0].fx_rate_micro = 83_250_000;
+    document.vouchers[0].fx_total = 10_000;
+
+    let target = fixture();
+    let masters =
+        bookself_core::masters::Masters::read(&source.conn, &source.company).expect("masters");
+    bookself_core::masters::import(&target.conn, &target.company, &masters).expect("masters in");
+
+    let refused =
+        vouchers::import(&target.conn, &target.company, &document).expect_err("refused");
+    assert!(
+        format!("{refused}").contains("carries no item lines"),
+        "{refused}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// settlement: what the bank actually paid
+// ---------------------------------------------------------------------------
+
+fn settle(f: &Fixture, invoice: &str, received: i64) -> fx::Settled {
+    fx::settle(
+        &f.conn,
+        &f.company,
+        &Settlement {
+            invoice,
+            received,
+            date: Some(LATER),
+            narration: "",
+            number: None,
+        },
+    )
+    .expect("settled")
+}
+
+/// The bill was worth 8,325.00 and the bank paid 8,000.00: the 325.00 the currency cost goes to
+/// Exchange Difference, and the customer is square.
+#[test]
+fn settling_for_less_than_the_bill_books_the_loss_to_exchange_difference() {
+    let f = fixture();
+    let posted = dollars(&f, 10_000, "83.25");
+    let settled = settle(&f, &posted.voucher.number, 800_000);
+
+    assert_eq!(settled.expected, 832_500);
+    assert_eq!(settled.received, 800_000);
+    assert_eq!(settled.difference, -32_500);
+    assert_eq!(settled.currency, "USD");
+
+    let journal = settled.journal.expect("a journal for the difference");
+    assert_eq!(journal.voucher_type, VoucherType::Journal);
+    assert_eq!(journal.total(), 32_500);
+    assert_eq!(
+        entry_of(&journal, fx::EXCHANGE_DIFFERENCE).side,
+        bookself_core::Side::Debit,
+        "a short payment is an expense"
+    );
+    assert_eq!(entry_of(&journal, "Ram Traders").side, bookself_core::Side::Credit);
+    assert!(ledger::find(&f.conn, f.company.id, fx::EXCHANGE_DIFFERENCE)
+        .expect("ledger")
+        .is_some());
+}
+
+/// Paid more than the bill was worth: the same ledger, credited, which is a negative expense.
+#[test]
+fn settling_for_more_than_the_bill_books_the_gain_to_exchange_difference() {
+    let f = fixture();
+    let posted = dollars(&f, 10_000, "83.25");
+    let settled = settle(&f, &posted.voucher.number, 850_000);
+
+    assert_eq!(settled.difference, 17_500);
+    let journal = settled.journal.expect("a journal");
+    assert_eq!(
+        entry_of(&journal, fx::EXCHANGE_DIFFERENCE).side,
+        bookself_core::Side::Credit
+    );
+    assert_eq!(entry_of(&journal, "Ram Traders").side, bookself_core::Side::Debit);
+}
+
+/// Paid exactly: nothing is written, because a journal for zero is a number to explain later.
+#[test]
+fn settling_exactly_books_nothing() {
+    let f = fixture();
+    let posted = dollars(&f, 10_000, "83.25");
+    let before = voucher::count(&f.conn, f.company.id).expect("count");
+
+    let settled = settle(&f, &posted.voucher.number, 832_500);
+    assert_eq!(settled.difference, 0);
+    assert!(settled.journal.is_none());
+    assert_eq!(voucher::count(&f.conn, f.company.id).expect("count"), before);
+}
+
+/// A rupee bill has no rate to settle at: what the bank paid is what it was worth.
+#[test]
+fn a_rupee_bill_cannot_be_settled_at_a_rate() {
+    let f = fixture();
+    let posted = voucher::sale(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 10_000,
+            gst_rate_bp: 0,
+            narration: "Ordinary sale",
+            ..SaleInput::default()
+        },
+    )
+    .expect("sale");
+
+    let refused = fx::settle(
+        &f.conn,
+        &f.company,
+        &Settlement {
+            invoice: &posted.voucher.number,
+            received: 9_000,
+            date: Some(LATER),
+            narration: "",
+            number: None,
+        },
+    )
+    .expect_err("a rupee bill");
+    assert!(format!("{refused}").contains("rupee bill"), "{refused}");
+}
+
+/// Two settlements, one ledger: the shop reads the total the currency cost it in one place.
+#[test]
+fn there_is_one_exchange_difference_ledger_for_every_settlement() {
+    let f = fixture();
+    let first = dollars(&f, 10_000, "83.25");
+    settle(&f, &first.voucher.number, 800_000);
+    let second = dollars(&f, 5_000, "83.25");
+    settle(&f, &second.voucher.number, 400_000);
+
+    let count: i64 = f
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM ledger WHERE company_id = ?1 AND name = ?2",
+            rusqlite::params![f.company.id, fx::EXCHANGE_DIFFERENCE],
+            |row| row.get(0),
+        )
+        .expect("count ledgers");
+    assert_eq!(count, 1);
+}

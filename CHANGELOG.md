@@ -8,6 +8,30 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **A bill in dollars, and the rupees it becomes.** A shop that exports bills in USD and files in
+  rupees, and until now Bookself had one currency everywhere. A voucher carries the currency it was
+  **written** in, the rate it was converted at, and its own total -- `currency`, `fx_rate_micro`
+  (rupees per unit, in millionths: 83.25 is `83_250_000`) and `fx_total` -- while its ledger legs
+  stay rupees, always. That is the point of it: **no report, return or ratio changes a single
+  number**, because nothing new is posted; the three columns are what the bill says about itself.
+  `voucher::sale_in_currency` (and the `purchase_`, `credit_note_` and `debit_note_` twins) builds
+  exactly the legs a rupee bill builds and converts them at **one rate**, rounded half-up per leg,
+  with the paisa the rounding leaves over going to the **Round Off** ledger instead of into a
+  customer's balance. The rate is typed, never fetched: a currency with no rate is **refused**,
+  `INR` is refused (the books' own currency is not a foreign one), and an unknown code is refused
+  by name. `fx::settle` closes the other half -- what the bank actually paid against what the bill
+  was worth -- with **one journal against Exchange Difference**, so the customer's account lands on
+  zero and the cost of the currency is a line a shop can read; paid exactly, nothing is written.
+  One refusal is deliberate and named: **a foreign bill carries no item lines** in this patch,
+  because the shelf is valued in rupees and one line cannot be in two currencies at once -- the
+  lump-sum export invoice posts, goods-added-to-a-foreign-bill is the next decision. Schema **v9**
+  adds the `currency` table (seeded, INR the one base row) and the three voucher columns, with no
+  rebuild and no backfill: an old books file opens as a file of rupee vouchers, and
+  `bookself.vouchers` gained the same three fields with defaults, so a file written before v9 still
+  imports. Engine only -- the paper, the extra report column and the entry form are the next two
+  patches. `docs/forex-scope.md` records F1--F4, D1--D4 and the item-line decision. Twenty new
+  tests -- seventeen in `tests/forex.rs`, three in the module.
+
 - **Vouchers that come round again.** The rent, the milk bill, the accountant's cheque -- a shop
   types the same six vouchers every month, and now it types them once. A **recurring voucher**
   is a template: one of the six money vouchers (a sale, a purchase, a receipt, a payment, a

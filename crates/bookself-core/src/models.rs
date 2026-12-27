@@ -219,6 +219,21 @@ pub struct Voucher {
     /// The number of the bill that billed this delivery challan, once one has. `None` while the
     /// challan is the document that moves the goods. See [`VoucherType::is_challan`].
     pub billed_as: Option<String>,
+    /// The currency the bill was **written** in, if it was not written in rupees: `USD`. `None`
+    /// on a rupee voucher, which is every voucher unless the shop says otherwise.
+    ///
+    /// The three foreign fields are the bill's own figures and nothing else reads them: the legs
+    /// in [`Voucher::entries`] are rupees, always (see `crate::fx`).
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// The rupees one unit of [`Voucher::currency`] was worth on the bill's date, in millionths:
+    /// `83.25` is `83_250_000`. Zero on a rupee voucher.
+    #[serde(default)]
+    pub fx_rate_micro: i64,
+    /// The bill's total in its own currency's hundredths -- cents, for a dollar bill. Zero on a
+    /// rupee voucher. What the customer owes, and what the paper prints.
+    #[serde(default)]
+    pub fx_total: i64,
     pub entries: Vec<Entry>,
     /// `None` while the voucher stands. A timestamp (UTC, ISO) means it was cancelled:
     /// the entries stay in the database for the audit trail, but no report counts them.

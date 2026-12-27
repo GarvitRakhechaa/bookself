@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 8;
+pub const SCHEMA_VERSION: i32 = 9;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -121,6 +121,24 @@ fn migrate(conn: &Connection) -> Result<()> {
             table_exists(conn, "recurring").unwrap_or(false),
             "schema.sql must create `recurring` before migrate runs"
         );
+    }
+
+    // v8 -> v9: a bill written in another currency. Two things arrive: the three columns the
+    // voucher carries (the code, the rate, and the bill's own total), and the `currency` table
+    // the rate is looked up in. The table comes complete from schema.sql (every CREATE there is
+    // IF NOT EXISTS, so an older books file gains it on open) but its rows are written here,
+    // because a table of currencies with no currencies in it is not a correct state -- it is an
+    // empty one. Zero is the right figure for the three columns: a voucher posted without a
+    // currency was written in rupees, which is what they say (docs/forex-scope.md).
+    if version < 9 {
+        add_column_if_missing(conn, "voucher", "currency", "TEXT")?;
+        add_column_if_missing(conn, "voucher", "fx_rate_micro", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_if_missing(conn, "voucher", "fx_total", "INTEGER NOT NULL DEFAULT 0")?;
+        debug_assert!(
+            table_exists(conn, "currency").unwrap_or(false),
+            "schema.sql must create `currency` before migrate runs"
+        );
+        crate::fx::seed(conn)?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

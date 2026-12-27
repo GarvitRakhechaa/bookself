@@ -24,7 +24,7 @@ use crate::items;
 use crate::masters::MastersCompany;
 use crate::models::{Company, Side, VoucherType};
 use crate::stock;
-use crate::voucher::{self, Adjust, LineInput};
+use crate::voucher::{self, Adjust, Fx, LineInput};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +76,18 @@ pub struct FileVoucher {
     pub round_off: i64,
     pub entries: Vec<FileEntry>,
     pub items: Vec<FileItem>,
+    /// The currency the bill was written in, if it was not rupees, and what one unit was worth
+    /// in millionths of a rupee (`83.25` is `83250000`), and the bill's own total in that
+    /// currency's hundredths. `None`/zero on a rupee voucher -- and on every file written
+    /// before v9, which is why they carry a default: an old file is a file of rupee vouchers.
+    ///
+    /// The legs in [`FileVoucher::entries`] are rupees either way (docs/forex-scope.md).
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub fx_rate_micro: i64,
+    #[serde(default)]
+    pub fx_total: i64,
     /// `Some` when the voucher was cancelled in the source books, with when and why.
     pub cancelled_at: Option<String>,
     pub cancel_reason: Option<String>,
@@ -137,6 +149,9 @@ impl Vouchers {
                 round_off: adjust.round_off,
                 entries,
                 items,
+                currency: posted.currency,
+                fx_rate_micro: posted.fx_rate_micro,
+                fx_total: posted.fx_total,
                 cancelled_at: posted.cancelled_at,
                 cancel_reason: posted.cancel_reason,
             });
@@ -412,6 +427,14 @@ pub fn import(
             Adjust {
                 discount: file.discount,
                 round_off: file.round_off,
+            },
+            // A bill written in another currency arrives with its own figures, and they are
+            // carried as columns only: the legs in the file are already rupees, and nothing is
+            // converted again on the way in (docs/forex-scope.md, F2).
+            Fx {
+                currency: file.currency.as_deref(),
+                rate_micro: file.fx_rate_micro,
+                total: file.fx_total,
             },
         )
         .map_err(|error| match error {

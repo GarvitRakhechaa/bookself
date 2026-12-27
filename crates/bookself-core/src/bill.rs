@@ -300,7 +300,9 @@ impl Bill {
 }
 
 /// The party ledger behind the voucher, by group.
-fn party_of(conn: &Connection, voucher: &Voucher, group: &str) -> Result<Ledger> {
+///
+/// Shared with [`crate::fx::settle`], which has to find the same leg to clear it.
+pub(crate) fn party_of(conn: &Connection, voucher: &Voucher, group: &str) -> Result<Ledger> {
     for entry in &voucher.entries {
         let account = ledger::get_by_id(conn, entry.ledger_id)?;
         if account.group_name == group {

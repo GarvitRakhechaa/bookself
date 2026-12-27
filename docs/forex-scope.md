@@ -1,0 +1,128 @@
+# Forex — a bill in dollars, and the rupees it becomes
+
+A shop that exports (or imports) bills in dollars and keeps its books in rupees. Before this
+patch Bookself assumed one currency everywhere: `company.base_currency` existed from the first
+schema and nothing read it.
+
+The whole feature is one idea: **a foreign voucher carries two amounts** -- the foreign one (what
+the customer sees, what the paper prints) and the base one (what the ledger legs post). The rate
+between them is typed by the shopkeeper on the voucher, from the bank's reference rate for that
+date. Nothing fetches a rate: this app is offline-first, and a rate that appeared by magic is a
+rate nobody can defend to an auditor.
+
+## The four rules
+
+**F1 — One rate per voucher, and every leg converts at it.** Not leg by leg at different rates.
+Each leg is rounded to the paisa half-up; where the two sides then differ by a paisa or two, the
+difference goes to the **Round Off** ledger, exactly the way an odd paisa is already handled on a
+rupee bill. Nothing else may absorb it -- not the customer's balance, not "the nearest rupee".
+
+**F2 — The books are always in the base currency.** No report changes meaning. Trial balance,
+P&L, balance sheet, ratios, cash and funds flow, day book, the returns: all of them keep reading
+paise and keep adding up, because that is what was posted. `voucher_entry.amount` is rupees on
+every voucher in the file, foreign or not.
+
+**F3 — The paper carries both.** An export invoice prints the goods in the bill's currency, the
+rate, and the rupee equivalent, because the customer pays dollars and the shop files rupees.
+*(The printing is m64; the engine keeps the three figures the paper needs.)*
+
+**F4 — A settlement difference is its own account, not a rounding error.** When the customer pays
+USD 1,000 three weeks later at a different rate, the bank credits a different rupee figure. The
+gap goes to **Exchange Difference**, under Indirect Expenses, credited when it is a gain (a
+negative expense reads correctly in a trial balance). One ledger, both directions, so a shop can
+see the total the currency cost it.
+
+## Schema (v9, one migration, no rebuild)
+
+```
+currency   (code, decimals, symbol, is_base)   -- seeded; INR is the one base row
+voucher    + currency      TEXT                -- NULL = rupees, which is every old row
+           + fx_rate_micro INTEGER NOT NULL DEFAULT 0
+           + fx_total      INTEGER NOT NULL DEFAULT 0
+```
+
+- `fx_rate_micro` is **rupees per one whole unit, in millionths**: `83.1234` is `83_123_400`.
+  Integer, never a float, the same rule the rest of the file follows.
+- `decimals` on the currency is not decoration: it is what turns a bill's amount into "paise of
+  that currency" (`2` for dollars and cents, `0` for yen). Conversion divides by `10^(4 +
+  decimals)`; a currency stored with more than four decimals is refused rather than converted.
+- `fx_total` is the bill's own total, in its own hundredths. What the paper prints, and what a
+  settlement is compared against.
+- `currency` is `NULL` on every existing voucher, which reads as "rupees". Nothing is backfilled
+  and an old books file opens and keeps working.
+- Migration: three `add_column_if_missing` calls plus `fx::seed` (idempotent `INSERT OR IGNORE`,
+  so a shop that renamed a symbol keeps its edit). No table rebuild -- the v7 rebuild is still
+  the only one in the app.
+
+## Engine
+
+| Piece | What it does |
+|---|---|
+| `fx::code(Option<&str>)` | `None` for a rupee bill, `Some("USD")` for a foreign one. `INR` is refused: the books' own currency is not a foreign currency, and a rupee bill wearing a rate is how a wrong number gets posted. Three letters or refused. |
+| `fx::parse_rate` / `fx::rate_text` | What the shop types (`83.25`) and what it was stored as (`83_250_000`). Up to six decimals of a rupee, zero refused, more than six refused rather than silently cut. |
+| `fx::plan(conn, code, rate_micro)` | The currency looked up **once** per voucher: the code, the rate, the divisor. A currency with no rate is refused here (D3), and so is a code this shop does not bill in. |
+| `fx::Plan::convert(amount)` | Half-up, integer in, integer out, overflow refused. |
+| `voucher::sale_in_currency` (and `purchase_`, `credit_note_`, `debit_note_`) | Post a foreign bill. The legs are built exactly as a rupee bill's are, then converted at the one rate; the paisa left over goes to Round Off (`voucher::convert_legs`). |
+| `voucher::Fx` on `insert` / `insert_rows` / `replay` | The three foreign columns are written on the one write path, so a foreign bill reaches the database the same way every other voucher does. |
+| `fx::settle(conn, company, ...)` | F4. One journal: Exchange Difference against the party, for the difference between what the bill was worth and what the bank paid. Paid exactly, nothing is written. |
+
+**What a foreign bill cannot carry, in this patch: item lines.** The shelf is valued in rupees
+(`docs/inventory-scope.md`), and a line whose `rate` and `amount` live in `voucher_line` cannot be
+in two currencies at once. Rather than post half a bill in each, `insert_rows` refuses it by name
+-- "a bill in USD carries no item lines" -- and the lump-sum export invoice (which is the common
+case: services, or one line of goods against one HSN) posts fine. Giving an item line both figures
+(`rate`/`amount` in the bill's currency, `base_rate`/`base_amount` in rupees) is the next decision
+and its own patch; it is not hidden behind a flag.
+
+Two smaller notes:
+
+- `discount_paise` and `round_off_paise` stay in **the bill's currency**, like `fx_total`, because
+  they are what the paper prints. The Round Off **leg** is rupees, like every leg. A foreign bill
+  therefore has a round-off column in its own currency and a round-off leg in rupees, and m64
+  prints the column.
+- `voucher::quote_sale` / `quote_purchase` do not take a currency yet: the entry screen still
+  previews rupee bills. The window learns the fields in m65, alongside the form.
+
+## The vouchers file
+
+`bookself.vouchers` carries `currency`, `fx_rate_micro` and `fx_total` per voucher, all with
+`#[serde(default)]`, so a file written before v9 still imports (as a file of rupee vouchers) and
+the version number does not move. The legs in the file are rupees, and they are **not** converted
+again on the way in -- a migration that re-converts is a migration that changes what the shop
+earned.
+
+## Reports and papers
+
+| Thing | Change |
+|---|---|
+| Trial balance, P&L, balance sheet, ratios, cash and funds flow | **none** -- they read base paise (F2) |
+| Day book, ledger statement | one extra column: the bill's own amount, when there is one (m64) |
+| Bill (A4, roll, text) | foreign amount + rate + rupee equivalent (F3, m64) |
+| GSTR-1 / GSTR-3B | **rupees at the invoice's rate** -- the portal wants rupees, and the invoice's rate is the one that was charged (m64) |
+| Recurring vouchers | engine-level: a template has no currency yet; the same rules will apply when it does |
+| Exchange Difference | its own ledger, so its own line in the trial balance and the P&L, with no new report |
+
+## The three decisions this rests on
+
+**D1 — The base currency stays INR.** The app is Indian, the returns are in rupees, and a base
+currency picker is a way to be wrong on every report at once. `company.base_currency` keeps its
+default and nothing offers to change it.
+
+**D2 — Exchange difference gets its own ledger** (F4) rather than being folded into the sale or
+quietly dropped. One ledger, one function, four tests; without it every foreign receipt is a
+round-off somebody has to explain.
+
+**D3 — The rate is typed, never fetched.** No network call, no cached rate table that goes stale,
+no silent default of 1. A currency without a rate is **refused**.
+
+**D4 — Ledgers stay in the base currency.** A per-ledger currency (Tally allows it) doubles the
+reports and the reconciliation and buys a shop with a handful of export invoices nothing. The
+currency lives on the voucher, which is where the rate lives too.
+
+## Patches
+
+| Patch | What | State |
+|---|---|---|
+| **m63** | schema v9, the seeded `currency` table, `fx::*`, the four `*_in_currency` posters, Round Off residual, `fx::settle` + Exchange Difference, the vouchers file's three fields. **Engine only**; no report number moves. 20 tests. | this patch |
+| **m64** | The readers: the paper with both figures, the day book and ledger statement column, GSTR-1 in rupees at the invoice rate. | next |
+| **m65** | The window: currency + rate on the entry form, the shop's currency on the setup screen, a forex gain/loss line on the dashboard. | after that |

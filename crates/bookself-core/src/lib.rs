@@ -42,6 +42,7 @@ pub mod db;
 pub mod document_html;
 pub mod error;
 pub mod export;
+pub mod fx;
 pub mod gstr1;
 pub mod gstr3b;
 

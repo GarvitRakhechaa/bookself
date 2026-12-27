@@ -1,4 +1,4 @@
--- Bookself schema v5
+-- Bookself schema v9
 -- Amounts are INTEGER paise (see src/money.rs). Every CREATE is IF NOT EXISTS so
 -- init() is idempotent and safe to run on every app start.
 
@@ -67,6 +67,14 @@ CREATE TABLE IF NOT EXISTS voucher (
     -- The bill that billed this delivery challan. Once it is set, the challan is no longer
     -- the document that moves the goods -- the bill is (docs/order-scope.md, decision 4).
     billed_as       TEXT,
+    -- A bill written in another currency (docs/forex-scope.md). NULL is a rupee voucher, which
+    -- is every voucher unless the shop says otherwise. When it is set, fx_rate_micro is the
+    -- rupees one unit was worth, in millionths (83.25 -> 83250000), and fx_total is the bill's
+    -- own total in that currency's hundredths. The legs in voucher_entry are rupees always:
+    -- the books have one currency, and these three columns are what the bill was written in.
+    currency        TEXT,
+    fx_rate_micro   INTEGER NOT NULL DEFAULT 0,
+    fx_total        INTEGER NOT NULL DEFAULT 0,
     UNIQUE (company_id, voucher_type, number)
 );
 
@@ -132,6 +140,18 @@ CREATE TABLE IF NOT EXISTS recurring (
     last_voucher  TEXT,                                   -- and its number
     is_active     INTEGER NOT NULL DEFAULT 1,
     created_at    TEXT NOT NULL
+);
+
+-- The currencies a shop can bill in (docs/forex-scope.md). One row is the books' own (INR,
+-- is_base = 1); the rest are what an export bill or a foreign supplier can be written in.
+-- `decimals` is the hundredths a unit has -- 2 for dollars, 0 for yen -- because that is what
+-- turns a bill's amount into "paise of that currency". The rows are seeded by the migration,
+-- not here: a table of currencies with no currencies in it is an empty one, not a correct one.
+CREATE TABLE IF NOT EXISTS currency (
+    code     TEXT    PRIMARY KEY COLLATE NOCASE,      -- three letters, as the bill writes them
+    decimals INTEGER NOT NULL DEFAULT 2,              -- hundredths per unit: 100 = cents
+    symbol   TEXT    NOT NULL DEFAULT '',             -- what a bill prints; ascii only
+    is_base  INTEGER NOT NULL DEFAULT 0               -- exactly one row: the books' currency
 );
 
 -- App-level settings that must travel with the file (desktop app preferences,

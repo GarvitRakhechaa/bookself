@@ -12,6 +12,7 @@ use crate::company::fiscal_year_range;
 use crate::dates;
 use crate::db;
 use crate::error::{BookselfError, Result};
+use crate::fx;
 use crate::ledger;
 use crate::models::{Company, Entry, Side, Voucher, VoucherSummary, VoucherType};
 use crate::stock;
@@ -216,6 +217,118 @@ fn round_off_line(
     }))
 }
 
+// ---------------------------------------------------------------------------
+// foreign money
+// ---------------------------------------------------------------------------
+
+/// What a voucher carries when the bill was written in another currency.
+///
+/// The legs of such a voucher are rupees -- the books have one currency -- so this is the
+/// bill's own record of itself: which currency, at what rate, and for how much in that
+/// currency's hundredths. [`Fx::NONE`] is a rupee voucher, which is nearly every voucher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fx<'a> {
+    /// `None` on a rupee voucher.
+    pub currency: Option<&'a str>,
+    /// Rupees per whole unit, in millionths: 83.25 is `83_250_000`.
+    pub rate_micro: i64,
+    /// The bill's total in its own currency's hundredths.
+    pub total: i64,
+}
+
+impl<'a> Fx<'a> {
+    /// A bill written in rupees.
+    pub const NONE: Fx<'a> = Fx {
+        currency: None,
+        rate_micro: 0,
+        total: 0,
+    };
+
+    /// Whether this is a bill in another currency.
+    pub fn is_foreign(&self) -> bool {
+        self.currency.is_some()
+    }
+}
+
+/// The currency and the rate a foreign bill is posted at, or why it cannot be posted.
+fn fx_plan(conn: &Connection, currency: &str, rate_micro: i64) -> Result<(String, fx::Plan)> {
+    let code = fx::code(Some(currency))?.ok_or_else(|| {
+        BookselfError::validation("a bill in another currency needs that currency's code, like USD")
+    })?;
+    let plan = fx::plan(conn, &code, rate_micro)?;
+    Ok((code, plan))
+}
+
+/// Turn a posted bill's legs into rupees at one rate, and put the paisa the rounding leaves
+/// over on the Round Off ledger.
+///
+/// One rate for the whole bill, every leg rounded half-up, and one Round Off leg -- folded into
+/// the bill's own round-off leg when it has one -- to carry what the rounding left over.
+/// Nothing else absorbs it: the paisa has to land somewhere the shop can see it, not inside a
+/// customer's balance (docs/forex-scope.md, F1).
+fn convert_legs(
+    conn: &Connection,
+    company_id: i64,
+    lines: &mut Vec<Line>,
+    plan: &fx::Plan,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    for line in lines.iter_mut() {
+        line.amount = plan.convert(line.amount)?;
+    }
+
+    let debit: i64 = lines
+        .iter()
+        .filter(|line| line.side == Side::Debit)
+        .map(|line| line.amount)
+        .sum();
+    let credit: i64 = lines
+        .iter()
+        .filter(|line| line.side == Side::Credit)
+        .map(|line| line.amount)
+        .sum();
+    let gap = debit - credit;
+    if gap == 0 {
+        return Ok(());
+    }
+
+    let round_off = ledger::get(conn, company_id, chart::LEDGER_ROUND_OFF)?;
+    if let Some(existing) = lines.iter_mut().find(|line| line.ledger_id == round_off.id) {
+        // The bill already had a round-off leg, so the paisa joins it instead of sitting
+        // beside it -- and a leg that crosses zero turns over.
+        let amount = if existing.side == Side::Credit {
+            existing.amount + gap
+        } else {
+            existing.amount - gap
+        };
+        if amount < 0 {
+            existing.side = match existing.side {
+                Side::Debit => Side::Credit,
+                Side::Credit => Side::Debit,
+            };
+            existing.amount = -amount;
+        } else {
+            existing.amount = amount;
+        }
+        lines.retain(|line| line.amount > 0);
+    } else {
+        lines.push(Line {
+            ledger_id: round_off.id,
+            side: if gap > 0 { Side::Credit } else { Side::Debit },
+            amount: gap.abs(),
+        });
+    }
+
+    notes.push(format!(
+        "the {} bill was converted at {}; the paisa the rounding left over ({}) is on {}",
+        plan.currency(),
+        fx::rate_text(plan.rate_micro()),
+        crate::money::format_paise(gap.abs()),
+        chart::LEDGER_ROUND_OFF
+    ));
+    Ok(())
+}
+
 /// Result of posting: the stored voucher plus any notes the UI should show
 /// (e.g. "created new ledger", "assumed intra-state supply").
 #[derive(Debug, Clone)]
@@ -241,6 +354,7 @@ pub fn post(conn: &Connection, company: &Company, input: &NewVoucher<'_>) -> Res
         &[],
         Adjust::NONE,
         None,
+        Fx::NONE,
     )
 }
 
@@ -259,19 +373,11 @@ fn insert(
     item_lines: &[stock::PreparedLine],
     adjust: Adjust,
     party: Option<&str>,
+    fx: Fx<'_>,
 ) -> Result<Voucher> {
     let tx = conn.unchecked_transaction()?;
     let voucher = insert_rows(
-        &tx,
-        company,
-        kind,
-        date,
-        narration,
-        number,
-        lines,
-        item_lines,
-        adjust,
-        party,
+        &tx, company, kind, date, narration, number, lines, item_lines, adjust, party, fx,
     )?;
     tx.commit()?;
     Ok(voucher)
@@ -295,6 +401,7 @@ fn insert_rows(
     item_lines: &[stock::PreparedLine],
     adjust: Adjust,
     party: Option<&str>,
+    fx: Fx<'_>,
 ) -> Result<Voucher> {
     let date = match date {
         Some(value) if !value.trim().is_empty() => dates::validate(value)?,
@@ -338,6 +445,34 @@ fn insert_rows(
         ));
     }
 
+    // A foreign bill is a bill with three columns filled in, or a rupee bill with none. A code
+    // with no rate is a bill whose rupee value nobody knows; a rate with no code is a rate for
+    // nothing. Neither is a state this app will store (docs/forex-scope.md, D3).
+    match fx.currency {
+        Some(code) => {
+            if code.trim().is_empty() || fx.rate_micro <= 0 || fx.total <= 0 {
+                return Err(BookselfError::validation(
+                    "a bill in another currency needs its code, its rate and its own total: all \
+                     three, or none of them",
+                ));
+            }
+            if !item_lines.is_empty() {
+                return Err(BookselfError::validation(format!(
+                    "a bill in {code} carries no item lines: the shelf is valued in rupees, and \
+                     one line cannot be in two currencies at once. Post the ledger legs only, or \
+                     bill in rupees."
+                )));
+            }
+        }
+        None => {
+            if fx.rate_micro != 0 || fx.total != 0 {
+                return Err(BookselfError::validation(
+                    "a rate without a currency is not a rate: say which currency the bill is in",
+                ));
+            }
+        }
+    }
+
     let mut seen: Vec<(i64, Side)> = Vec::with_capacity(lines.len());
     let mut total_debit: i128 = 0;
     let mut total_credit: i128 = 0;
@@ -377,8 +512,8 @@ fn insert_rows(
     conn.execute(
         "INSERT INTO voucher
              (company_id, voucher_type, number, date, narration, created_at,
-              discount_paise, round_off_paise, party)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+              discount_paise, round_off_paise, party, currency, fx_rate_micro, fx_total)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             company.id,
             kind.as_str(),
@@ -388,7 +523,10 @@ fn insert_rows(
             db::now_iso(),
             adjust.discount,
             adjust.round_off,
-            party
+            party,
+            fx.currency,
+            fx.rate_micro,
+            fx.total
         ],
     )
     .map_err(|e| match e {
@@ -481,7 +619,7 @@ fn map_entry_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
 fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
     let mut voucher = conn.query_row(
         "SELECT id, voucher_type, number, date, narration, cancelled_at, cancel_reason,
-                party, billed_as
+                party, billed_as, currency, fx_rate_micro, fx_total
          FROM voucher WHERE id = ?1",
         [voucher_id],
         |row| {
@@ -496,6 +634,9 @@ fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
                 cancel_reason: row.get("cancel_reason")?,
                 party: row.get("party")?,
                 billed_as: row.get("billed_as")?,
+                currency: row.get("currency")?,
+                fx_rate_micro: row.get("fx_rate_micro")?,
+                fx_total: row.get("fx_total")?,
                 entries: Vec::new(),
             })
         },
@@ -690,6 +831,39 @@ pub fn sale_with_items(
     input: &SaleInput<'_>,
     item_lines: &[stock::NewLine<'_>],
 ) -> Result<Posted> {
+    sale_shared(conn, company, input, item_lines, None, None)
+}
+
+/// A sale written in another currency, posted in rupees.
+///
+/// `currency` is what the customer is billed in (`USD`) and `rate_micro` what one unit was
+/// worth in rupees, in millionths -- [`fx::parse_rate`] reads what the shop types. Every leg is
+/// converted at that one rate, and the paisa the rounding leaves over goes to Round Off
+/// ([`convert_legs`]). The bill's own figures are kept beside the legs on the voucher
+/// (`currency`, `fx_rate_micro`, `fx_total`), so a reprint still says what it said.
+///
+/// A bill in another currency carries **no item lines** in this patch: the shelf is valued in
+/// rupees (`docs/inventory-scope.md`) and one line cannot be in two currencies at once. It is
+/// refused, with that sentence, rather than posted half in each.
+pub fn sale_in_currency(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    currency: &str,
+    rate_micro: i64,
+) -> Result<Posted> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    sale_shared(conn, company, input, &[], Some(code.as_str()), Some(&plan))
+}
+
+fn sale_shared(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    currency: Option<&str>,
+    plan: Option<&fx::Plan>,
+) -> Result<Posted> {
     let party = input.party.trim();
     if party.is_empty() {
         return Err(BookselfError::validation(
@@ -775,6 +949,18 @@ pub fn sale_with_items(
         lines.push(line);
     }
 
+    // The bill's own figures become rupees here, and nowhere else: one rate for the whole
+    // voucher, the paisa the rounding leaves over to Round Off.
+    let mut fx: Fx<'_> = Fx::NONE;
+    if let Some(plan) = plan {
+        convert_legs(conn, company.id, &mut lines, plan, &mut notes)?;
+        fx = Fx {
+            currency,
+            rate_micro: plan.rate_micro(),
+            total: totals.total,
+        };
+    }
+
     let voucher = insert(
         conn,
         company,
@@ -789,6 +975,7 @@ pub fn sale_with_items(
             round_off: totals.round_off,
         },
         None,
+        fx,
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -808,6 +995,30 @@ pub fn purchase_with_items(
     company: &Company,
     input: &PurchaseInput<'_>,
     item_lines: &[stock::NewLine<'_>],
+) -> Result<Posted> {
+    purchase_shared(conn, company, input, item_lines, None, None)
+}
+
+/// A purchase written in another currency, posted in rupees; the mirror of
+/// [`sale_in_currency`], with the same rules and the same refusal of item lines.
+pub fn purchase_in_currency(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+    currency: &str,
+    rate_micro: i64,
+) -> Result<Posted> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    purchase_shared(conn, company, input, &[], Some(code.as_str()), Some(&plan))
+}
+
+fn purchase_shared(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    currency: Option<&str>,
+    plan: Option<&fx::Plan>,
 ) -> Result<Posted> {
     let supplier = input.supplier.trim();
     if supplier.is_empty() {
@@ -895,6 +1106,18 @@ pub fn purchase_with_items(
         lines.push(line);
     }
 
+    // The bill's own figures become rupees here, and nowhere else: one rate for the whole
+    // voucher, the paisa the rounding leaves over to Round Off.
+    let mut fx: Fx<'_> = Fx::NONE;
+    if let Some(plan) = plan {
+        convert_legs(conn, company.id, &mut lines, plan, &mut notes)?;
+        fx = Fx {
+            currency,
+            rate_micro: plan.rate_micro(),
+            total: totals.total,
+        };
+    }
+
     let voucher = insert(
         conn,
         company,
@@ -909,6 +1132,7 @@ pub fn purchase_with_items(
             round_off: totals.round_off,
         },
         None,
+        fx,
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -934,6 +1158,29 @@ pub fn credit_note_with_items(
     input: &SaleInput<'_>,
     item_lines: &[stock::NewLine<'_>],
 ) -> Result<Posted> {
+    credit_note_shared(conn, company, input, item_lines, None, None)
+}
+
+/// A credit note written in the currency the sale was written in; see [`sale_in_currency`].
+pub fn credit_note_in_currency(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    currency: &str,
+    rate_micro: i64,
+) -> Result<Posted> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    credit_note_shared(conn, company, input, &[], Some(code.as_str()), Some(&plan))
+}
+
+fn credit_note_shared(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    currency: Option<&str>,
+    plan: Option<&fx::Plan>,
+) -> Result<Posted> {
     let party = input.party.trim();
     if party.is_empty() {
         return Err(BookselfError::validation(
@@ -1020,6 +1267,18 @@ pub fn credit_note_with_items(
         lines.push(line);
     }
 
+    // The bill's own figures become rupees here, and nowhere else: one rate for the whole
+    // voucher, the paisa the rounding leaves over to Round Off.
+    let mut fx: Fx<'_> = Fx::NONE;
+    if let Some(plan) = plan {
+        convert_legs(conn, company.id, &mut lines, plan, &mut notes)?;
+        fx = Fx {
+            currency,
+            rate_micro: plan.rate_micro(),
+            total: totals.total,
+        };
+    }
+
     let voucher = insert(
         conn,
         company,
@@ -1034,6 +1293,7 @@ pub fn credit_note_with_items(
             round_off: totals.round_off,
         },
         None,
+        fx,
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -1058,6 +1318,29 @@ pub fn debit_note_with_items(
     company: &Company,
     input: &PurchaseInput<'_>,
     item_lines: &[stock::NewLine<'_>],
+) -> Result<Posted> {
+    debit_note_shared(conn, company, input, item_lines, None, None)
+}
+
+/// A debit note written in the currency the purchase was written in; see [`sale_in_currency`].
+pub fn debit_note_in_currency(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+    currency: &str,
+    rate_micro: i64,
+) -> Result<Posted> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    debit_note_shared(conn, company, input, &[], Some(code.as_str()), Some(&plan))
+}
+
+fn debit_note_shared(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    currency: Option<&str>,
+    plan: Option<&fx::Plan>,
 ) -> Result<Posted> {
     let supplier = input.supplier.trim();
     if supplier.is_empty() {
@@ -1144,6 +1427,18 @@ pub fn debit_note_with_items(
         lines.push(line);
     }
 
+    // The bill's own figures become rupees here, and nowhere else: one rate for the whole
+    // voucher, the paisa the rounding leaves over to Round Off.
+    let mut fx: Fx<'_> = Fx::NONE;
+    if let Some(plan) = plan {
+        convert_legs(conn, company.id, &mut lines, plan, &mut notes)?;
+        fx = Fx {
+            currency,
+            rate_micro: plan.rate_micro(),
+            total: totals.total,
+        };
+    }
+
     let voucher = insert(
         conn,
         company,
@@ -1158,6 +1453,7 @@ pub fn debit_note_with_items(
             round_off: totals.round_off,
         },
         None,
+        fx,
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -1245,6 +1541,7 @@ pub fn document(
         &items.rows,
         Adjust::NONE,
         Some(party),
+        Fx::NONE,
     )?;
     Ok(Posted { voucher, notes })
 }
@@ -1361,6 +1658,7 @@ fn transfer_with_kind(
         &[],
         Adjust::NONE,
         None,
+        Fx::NONE,
     )?;
     Ok(Posted {
         voucher,
@@ -1421,6 +1719,7 @@ pub fn journal(conn: &Connection, company: &Company, input: &JournalInput<'_>) -
         &[],
         Adjust::NONE,
         None,
+        Fx::NONE,
     )?;
     Ok(Posted {
         voucher,
@@ -1459,6 +1758,7 @@ pub fn post_lines(
         &[],
         Adjust::NONE,
         None,
+        Fx::NONE,
     )
 }
 
@@ -1518,6 +1818,7 @@ pub fn replay(
     item_lines: &[stock::NewLine<'_>],
     party: Option<&str>,
     adjust: Adjust,
+    fx: Fx<'_>,
 ) -> Result<Voucher> {
     let mut resolved = Vec::with_capacity(lines.len());
     for line in lines {
@@ -1560,6 +1861,7 @@ pub fn replay(
         &items.rows,
         Adjust::NONE,
         party,
+        fx,
     )?;
 
     if adjust != Adjust::NONE {
