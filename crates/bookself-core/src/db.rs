@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 5;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -72,6 +72,17 @@ fn migrate(conn: &Connection) -> Result<()> {
             table_exists(conn, "item").unwrap_or(false),
             "schema.sql must create `item` before migrate runs"
         );
+    }
+
+    // v4 -> v5: the shop's own details, the ones that print at the top and the bottom of a
+    // bill. A books file from before the printing has none of them, and that is a correct
+    // state -- a bill prints with whatever the shop has filled in. schema.sql cannot add a
+    // column to a table that already exists, so an older file is carried forward here.
+    if version < 5 {
+        add_column_if_missing(conn, "company", "address", "TEXT")?;
+        add_column_if_missing(conn, "company", "phone", "TEXT")?;
+        add_column_if_missing(conn, "company", "email", "TEXT")?;
+        add_column_if_missing(conn, "company", "bill_footer", "TEXT")?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

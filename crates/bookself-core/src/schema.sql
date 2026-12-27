@@ -1,4 +1,4 @@
--- Bookself schema v3
+-- Bookself schema v5
 -- Amounts are INTEGER paise (see src/money.rs). Every CREATE is IF NOT EXISTS so
 -- init() is idempotent and safe to run on every app start.
 
@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS company (
     base_currency     TEXT    NOT NULL DEFAULT 'INR',
     gstin             TEXT,
     state_code        TEXT,                           -- GST state code, e.g. '08'
+    address           TEXT,                           -- as it prints on a bill; line breaks kept
+    phone             TEXT,
+    email             TEXT,
+    bill_footer       TEXT,                           -- terms, bank details, a thank-you
     created_at        TEXT    NOT NULL
 );
 

@@ -113,13 +113,57 @@ tax split uses, so a stock value cannot drift from the money by a paisa a line.
   missing ledger is for the ledger statement.
 * **thirty-eight strings** in both tables, so the screen reads in Hindi too.
 
-## 5. What is still to come
+## 4d. What is in (m39)
 
-1. **m38b — items on a bill**: a line editor in the sale and purchase forms -- pick the
-   item, type the quantity and the rate, watch the taxable value add up, and the invariant
-   (the lines add up to the taxable value) enforced by the engine before anything posts.
-   The stock book has been ready for this since m36; the form is what is missing.
-2. **m39 — HSN into GSTR-1**: Table 12, the table `docs/gstr1-scope.md` had to leave out.
-3. **m40 — release `0.7.0`.**
+* **item lines in the entry form** (`crates/bookself-app/src/entry.rs`): for the four goods
+  vouchers, a row to type an item, a quantity and a rate into, a table of the lines added
+  so far with what each is worth, and a remove button per line. The GST rate, place of
+  supply and the rest of the form are untouched.
+* **the taxable value stops being typed** once the bill has lines: the form hands the
+  engine the total the lines add up to, which is the invariant `stock::ItemLines::taxable`
+  already enforces. A bill without lines is still a lump sum and posts exactly as before.
+* **the engine checks the lines before the preview draws** -- `stock::prepare` runs on the
+  lines the form holds, so an unknown item, a retired item, a repeated item, a zero
+  quantity or a fourth decimal is refused in the engine's own words while the form is
+  still being filled.
+* **a short shelf is still not a refusal.** The goods may be on the counter on credit; the
+  note arrives with the post, exactly as it does for a caller using the engine directly.
+* **ten strings** in both tables.
 
-**F3b (orders)** comes after that, on its own sign-off.
+## 4e. What is in (m40)
+
+* **Table 12 of GSTR-1** (`crates/bookself-core/src/hsn.rs`): one row per HSN code, unit and
+  rate -- the quantity that left the shop, the taxable value, and the tax. Read from the
+  item lines, so it cannot disagree with the stock book; the unit is translated to the
+  portal's UQC (`kg` -> `KGS`), and a unit the list has never seen becomes `OTH` rather
+  than a plausible wrong code.
+* **one bill, several codes**: the bill's tax is split across its rows by taxable value,
+  and the paisa rounding leaves over goes to the largest row -- the same "odd paisa" rule
+  the posting uses. A bill's rows add up to the bill; the month's rows add up to the month.
+* **the table travels with the return**: the `hsn` section of the JSON file, and rows
+  beginning `12,` in the readable CSV. No new screen, no new file to upload.
+* **gaps are counted, never estimated**: a bill with no item lines cannot be in the table,
+  so the note says how many there were and what they are worth, and the return repeats it
+  with the figure. An item with no HSN code still shows up, with an empty code, and is
+  named in the note.
+* **credit notes take the goods back out** of the quantity and the value; purchases never
+  reach the table, because Table 12 is outward only.
+* **retired items still file**: the HSN lookup reads every item, retired or not, so a code
+  that has left the shelf keeps appearing for the bills that already went out.
+
+## 5. What `0.7.0` ships, and what it does not
+
+**Ships.** The item master; item lines on the four goods vouchers, with the taxable value
+tied to their total; the stock book, replayed from the lines at a moving weighted average
+with negative stock allowed and reported; the stock summary and the item ledger as reports
+in the picker; the Items screen and the line editor in the bill form; and GSTR-1 Table 12
+built from the same lines.
+
+**Does not ship.** A printed bill (PDF or thermal) and the round-off that goes with it;
+physical stock verification (a Stock Journal that adjusts the shelf without a bill); batch,
+expiry and barcodes; item-wise ageing; order and delivery documents (F3b). None of these
+were promised by `docs/beta-scope.md`, and each needs its own sign-off.
+
+**Next.** The bill print series is the first thing after this: a printed bill is what a
+shopkeeper notices missing on day one. Its scope is signed off in `docs/bill-scope.md`.
+Then ageing, then F3b.

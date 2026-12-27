@@ -20,8 +20,9 @@
 //!
 //! # What it deliberately does not do
 //!
-//! * **No item lines, so no Table 12 (HSN).** There is no item master yet; inventing HSN
-//!   codes would be worse than leaving the table out. It arrives with inventory.
+//! * **Table 12 is built from the item lines**, in [`crate::hsn`]; a bill that was never
+//!   itemised cannot appear in it, and the return's notes say how much of the month that
+//!   is. Nothing is guessed from a bill's total.
 //! * **No amendments (9A), exports (6A), advances (11A), reverse charge, TDS/TCS.**
 //!   `rchrg` is `"N"` everywhere, because the books cannot express anything else.
 //! * **No rounding to the rupee.** The file carries paise, because [`check_against_books`]
@@ -41,6 +42,7 @@ use rusqlite::Connection;
 
 use crate::chart;
 use crate::error::{BookselfError, Result};
+use crate::hsn;
 use crate::ledger;
 use crate::models::{Company, Ledger, Voucher, VoucherType};
 use crate::reports;
@@ -162,6 +164,8 @@ fn is_leap(year: i32) -> bool {
 /// is that less the tax legs, and `rate_bp` is the slab that reproduces the legs exactly.
 #[derive(Debug, Clone)]
 pub struct Document {
+    /// The voucher's id, so the item lines behind this document can be read back.
+    pub id: i64,
     pub kind: VoucherType,
     pub number: String,
     pub date: String,
@@ -285,6 +289,7 @@ fn read_document(
     let taxable = total - (cgst + sgst + igst);
     let rate_bp = rate_for(taxable, cgst, sgst, igst);
     Document {
+        id: posted.id,
         kind,
         number: posted.number.clone(),
         date: posted.date.clone(),
@@ -455,6 +460,8 @@ pub struct Gstr1 {
     pub b2cs: Vec<B2cs>,
     pub cdnr: Vec<Cdnr>,
     pub doc_issue: Vec<DocSeries>,
+    /// Table 12: the HSN-wise summary of what left the shop.
+    pub hsn: hsn::HsnSummary,
     /// Table 8: taxable value of 0% supplies, net of any 0% credit note.
     pub nil_taxable: i64,
     pub totals: Totals,
@@ -577,6 +584,22 @@ pub fn build(conn: &Connection, company: &Company, period: &Period) -> Result<Gs
 
     let doc_issue = invoice_series(conn, company, period, &documents, &mut notes)?;
 
+    // Table 12 reads the item lines behind the same documents. It says so itself when a
+    // bill was never itemised, and this says so again in the return's own words, with the
+    // figure that is missing -- the gap is exactly the taxable value of those bills.
+    let hsn = hsn::summary(conn, company, period)?;
+    for note in &hsn.notes {
+        notes.push(note.clone());
+    }
+    if !hsn.is_empty() && hsn.taxable() != totals.taxable {
+        notes.push(format!(
+            "Table 12 covers {} of this month's {} taxable: the rest is on bills with no item \
+             lines",
+            rupees(hsn.taxable()),
+            rupees(totals.taxable)
+        ));
+    }
+
     let return_ = Gstr1 {
         gstin,
         period: *period,
@@ -594,6 +617,7 @@ pub fn build(conn: &Connection, company: &Company, period: &Period) -> Result<Gs
             .map(|(ctin, notes)| Cdnr { ctin, notes })
             .collect(),
         doc_issue,
+        hsn,
         nil_taxable,
         totals,
         notes,
@@ -686,6 +710,7 @@ impl Gstr1 {
         out.push_str(&format!("  \"b2cs\": {},\n", self.b2cs_json()));
         out.push_str(&format!("  \"cdnr\": {},\n", self.cdnr_json()));
         out.push_str(&format!("  \"doc_issue\": {},\n", self.doc_issue_json()));
+        out.push_str(&format!("  \"hsn\": {},\n", self.hsn.to_json()));
         out.push_str(&format!("  \"nil\": {}\n", self.nil_json()));
         out.push_str("}\n");
         out
@@ -845,6 +870,7 @@ impl Gstr1 {
                 out.push_str(&csv_row("9B", note, &group.ctin));
             }
         }
+        out.push_str(&self.hsn.csv_rows());
         if self.nil_taxable != 0 {
             out.push_str(&format!(
                 "8,,,0%,0,{},{},{},{},{}\n",
@@ -923,7 +949,7 @@ fn portal_date(iso: &str) -> String {
     }
 }
 
-fn json_str(value: &str) -> String {
+pub(crate) fn json_str(value: &str) -> String {
     format!("\"{}\"", json_escape(value))
 }
 

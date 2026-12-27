@@ -20,7 +20,7 @@ or keep on a pen drive. No login, no subscription, no internet connection requir
 | Part | State |
 |---|---|
 | **Accounting engine** (`crates/bookself-core`) | ✅ **Ready** — vouchers, GST, reports, backups, integrity checks, full test suite |
-| **Desktop UI** (`crates/bookself-app`, egui) | ✅ **Built** — company setup, voucher entry, voucher list with cancel, reports with CSV/JSON export, ledger masters, backup/restore/doctor, bank statement reconciliation, settings, crash logs, and the same window in Hindi |
+| **Desktop UI** (`crates/bookself-app`, egui) | ✅ **Built** — company setup, voucher entry, voucher list with cancel, reports with CSV/JSON export, ledger masters, items and stock, item lines on a bill, backup/restore/doctor, bank statement reconciliation, settings, crash logs, and the same window in Hindi |
 | Installer (`.exe`, per-user) | ✅ **Ready** — `scripts/build-installer.ps1`, see [docs/installer.md](docs/installer.md) |
 
 This is an early alpha. The engine is where correctness matters, so it was built and
@@ -130,8 +130,11 @@ crates/bookself-core/     the accounting engine — no UI, no network
   src/backup.rs           VACUUM INTO backups, rotation, safe restore
   src/integrity.rs        doctor checks
   src/bank_statement.rs   a bank's CSV, matched against one ledger (reads only)
-  src/schema.sql          6 tables + app_meta
-  tests/                  18 integration suites, one per area
+  src/items.rs            the item master: units, HSN codes, GST slabs
+  src/stock.rs            the shelf, replayed from the item lines (reads only)
+  src/hsn.rs              GSTR-1 Table 12, built from those lines
+  src/schema.sql          7 tables + app_meta
+  tests/                  20 integration suites, one per area
 crates/bookself-app/      desktop UI (egui)
 docs/                     guides + ADRs
 ```

@@ -39,6 +39,9 @@ pub mod error;
 pub mod export;
 pub mod gstr1;
 pub mod gstr3b;
+
+/// Table 12 of GSTR-1: what left the shop, code by code.
+pub mod hsn;
 pub mod integrity;
 pub mod items;
 pub mod ledger;

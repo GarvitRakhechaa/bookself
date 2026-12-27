@@ -8,13 +8,18 @@
 //! `voucher::quote_journal`. The number comes from `voucher::next_number_preview`, and
 //! the post goes through the same builder the quote mirrored. If the window and the
 //! books ever disagree, the books are right.
+//!
+//! A goods voucher may carry item lines. The window parses the numbers once, on the way
+//! in, and hands the lines to the engine straight through `stock`: the taxable value it
+//! posts is the total those lines add up to, so the invoice detail and the ledger cannot
+//! be two different numbers.
 
 use crate::i18n::{Key, Lang};
 use bookself_core::models::{Company, Side, VoucherType};
 use bookself_core::voucher::{
     self, GstQuote, JournalInput, LegQuote, Posted, PurchaseInput, SaleInput, TransferInput,
 };
-use bookself_core::{chart, company as companies, dates, ledger, money, Result};
+use bookself_core::{chart, company as companies, dates, items, ledger, money, stock, Result};
 use eframe::egui;
 use rusqlite::Connection;
 
@@ -62,6 +67,16 @@ impl Kind {
 
     /// Goods vouchers carry GST and a party; the other four are two legs of one amount.
     /// A note is a goods voucher with the sides swapped.
+    /// Which way the goods move. The voucher decides, never the line: a sale and a debit
+    /// note take goods out, a purchase and a credit note bring them back in.
+    fn flow(self) -> stock::Flow {
+        match self {
+            Self::Sale | Self::DebitNote => stock::Flow::Out,
+            Self::Purchase | Self::CreditNote => stock::Flow::In,
+            _ => stock::Flow::Out,
+        }
+    }
+
     fn is_goods(self) -> bool {
         matches!(
             self,
@@ -138,6 +153,17 @@ enum Preview {
     Legs(LegQuote),
 }
 
+/// One item line as it sits in the form: the item's name and the two numbers, already
+/// parsed. Nothing on this struct is arithmetic the books would care to recompute.
+#[derive(Debug, Clone)]
+struct Draft {
+    item: String,
+    /// Milli-units, always positive: the voucher decides the direction.
+    quantity: i64,
+    /// Paise per whole unit.
+    rate: i64,
+}
+
 /// The entry form's own state. The database is the truth for everything else.
 pub struct Entry {
     kind: Kind,
@@ -152,6 +178,12 @@ pub struct Entry {
     rate_bp: i64,
     amount: String,
     narration: String,
+    /// The item lines of a goods voucher, in the order they were added.
+    lines: Vec<Draft>,
+    /// The line being typed: item, quantity, rate.
+    line_item: String,
+    line_qty: String,
+    line_rate: String,
     /// Notes from the last post ("created new ledger ..."), kept next to the form.
     notes: Vec<String>,
     /// The last thing the engine said: a posted number, or an error.
@@ -171,6 +203,10 @@ impl Entry {
             rate_bp: 1800,
             amount: String::new(),
             narration: String::new(),
+            lines: Vec::new(),
+            line_item: String::new(),
+            line_qty: String::new(),
+            line_rate: String::new(),
             notes: Vec::new(),
             outcome: None,
             seeded_for: None,
@@ -212,6 +248,8 @@ impl Entry {
         let first_choices = self.choices(conn, company, true);
         let second_choices = self.choices(conn, company, false);
         let goods = self.kind.is_goods();
+        let has_lines = !self.lines.is_empty();
+        let lines_total = self.lines_total();
         let number = voucher::next_number_preview(conn, company, self.kind.voucher_type())
             .unwrap_or_else(|error| error.to_string());
         let mut post_clicked = false;
@@ -291,11 +329,15 @@ impl Entry {
                 } else {
                     lang.t(Key::ColumnAmount)
                 });
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.amount)
-                        .hint_text(lang.t(Key::HintAmount))
-                        .desired_width(160.0),
-                );
+                if goods && has_lines {
+                    ui.monospace(money::format_amount(lines_total));
+                } else {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.amount)
+                            .hint_text(lang.t(Key::HintAmount))
+                            .desired_width(160.0),
+                    );
+                }
                 ui.end_row();
 
                 ui.label(lang.t(Key::FieldNarration));
@@ -306,6 +348,85 @@ impl Entry {
                 );
                 ui.end_row();
             });
+
+        if goods {
+            ui.add_space(8.0);
+            ui.heading(lang.t(Key::HeadingItemLines));
+            let item_choices = shelf_choices(conn, company);
+            let mut add_clicked = false;
+            ui.horizontal(|ui| {
+                ui.label(lang.t(Key::FieldItem));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.line_item)
+                        .hint_text(lang.t(Key::HintItemName))
+                        .desired_width(200.0),
+                );
+                item_picker(
+                    ui,
+                    "entry-line-item",
+                    lang,
+                    &item_choices,
+                    &mut self.line_item,
+                );
+                ui.label(lang.t(Key::ColumnQty));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.line_qty)
+                        .hint_text(lang.t(Key::HintLineQty))
+                        .desired_width(70.0),
+                );
+                ui.label(lang.t(Key::ColumnRate));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.line_rate)
+                        .hint_text(lang.t(Key::HintLineRate))
+                        .desired_width(90.0),
+                );
+                if ui.button(lang.t(Key::ActionAddLine)).clicked() {
+                    add_clicked = true;
+                }
+            });
+            if add_clicked {
+                self.add_line(lang);
+            }
+
+            if self.lines.is_empty() {
+                ui.weak(lang.t(Key::MsgNoLines));
+            } else {
+                let mut remove: Option<usize> = None;
+                egui::Grid::new("entry-lines")
+                    .num_columns(5)
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.strong(lang.t(Key::ColumnItem));
+                        ui.strong(lang.t(Key::ColumnQty));
+                        ui.strong(lang.t(Key::ColumnRate));
+                        ui.strong(lang.t(Key::ColumnAmount));
+                        ui.label("");
+                        ui.end_row();
+                        for (index, draft) in self.lines.iter().enumerate() {
+                            ui.label(draft.item.as_str());
+                            ui.monospace(items::quantity_text(draft.quantity));
+                            ui.monospace(money::format_amount(draft.rate));
+                            ui.monospace(money::format_amount(items::value_of(
+                                draft.quantity,
+                                draft.rate,
+                            )));
+                            if ui.button(lang.t(Key::ActionRemoveLine)).clicked() {
+                                remove = Some(index);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                if let Some(index) = remove {
+                    self.lines.remove(index);
+                }
+                ui.horizontal(|ui| {
+                    ui.strong(lang.t(Key::RowLinesTotal));
+                    ui.monospace(money::format_amount(self.lines_total()));
+                    ui.weak(lang.t(Key::MsgTaxableFromLines));
+                });
+            }
+        }
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -367,11 +488,24 @@ impl Entry {
 
     /// Ask the engine what this entry would do. Reads only; nothing is written.
     fn preview(&self, conn: &Connection, company: &Company) -> Preview {
-        if self.first.trim().is_empty() || self.amount.trim().is_empty() {
+        let waiting_for_amount = if self.kind.is_goods() {
+            self.amount.trim().is_empty() && self.lines.is_empty()
+        } else {
+            self.amount.trim().is_empty()
+        };
+        if self.first.trim().is_empty() || waiting_for_amount {
             return Preview::Waiting;
         }
         if !self.kind.is_goods() && self.second.trim().is_empty() {
             return Preview::Waiting;
+        }
+        if self.kind.is_goods() {
+            // The lines are checked by the engine before anything is quoted, so an
+            // unknown, a retired or a repeated item is refused in the engine's own words.
+            let lines = self.item_lines();
+            if let Err(error) = stock::prepare(conn, company, &lines, self.kind.flow()) {
+                return Preview::Refused(error.to_string());
+            }
         }
         let quoted = if self.kind.is_goods() {
             self.quote_goods(conn, company).map(Preview::Goods)
@@ -385,7 +519,7 @@ impl Entry {
     }
 
     fn quote_goods(&self, conn: &Connection, company: &Company) -> Result<GstQuote> {
-        let taxable = money::parse_amount(&self.amount)?;
+        let taxable = self.stated_taxable()?;
         let state = optional(&self.state);
         let date = optional(&self.date);
         match self.kind {
@@ -489,6 +623,7 @@ impl Entry {
                 self.notes = posted.notes;
                 self.amount.clear();
                 self.narration.clear();
+                self.lines.clear();
                 true
             }
             Err(error) => {
@@ -499,12 +634,13 @@ impl Entry {
     }
 
     fn submit_goods(&self, conn: &Connection, company: &Company) -> Result<Posted> {
-        let taxable = money::parse_amount(&self.amount)?;
+        let taxable = self.stated_taxable()?;
+        let lines = self.item_lines();
         let state = optional(&self.state);
         let date = optional(&self.date);
         let narration = self.narration.trim();
         match self.kind {
-            Kind::CreditNote => voucher::credit_note(
+            Kind::CreditNote => voucher::credit_note_with_items(
                 conn,
                 company,
                 &SaleInput {
@@ -516,8 +652,9 @@ impl Entry {
                     narration,
                     ..Default::default()
                 },
+                &lines,
             ),
-            Kind::DebitNote => voucher::debit_note(
+            Kind::DebitNote => voucher::debit_note_with_items(
                 conn,
                 company,
                 &PurchaseInput {
@@ -529,8 +666,9 @@ impl Entry {
                     narration,
                     ..Default::default()
                 },
+                &lines,
             ),
-            Kind::Purchase => voucher::purchase(
+            Kind::Purchase => voucher::purchase_with_items(
                 conn,
                 company,
                 &PurchaseInput {
@@ -542,8 +680,9 @@ impl Entry {
                     narration,
                     ..Default::default()
                 },
+                &lines,
             ),
-            _ => voucher::sale(
+            _ => voucher::sale_with_items(
                 conn,
                 company,
                 &SaleInput {
@@ -555,6 +694,7 @@ impl Entry {
                     narration,
                     ..Default::default()
                 },
+                &lines,
             ),
         }
     }
@@ -691,7 +831,81 @@ impl Entry {
     fn clear(&mut self) {
         self.amount.clear();
         self.narration.clear();
+        self.lines.clear();
+        self.line_item.clear();
+        self.line_qty.clear();
+        self.line_rate.clear();
         self.notes.clear();
+        self.outcome = None;
+    }
+
+    /// The item lines as the engine takes them: a name and two numbers each.
+    fn item_lines(&self) -> Vec<stock::NewLine<'_>> {
+        self.lines
+            .iter()
+            .map(|draft| stock::NewLine::new(draft.item.as_str(), draft.quantity, draft.rate))
+            .collect()
+    }
+
+    /// What the lines add up to, in paise: the bill's taxable value once there are any.
+    fn lines_total(&self) -> i64 {
+        self.lines
+            .iter()
+            .map(|draft| items::value_of(draft.quantity, draft.rate))
+            .sum()
+    }
+
+    /// The taxable value this voucher will post: the lines' total when the bill is
+    /// itemised, the typed figure otherwise.
+    fn stated_taxable(&self) -> Result<i64> {
+        if self.lines.is_empty() {
+            money::parse_amount(&self.amount)
+        } else {
+            Ok(self.lines_total())
+        }
+    }
+
+    /// Add the typed row to the bill.
+    ///
+    /// The two numbers are parsed here, once, so the table on screen and the engine read
+    /// the same figures. A fourth decimal, a word or a blank is refused by the engine and
+    /// the window repeats what it said.
+    fn add_line(&mut self, lang: Lang) {
+        let item = self.line_item.trim().to_string();
+        if item.is_empty() {
+            self.outcome = Some(lang.t(Key::MsgLineItemRequired).to_string());
+            return;
+        }
+        if self
+            .lines
+            .iter()
+            .any(|draft| draft.item.eq_ignore_ascii_case(&item))
+        {
+            self.outcome = Some(lang.t(Key::MsgLineAlreadyThere).to_string());
+            return;
+        }
+        let quantity = match items::parse_quantity(&self.line_qty) {
+            Ok(quantity) => quantity,
+            Err(error) => {
+                self.outcome = Some(error.to_string());
+                return;
+            }
+        };
+        let rate = match money::parse_amount(&self.line_rate) {
+            Ok(rate) => rate,
+            Err(error) => {
+                self.outcome = Some(error.to_string());
+                return;
+            }
+        };
+        self.lines.push(Draft {
+            item,
+            quantity,
+            rate,
+        });
+        self.line_item.clear();
+        self.line_qty.clear();
+        self.line_rate.clear();
         self.outcome = None;
     }
 
@@ -752,6 +966,27 @@ fn picker(ui: &mut egui::Ui, id: &str, lang: Lang, choices: &[String], target: &
         .show_ui(ui, |ui| {
             if choices.is_empty() {
                 ui.label(lang.t(Key::NoLedgerYet));
+            }
+            for name in choices {
+                ui.selectable_value(target, name.clone(), name.as_str());
+            }
+        });
+}
+
+/// Every item still being traded, for the line's picker.
+fn shelf_choices(conn: &Connection, company: &Company) -> Vec<String> {
+    items::list(conn, company.id, true)
+        .map(|list| list.into_iter().map(|item| item.name).collect())
+        .unwrap_or_default()
+}
+
+/// The item picker beside a line's name field.
+fn item_picker(ui: &mut egui::Ui, id: &str, lang: Lang, choices: &[String], target: &mut String) {
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(lang.t(Key::ActionChoose))
+        .show_ui(ui, |ui| {
+            if choices.is_empty() {
+                ui.label(lang.t(Key::NoItemYet));
             }
             for name in choices {
                 ui.selectable_value(target, name.clone(), name.as_str());
@@ -859,5 +1094,64 @@ fn optional(value: &str) -> Option<String> {
         None
     } else {
         Some(trimmed.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_keeps_what_was_typed_and_the_total_is_the_engines() {
+        let mut entry = Entry::new();
+        entry.line_item = "Rice".to_string();
+        entry.line_qty = "2.5".to_string();
+        entry.line_rate = "60".to_string();
+        entry.add_line(Lang::En);
+        entry.line_item = "Sugar".to_string();
+        entry.line_qty = "3".to_string();
+        entry.line_rate = "45.50".to_string();
+        entry.add_line(Lang::En);
+
+        let lines = entry.item_lines();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].item, "Rice");
+        assert_eq!(lines[0].quantity, 2_500);
+        assert_eq!(lines[0].rate, 6_000);
+        assert_eq!(lines[1].quantity, 3_000);
+        // 2.5 at 60 is 150 rupees, 3 at 45.50 is 136.50: 286.50 in paise.
+        assert_eq!(entry.lines_total(), 28_650);
+        // The row is emptied once its line is on the bill.
+        assert!(entry.line_item.is_empty());
+        assert!(entry.line_qty.is_empty());
+        assert!(entry.line_rate.is_empty());
+    }
+
+    #[test]
+    fn a_line_nobody_can_read_is_refused_and_not_added() {
+        let mut entry = Entry::new();
+        entry.line_item = "Rice".to_string();
+        entry.line_qty = "2.5001".to_string();
+        entry.line_rate = "60".to_string();
+        entry.add_line(Lang::En);
+        assert!(entry.lines.is_empty());
+        assert!(entry.outcome.is_some());
+
+        // The same item a second time on one bill is the engine's refusal, said early.
+        entry.line_qty = "2".to_string();
+        entry.add_line(Lang::En);
+        entry.line_item = "rice".to_string();
+        entry.line_qty = "1".to_string();
+        entry.add_line(Lang::En);
+        assert_eq!(entry.lines.len(), 1);
+        assert!(entry.outcome.is_some());
+    }
+
+    #[test]
+    fn the_flow_follows_the_voucher_type() {
+        assert_eq!(Kind::Sale.flow(), stock::Flow::Out);
+        assert_eq!(Kind::CreditNote.flow(), stock::Flow::In);
+        assert_eq!(Kind::Purchase.flow(), stock::Flow::In);
+        assert_eq!(Kind::DebitNote.flow(), stock::Flow::Out);
     }
 }

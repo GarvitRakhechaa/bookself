@@ -20,7 +20,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Ratio Analysis** | Gross margin, net margin, current/quick ratio, debtor and creditor days | a report of its own | **have** |
 | **Cash Flow** | Operating, investing and financing sections, opening and closing cash and bank | a report of its own, classified by group | **have** |
 | **Funds Flow** | Sources and uses of working capital | a report of its own: long-term accounts, plus the period's profit | **have** |
-| **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | GSTR-1 JSON and the 3B worksheet, from the books, with a self-check | HSN summary needs the item master |
+| **Statutory Reports** | GSTR-1, GSTR-3B, HSN summary | GSTR-1 JSON (all seven tables, Table 12 included), the 3B worksheet, with a self-check | Table 12 covers only itemised bills, and says so |
 | **Exception Reports** | Negative cash, unbalanced vouchers, missing GSTIN | `integrity::doctor` covers 5 checks | **cheap** (surface it) |
 | **Analysis & Verification** | Same, with detail | as above | **cheap** |
 
@@ -104,7 +104,7 @@ The beta scope (`docs/beta-scope.md`) lists eleven P0 items. All eleven are buil
 company setup, multi-company, ledger masters, six voucher types with GST and live
 preview, cancel with reason, nine reports, CSV/JSON export, backup/restore/doctor,
 settings, a per-user Windows installer, a crash log, bank reconciliation against a ledger,
-and a Hindi window — 280 tests, `v0.6.0` tagged, with inventory in the works.
+a Hindi window and inventory — 299 tests, `v0.7.0` tagged, with the printed bill in the works.
 
 That is a usable MVP for a small trader who keeps books on one machine. Stages A–C add
 the parts of Tally a shopkeeper notices first; D–E make it a serious tool; F is a

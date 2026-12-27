@@ -399,6 +399,16 @@ strings! {
     RowTotalValue => "Total stock value",
     ReportStockSummary => "Stock summary",
     ReportItemLedger => "Item ledger",
+    HeadingItemLines => "Item lines",
+    ActionAddLine => "Add line",
+    ActionRemoveLine => "Remove",
+    RowLinesTotal => "Lines total",
+    MsgNoLines => "No item lines: this bill posts as a lump sum.",
+    MsgTaxableFromLines => "the taxable value is the lines' total",
+    MsgLineItemRequired => "Pick an item before adding the line.",
+    MsgLineAlreadyThere => "That item is already on this bill. Add the quantities into one line.",
+    HintLineQty => "e.g. 2.5",
+    HintLineRate => "per unit",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -705,6 +715,16 @@ hindi! {
     RowTotalValue => "कुल स्टॉक मूल्य",
     ReportStockSummary => "स्टॉक सारांश",
     ReportItemLedger => "वस्तु बही",
+    HeadingItemLines => "वस्तु पंक्तियाँ",
+    ActionAddLine => "पंक्ति जोड़ें",
+    ActionRemoveLine => "हटाएँ",
+    RowLinesTotal => "पंक्तियों का कुल",
+    MsgNoLines => "कोई वस्तु पंक्ति नहीं: यह बिल एकमुश्त राशि के रूप में दर्ज होगा।",
+    MsgTaxableFromLines => "कर योग्य मूल्य पंक्तियों का कुल है",
+    MsgLineItemRequired => "पंक्ति जोड़ने से पहले वस्तु चुनें।",
+    MsgLineAlreadyThere => "यह वस्तु पहले से इस बिल पर है। मात्राएँ एक ही पंक्ति में जोड़ें।",
+    HintLineQty => "जैसे 2.5",
+    HintLineRate => "प्रति इकाई",
 }
 
 impl Lang {

@@ -47,6 +47,9 @@ books cannot express them, and a table invented from nothing is worse than a tab
 - **7** B2C small: everything else unregistered, aggregated by supply type, state and rate.
 - **9B** credit notes against registered buyers.
 - **8** nil rated and exempt: the month's 0% supplies.
+- **12** the HSN-wise summary (`crates/bookself-core/src/hsn.rs`): one row per HSN code,
+  unit and rate, with the quantity, the taxable value and the tax. Built from the item
+  lines, never from a bill's total; a bill with no lines is counted and named in the notes.
 - **13** documents issued: the invoice series, its `from`/`to`, how many, how many cancelled.
 
 **GSTR-3B** (`crates/bookself-core/src/gstr3b.rs`) — a worksheet, not an upload: the portal
@@ -72,15 +75,20 @@ instead of an error.
 
 ## 5. What is deliberately absent
 
-- **Table 12 (HSN summary).** There is no item master yet; the table arrives with inventory.
-  Inventing HSN codes would be worse than leaving the table out.
+- **Nothing on Table 12 by hand.** The table is exactly what the item lines say; it cannot
+  be edited, and a bill that was never itemised is reported as a gap rather than estimated.
 - **Amendments, exports, advances, reverse charge, TDS/TCS, IRN.**
 - **A screen.** The engine is done; the Reports screen and the Hindi strings are the next
   patch. Until then these are library calls, not buttons.
 
 ## 6. Where the tests are
 
-Twenty-six of them, in the two modules: seventeen for GSTR-1 (period arithmetic, each table,
-the cancellation rule, the JSON keys, escaping, the CSV shape, the GSTIN refusal, and the
-self-check catching a journal that moved a tax ledger) and nine for 3B (rate-wise outward,
-ITC, debit and credit notes, 3.2, nil, the worksheet's refusal, the CSV, an empty month).
+Thirty-six of them: seventeen for GSTR-1 in the module (period arithmetic, each table, the
+cancellation rule, the JSON keys, escaping, the CSV shape, the GSTIN refusal, and the
+self-check catching a journal that moved a tax ledger), nine for 3B (rate-wise outward, ITC,
+debit and credit notes, 3.2, nil, the worksheet's refusal, the CSV, an empty month), and
+ten for Table 12 in `crates/bookself-core/tests/gstr1_hsn.rs` (a month of itemised bills,
+one code across two bills, one code at two rates, a credit note taking goods back out, a
+purchase never reaching the table, the UQC mapping, a bill with no lines named in the note,
+an item with no HSN code flagged rather than hidden, and the table travelling inside the
+JSON and the CSV).

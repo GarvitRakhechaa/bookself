@@ -8,6 +8,24 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **The shop's own details, for the bill.** Four new columns on `company` -- address, phone,
+  email and a footer for terms or bank details -- through schema **v5**, carried forward: a
+  books file from `0.7.0` gains them the next time it is opened. They live in the books and
+  not in a settings file, so a `.db` carried to another machine prints the same bill. Every
+  field is trimmed, a blank clears it and `None` leaves it alone; an email has to look like
+  one and a phone number has to be digits and the marks a person writes them with, with the
+  refusal naming what was typed. Six tests. The printing itself is the next patch.
+
+## [0.7.0] - 2026-12-27
+
+Inventory, all of it. An item master with units, HSN codes and GST rates; item lines behind
+every sale, purchase, credit note and debit note, with one invariant -- the lines add up to
+the taxable value to the paisa, or nothing posts; a stock book replayed from those lines at a
+moving weighted average, which is why a cancelled voucher puts the goods back and a bill
+nobody itemised moves nothing; two stock reports; a window that can add an item, itemise a
+bill and read the shelf; and GSTR-1's Table 12, built from the same lines. **293 tests.**
+
+### Added
 - **The item master (first slice of inventory).** A shop can now say what it trades in: a
   name, a unit (`pcs`, `kg`, `box`), an optional 4/6/8-digit HSN code, a GST rate off the
   slab list, and an opening stock. Quantities are stored in milli-units and rates in paise,
@@ -43,6 +61,23 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   like any other: read on screen, exported as CSV or JSON, in either language. Thirty-eight
   new strings in both tables. Typing a quantity now goes through `items::parse_quantity`,
   which refuses a fourth decimal instead of quietly rounding it away. Four tests.
+- **Items on a bill, in the entry form.** A sale, purchase, credit note or debit note can
+  be itemised from the window: pick an item, type the quantity and the rate, and the line
+  is added to a table that shows what each one is worth. The taxable value is no longer
+  typed once the bill has lines -- it *is* their total, so the invoice detail and the
+  ledger cannot become two different numbers, and the form hands the engine a `taxable`
+  it already agrees with. The lines are checked before the preview draws: an unknown, a
+  retired or a repeated item is refused in the engine's own words, and a short shelf is
+  still allowed -- the note arrives after the post, the way it always did. Three tests.
+- **Table 12: the HSN summary.** `hsn::summary` reads the month's item lines and the item
+  master and answers what GSTR-1's last table asks: how much of each HSN code left the shop,
+  in which unit (the portal's UQC: `kg` becomes `KGS`, an unknown unit becomes `OTH` rather
+  than a plausible wrong one), at what rate, worth how much. A bill with several codes has
+  its tax split across its rows by taxable value, and the paisa rounding leaves over goes to
+  the largest row -- so a bill's rows add up to the bill, and the month's rows to the month.
+  The table travels inside the return: the `hsn` section of the JSON file, and rows starting
+  `12,` in the readable CSV. A bill nobody itemised cannot be in the table, so it is counted
+  and the note carries what the month is missing -- told, never silently dropped. Nine tests.
 
 ## [0.6.0] - 2026-12-27
 
@@ -393,7 +428,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.7.0
 [0.6.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.6.0
 [0.5.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.5.0
 [0.4.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.4.0

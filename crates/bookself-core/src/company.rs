@@ -16,6 +16,10 @@ fn map_company(row: &Row<'_>) -> rusqlite::Result<Company> {
         base_currency: row.get("base_currency")?,
         gstin: row.get("gstin")?,
         state_code: row.get("state_code")?,
+        address: row.get("address")?,
+        phone: row.get("phone")?,
+        email: row.get("email")?,
+        bill_footer: row.get("bill_footer")?,
     })
 }
 
@@ -162,6 +166,98 @@ pub fn get_single(conn: &Connection) -> Result<Company> {
             )))
         }
     }
+}
+
+/// The shop's own details, as they print at the top and the bottom of a bill.
+///
+/// `None` leaves a field alone; `Some("")` clears it. Every field is trimmed, and a field
+/// that comes out empty is stored as nothing rather than as an empty string -- a blank line
+/// in the middle of a bill is a bug, not a feature.
+#[derive(Debug, Clone, Default)]
+pub struct BillDetails<'a> {
+    /// Free text, line breaks kept.
+    pub address: Option<&'a str>,
+    pub phone: Option<&'a str>,
+    pub email: Option<&'a str>,
+    /// Terms, bank details, a thank-you: whatever the shop wants under the total.
+    pub bill_footer: Option<&'a str>,
+}
+
+/// Set the details that print on a bill, and hand back the company as it now stands.
+///
+/// This is the only writer: a company is created with its name, GSTIN and state code, and
+/// everything a *bill* needs is filled in here, when the shop is ready to print one.
+pub fn update_bill_details(
+    conn: &Connection,
+    company_id: i64,
+    details: &BillDetails<'_>,
+) -> Result<Company> {
+    let current = get_by_id(conn, company_id)?;
+
+    let address = pick(details.address, current.address);
+    let phone = pick(details.phone, current.phone);
+    let email = pick(details.email, current.email);
+    let bill_footer = pick(details.bill_footer, current.bill_footer);
+
+    if let Some(value) = email.as_deref() {
+        check_email(value)?;
+    }
+    if let Some(value) = phone.as_deref() {
+        check_phone(value)?;
+    }
+
+    conn.execute(
+        "UPDATE company SET address = ?1, phone = ?2, email = ?3, bill_footer = ?4 WHERE id = ?5",
+        params![address, phone, email, bill_footer, company_id],
+    )?;
+    get_by_id(conn, company_id)
+}
+
+/// `Some(text)` replaces the field (a blank clears it); `None` keeps what is already there.
+fn pick(given: Option<&str>, current: Option<String>) -> Option<String> {
+    match given {
+        Some(text) => {
+            let clean = text.trim();
+            if clean.is_empty() {
+                None
+            } else {
+                Some(clean.to_string())
+            }
+        }
+        None => current,
+    }
+}
+
+/// An email has to look like one: an `@`, and no spaces.
+fn check_email(value: &str) -> Result<()> {
+    let at = value.matches('@').count();
+    let clean = !value.chars().any(char::is_whitespace) && at == 1;
+    let (local, domain) = value.split_once('@').unwrap_or((value, ""));
+    if clean && !local.is_empty() && domain.contains('.') {
+        return Ok(());
+    }
+    Err(BookselfError::validation(format!(
+        "email {value:?} is not an email: write it as shop@example.com, with an @ and no \
+         spaces"
+    )))
+}
+
+/// A phone number: digits and the marks a person writes them with, and at least six digits.
+///
+/// Six, not ten: a shop's bill may carry a landline with an STD code, and a wrong refusal
+/// is worse than a loose one here.
+fn check_phone(value: &str) -> Result<()> {
+    let digits = value.chars().filter(char::is_ascii_digit).count();
+    let clean = value
+        .chars()
+        .all(|c| c.is_ascii_digit() || " +-()".contains(c));
+    if clean && digits >= 6 {
+        return Ok(());
+    }
+    Err(BookselfError::validation(format!(
+        "phone {value:?} is not a phone number: digits, spaces, +, - and brackets, at least \
+         six digits"
+    )))
 }
 
 /// `(start, end)` ISO dates of the company's financial year.

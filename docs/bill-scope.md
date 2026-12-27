@@ -1,0 +1,62 @@
+# The bill, printed — what is built, and what was decided
+
+Stage G. The scope was signed off before any code, in three questions, and this file is the
+record of the answers rather than a set of open ones.
+
+**The app never sends anything and never guesses.** A bill is built from the books — the
+voucher, its item lines, the tax legs and the shop's own details — and written to a file the
+shopkeeper prints. Nothing on the paper is typed twice.
+
+---
+
+## 1. The three decisions
+
+| # | Question | Decision | Why |
+|---|---|---|---|
+| 1 | How does the bill reach paper? | **An HTML file in the shop's own browser**, with A4 and thermal stylesheets; the browser's Print / Save-as-PDF does the rest | Devanagari needs text shaping, which a hand-written PDF writer cannot do; the browser has the fonts and the shaping already, and this needs no new dependency |
+| 2 | Where do the shop's own details live (address, phone, email, footer)? | **In the books**: four new columns on `company`, schema **v5**, carried forward like v2→v3→v4 | A `.db` carried to another machine must print the same bill; settings next to the window would be lost with the file |
+| 3 | What is on the bill by default? | **The full GST bill**: HSN column, quantity, rate, amount, rate-wise tax summary, amount in words | A bill a CA cannot read is not a bill |
+
+Round-off and a bill-level discount are **not** in the first slice: they change what posts,
+so they come after the printing works, on their own patch.
+
+## 2. What the bill is made of
+
+| A bill needs | Where it is |
+|---|---|
+| Shop's name, GSTIN | `Company.name`, `Company.gstin` |
+| Shop's address, phone, email | `Company.address` / `phone` / `email` (schema v5) |
+| Terms, bank details, a thank-you | `Company.bill_footer` (schema v5) |
+| Bill number, date | `Voucher.number`, `Voucher.date` |
+| Buyer's name, GSTIN, state | the party ledger (`gstin`, `state_code`) |
+| Lines: item, HSN, quantity, rate | `stock::lines_of` + the item master |
+| Rate-wise tax | the voucher's tax legs, split by the rates the items were billed at |
+| Amount in words | a new `money::words`, Indian numbering: lakh and crore, never million |
+
+## 3. The patch series
+
+| Patch | What it does |
+|---|---|
+| **m42** | schema v5 and the shop's own details: `company.rs::update_bill_details`, trimmed, validated, carried forward |
+| m43 | the window: a Bill details section on the Settings screen, in both languages |
+| m44 | `money::words`, and `bill::Bill` — the bill's data, read from the books |
+| m45 | `bill::to_html`: the A4 sheet and the thermal sheet, and a Print button in the window |
+| m46 | round-off and bill-level discount (they change what posts) |
+| m47 | thermal 58 mm, and the escape-hatch: a plain-text copy for a printer that wants bytes |
+
+## 4. What this will not do
+
+- **No PDF writer of our own.** A PDF carries no shaping engine, so a Hindi bill would print
+  as broken matras. The browser's *Save as PDF* produces the same file, correctly shaped.
+- **No logo.** A bitmap in the books file would be a first for this schema, and it is not
+  worth an image in SQLite to gain a raster on a bill.
+- **No thermal driver.** Escape codes differ per printer; the plain-text copy in m47 is what
+  a shop with an odd printer can still use.
+- **No signature line, no rubber stamp, no watermark.** Paper problems, not book problems.
+
+## 5. Where the tests will be
+
+- m42: six tests in `crates/bookself-core/tests/bill_details.rs` — stored and read back,
+  `None` keeps and a blank clears, email and phone refusals, two shops do not share details,
+  and an older books file gaining the columns on open.
+- m44 and m45 add their own, in the module they belong to.

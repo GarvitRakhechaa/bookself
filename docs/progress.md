@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.6.0` · **tests:** 280
+**Last updated:** 2026-12-27 · **tag:** `v0.7.0` · **tests:** 299
 
 ```
 MVP      [##########] 11 / 11   done
@@ -13,9 +13,10 @@ Stage B  [##########]  2 / 2    dashboard and the doctor's exceptions
 Stage C  [##########]  2 / 2    notes post, and they have forms
 Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
-Stage F  [#####.....]  3 / 5    bank statements, Hindi and the returns; inventory is next
+Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
+Stage G  [#.........]  1 / 6    the printed bill; scope signed off, the shop's details are in
 ---------------------------------------------------------------
-OVERALL  30 / 32 milestones   94%      2 patches left, both of them gated on a decision
+OVERALL  31 / 32 milestones   97%      1 patch left, and it is gated on a decision
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -101,23 +102,32 @@ OVERALL  30 / 32 milestones   94%      2 patches left, both of them gated on a d
       with the reason on screen. Five tests for the font lookup, one for the language codes,
       and the string tests walk both tables now.
 - [x] **GSTR-1 / GSTR-3B.** `gstr1.rs` writes the offline tool's JSON (Tables 4A, 5A, 7, 8,
-      9B, 13) and `gstr3b.rs` writes the worksheet (3.1(a), 3.1(c), 3.2, 4A(5)); both
+      9B, 12, 13) and `gstr3b.rs` writes the worksheet (3.1(a), 3.1(c), 3.2, 4A(5)); both
       refuse to write anything when their own tax does not equal the GST summary's, to the
       paisa. The window has the screen -- a month field that defaults to this month, one
       Build button that makes both, three export buttons, and the notes from the engine
       underneath -- with the strings in both languages (`Ctrl+8`). Twenty-six engine tests
-      plus two for the screen's naming, and the six scope decisions are recorded in
-      `docs/gstr1-scope.md`. What is still absent is deliberate: Table 12 needs the item
-      master, and amendments, exports, advances, reverse charge and TDS stay out.
-- [~] **Inventory** (3 of 4 patches in). The item master and schema v4 are in (`item`,
+      plus nine for Table 12 (`tests/gstr1_hsn.rs`) plus two for the screen's naming, and the
+      six scope decisions are recorded in `docs/gstr1-scope.md`. Table 12 reads the item
+      lines, so every table the books can prove is in the file. What is still absent is
+      deliberate: amendments, exports, advances, reverse charge and TDS stay out, and Table
+      12 cannot cover a bill nobody itemised -- it counts those and says what they are worth.
+- [x] **Inventory** (5 of 5, shipped in `0.7.0`). The item master and schema v4 are in (`item`,
       `voucher_line`), so are the item lines: a sale or purchase can carry the lines behind
       its taxable value, the lines have to add up to it to the paisa, and the stock book is
       replayed from those lines at a moving weighted average. A shop may run short and is
       told so, not stopped. The stock summary and the item ledger read that replay, in CSV
       and in JSON, and both are reports in the picker now. The Items screen writes the
-      master and shows the shelf underneath it. Still to come: item lines in the bill form
-      (a patch of its own), and HSN into GSTR-1 Table 12. Order and delivery documents
-      (F3b) come after that, on their own decision.
+      master and shows the shelf underneath it, and a bill can be itemised in the entry
+      form -- the taxable value is the lines' own total, and those lines are what GSTR-1's
+      Table 12 is built from. Shipped in `0.7.0`. Order and delivery documents (F3b) come
+      after that, on their own decision.
+- [~] **The printed bill** (1 of 6). A bill is printed from the books, never retyped:
+      the shop's own details are in the books as of schema v5 (address, phone, email and a
+      footer for terms or bank details, trimmed and validated, carried forward from `0.7.0`),
+      and the sheet itself -- A4 and thermal, from an HTML file in the shop's own browser,
+      because that is the only place Devanagari is shaped correctly without a new dependency
+      -- comes next. `docs/bill-scope.md` records the three decisions.
 - [x] **Bank statement, read and reconciled** (the half of the old fourth item that needs
       no service and no decision). A bank's CSV is read through its preamble, matched
       against one ledger on amount and a three-day date window, and shown as three lists

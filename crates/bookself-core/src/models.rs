@@ -110,6 +110,13 @@ pub struct Company {
     pub base_currency: String,
     pub gstin: Option<String>,
     pub state_code: Option<String>,
+    /// The shop's address, as it prints on a bill. Free text: a shop's address is three
+    /// lines, and the line breaks are kept.
+    pub address: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    /// What prints under the bill: terms, bank details, a thank-you.
+    pub bill_footer: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
