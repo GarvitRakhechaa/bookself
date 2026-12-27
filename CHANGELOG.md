@@ -7,6 +7,14 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_Nothing yet: the first patch after `v0.4.0` opens a new section here._
+
+## [0.4.0] - 2026-12-27
+
+Every screen TallyPrime's Gateway has, and a bank statement reconciled against the
+ledger it belongs to -- except the four items that need a decision (Hindi, GSTR-1/3B,
+inventory, AI invoice import). 196 tests.
+
 ### Added
 - **Bank statement in, reconciled, never posted.** The Bank screen reads the CSV a bank
   hands you and lines it up against one ledger. The reader is forgiving about shape and
@@ -23,13 +31,6 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the screen shows the two sides and the voucher forms stay the only way in. Twelve tests:
   nine in `tests/bank_statement.rs` over real bank shapes and a real ledger statement,
   two in the reader, one for `dates::days_between`.
-
-## [0.4.0] - 2026-12-27
-
-Every screen TallyPrime's Gateway has, except the four items that need a decision (Hindi,
-GSTR-1/3B, inventory, bank/AI import). 184 tests.
-
-### Added
 - **Masters in:** a `bookself.masters` document can now be brought into a company, through
   the engine's own rules rather than the window's -- **empty books only** (a company with
   vouchers, cancelled ones included, is refused, because masters are the vocabulary those
