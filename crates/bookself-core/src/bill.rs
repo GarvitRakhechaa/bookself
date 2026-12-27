@@ -107,8 +107,17 @@ pub struct Bill {
     pub lines: Vec<BillLine>,
     /// True when the voucher carried item lines at all.
     pub itemised: bool,
-    /// Paise; the taxable value, straight from the sales (or purchase) leg.
+    /// Paise; what the goods were worth before the bill's discount: `taxable + discount`.
+    pub gross: i64,
+    /// Paise; the discount taken off the top before the tax. Zero when the bill gave none.
+    /// Not a ledger leg -- it is money the shop never asked for, not money it spent.
+    pub discount: i64,
+    /// Paise; the taxable value, straight from the sales (or purchase) leg. This is the
+    /// figure the tax was charged on, so it is the gross value less the discount.
     pub taxable: i64,
+    /// Paise the rounded total moved, positive when it was rounded up. This one is a leg,
+    /// on the Round Off ledger.
+    pub round_off: i64,
     /// Empty when no tax was charged.
     pub tax_rows: Vec<TaxRow>,
     pub tax_total: i64,
@@ -209,7 +218,16 @@ impl Bill {
             ));
         }
 
+        // What the bill took off the top and what the rounding moved, as the post wrote
+        // them. A books file from before them reports zero and zero, which is true.
+        let (discount, round_off): (i64, i64) = conn.query_row(
+            "SELECT discount_paise, round_off_paise FROM voucher WHERE id = ?1",
+            params![voucher_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+
         let taxable = trading_value(conn, &voucher, kind)?;
+        let gross = taxable + discount;
         let (cgst, sgst, igst) = tax_legs(&voucher.entries);
         let tax_total = cgst + sgst + igst;
         let rate_bp = gstr1::rate_for(taxable, cgst, sgst, igst);
@@ -236,7 +254,7 @@ impl Bill {
             )));
         }
 
-        let (lines, itemised) = lines_of(conn, &voucher, taxable, &mut notes)?;
+        let (lines, itemised) = lines_of(conn, &voucher, gross, &mut notes)?;
         // Only an itemised bill can be wrong about a particular item: a lump-sum line has no
         // HSN to be missing and no rate of its own to disagree with.
         if itemised {
@@ -267,7 +285,10 @@ impl Bill {
             narration: voucher.narration.clone(),
             lines,
             itemised,
+            gross,
+            discount,
             taxable,
+            round_off,
             tax_rows,
             tax_total,
             total,
@@ -368,7 +389,7 @@ fn party_leg(entries: &[Entry], party: &str, kind: VoucherType) -> i64 {
 fn lines_of(
     conn: &Connection,
     voucher: &Voucher,
-    taxable: i64,
+    gross: i64,
     notes: &mut Vec<String>,
 ) -> Result<(Vec<BillLine>, bool)> {
     let mut stmt = conn.prepare(
@@ -417,19 +438,19 @@ fn lines_of(
             unit: None,
             quantity: None,
             rate: None,
-            amount: taxable,
+            amount: gross,
             gst_rate_bp: 0,
         });
         return Ok((lines, false));
     }
 
     let written: i64 = lines.iter().map(|line| line.amount).sum();
-    if written != taxable {
+    if written != gross {
         notes.push(format!(
-            "the item lines add up to {} but the bill was posted for {} -- the ledger figure \
-             is what prints",
+            "the item lines add up to {} but the goods were billed at {} before any \
+             discount -- the ledger figure is what prints",
             money::format_paise(written),
-            money::format_paise(taxable)
+            money::format_paise(gross)
         ));
     }
     Ok((lines, true))

@@ -114,6 +114,19 @@ pub fn rupees_to_paise(rupees: i64) -> Result<i64> {
         .ok_or_else(|| BookselfError::Amount("amount is out of range".into()))
 }
 
+/// Round paise to the nearest whole rupee, halves going away from zero.
+///
+/// This is the last arithmetic on a bill: 1,234.56 becomes 1,235.00 and the forty-four paise
+/// between the two go to the Round Off ledger, which is where an accountant looks for them.
+/// No float is involved, so a bill of 1.005 does not round the way a float would like it to.
+pub fn round_to_rupee(paise: i64) -> i64 {
+    let value = i128::from(paise);
+    let sign = if value < 0 { -1 } else { 1 };
+    let absolute = value.abs();
+    let rounded = (absolute + 50) / 100 * 100;
+    (sign * rounded) as i64
+}
+
 /// Format paise as a signed rupee string with Indian grouping: `1,23,456.78`.
 pub fn format_paise(paise: i64) -> String {
     let value = i128::from(paise);
@@ -320,6 +333,20 @@ fn group_indian(value: i128) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounds_to_the_whole_rupee_half_up() {
+        assert_eq!(round_to_rupee(0), 0);
+        assert_eq!(round_to_rupee(123_456), 123_500);
+        assert_eq!(round_to_rupee(123_440), 123_400);
+        assert_eq!(round_to_rupee(123_450), 123_500, "half a rupee goes up");
+        assert_eq!(round_to_rupee(99), 100);
+        assert_eq!(
+            round_to_rupee(-123_456),
+            -123_500,
+            "and away from zero below it"
+        );
+    }
 
     #[test]
     fn groups_digits_the_indian_way() {

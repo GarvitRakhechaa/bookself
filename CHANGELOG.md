@@ -7,7 +7,21 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+- **A discount and a round-off, taken where they belong.** A bill can now carry a discount --
+  a percentage or a figure in rupees -- taken off the **top**, before the tax, so ten percent
+  off a 10,000 bill is a 9,000 bill with 9,000 worth of GST on it: money the shop never asked
+  for, not money it spent, which is why the discount has no ledger leg of its own. And the
+  total now rounds to the whole rupee, the paisa between the exact figure and the printed one
+  going to the **Round Off** ledger, credited when the bill was rounded up and debited when
+  down, so the voucher still balances to the paisa. Both are remembered on the voucher
+  (schema **v6**: `discount_paise`, `round_off_paise`) and both print on the sheet -- gross
+  value, less discount, taxable, tax, round off, total -- so a reprint says what the first
+  print said. The entry form asks for the discount as a percentage or as rupees and rounds by
+  default, with the live preview showing every figure before anything is posted. Table 12
+  spreads a bill-level discount over the bill's HSN rows in proportion to what each row is
+  worth, so the return and the bill agree to the paisa. A discount larger than the bill, or
+  one that takes the whole bill, is refused in the shopkeeper's own figures.
 
 ## [0.7.0] - 2026-12-27
 

@@ -101,6 +101,38 @@ struct Group {
     description: String,
 }
 
+/// Share a bill's taxable value over its rows in proportion to what each row is worth.
+///
+/// Integer arithmetic throughout: every row but the largest takes its share rounded down, and
+/// the paise the division leaves over all land on the largest row, so the rows add up to the
+/// bill exactly -- the same discipline the posting uses for its odd paisa on SGST.
+fn spread(groups: &mut [((String, String), Group)], net: i64) {
+    let gross: i128 = groups
+        .iter()
+        .map(|(_, group)| i128::from(group.taxable))
+        .sum();
+    if gross <= 0 || net < 0 {
+        return;
+    }
+    let largest = groups
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, (_, group))| group.taxable)
+        .map(|(index, _)| index);
+    let mut assigned: i64 = 0;
+    for (index, (_, group)) in groups.iter_mut().enumerate() {
+        if Some(index) == largest {
+            continue;
+        }
+        let share = (i128::from(group.taxable) * i128::from(net) / gross) as i64;
+        group.taxable = share;
+        assigned += share;
+    }
+    if let Some(index) = largest {
+        groups[index].1.taxable = net - assigned;
+    }
+}
+
 /// One row of Table 12: one HSN code, in one unit, at one rate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HsnRow {
@@ -251,7 +283,15 @@ pub fn summary(conn: &Connection, company: &Company, period: &Period) -> Result<
             entry.taxable += line.amount;
             entry.quantity += line.quantity.abs();
         }
-        let groups: Vec<((String, String), Group)> = groups.into_iter().collect();
+        let mut groups: Vec<((String, String), Group)> = groups.into_iter().collect();
+
+        // A discount taken off the whole bill has to come off the bill's HSN rows too, or the
+        // table would claim more than the bill's own taxable value and the return would
+        // disagree with itself. Each row gives up its share in proportion to what it is worth.
+        let gross: i64 = groups.iter().map(|(_, group)| group.taxable).sum();
+        if gross > 0 && gross != doc.taxable {
+            spread(&mut groups, doc.taxable);
+        }
 
         // Each row earns the tax its own value carries at the bill's rate; the paisa that
         // rounding leaves over goes to the biggest row, so the rows add up to the bill.

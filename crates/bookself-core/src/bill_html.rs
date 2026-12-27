@@ -43,7 +43,10 @@ pub struct Labels<'a> {
     pub col_unit: &'a str,
     pub col_rate: &'a str,
     pub col_amount: &'a str,
+    pub gross: &'a str,
+    pub less_discount: &'a str,
     pub taxable: &'a str,
+    pub round_off: &'a str,
     pub rate: &'a str,
     pub cgst: &'a str,
     pub sgst: &'a str,
@@ -73,7 +76,10 @@ impl Labels<'_> {
             col_unit: "Unit",
             col_rate: "Rate",
             col_amount: "Amount",
+            gross: "Gross value",
+            less_discount: "Less: discount",
             taxable: "Taxable",
+            round_off: "Round off",
             rate: "Rate",
             cgst: "CGST",
             sgst: "SGST",
@@ -237,8 +243,22 @@ pub fn to_html(bill: &Bill, labels: &Labels) -> String {
     }
     html.push_str("</tbody>\n</table>\n");
 
-    // The figures: taxable, the tax rate-wise, the total.
+    // The figures: the gross value, the discount, the taxable value, the tax rate-wise, the
+    // round-off, the total. A bill that gave no discount and moved no paisa prints exactly
+    // the three rows it always printed.
     html.push_str("<table class=\"totals\">\n");
+    if bill.discount > 0 {
+        html.push_str(&format!(
+            "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
+            escape(labels.gross),
+            escape(&money::format_paise(bill.gross))
+        ));
+        html.push_str(&format!(
+            "<tr><td>{}</td><td class=\"num\">-{}</td></tr>\n",
+            escape(labels.less_discount),
+            escape(&money::format_paise(bill.discount))
+        ));
+    }
     html.push_str(&format!(
         "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
         escape(labels.taxable),
@@ -277,6 +297,14 @@ pub fn to_html(bill: &Bill, labels: &Labels) -> String {
             }
             html.push_str("</tr>\n");
         }
+    }
+    if bill.round_off != 0 {
+        html.push_str(&format!(
+            "<tr><td>{}</td><td class=\"num\">{}{}</td></tr>\n",
+            escape(labels.round_off),
+            if bill.round_off > 0 { "+" } else { "-" },
+            escape(&money::format_paise(bill.round_off.abs()))
+        ));
     }
     html.push_str(&format!(
         "<tr class=\"rule\"><td><strong>{}</strong></td><td class=\"num\"><strong>{}</strong></td></tr>\n",
@@ -411,7 +439,10 @@ mod tests {
             narration: String::new(),
             lines: Vec::new(),
             itemised: false,
+            gross: 0,
+            discount: 0,
             taxable: 0,
+            round_off: 0,
             tax_rows: Vec::new(),
             tax_total: 0,
             total: 0,

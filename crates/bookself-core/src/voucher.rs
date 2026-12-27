@@ -36,6 +36,186 @@ pub struct NewVoucher<'a> {
     pub lines: Vec<Line>,
 }
 
+/// How a bill gives its discount.
+///
+/// The discount is taken off the **top** of the bill, before the tax: ten percent off a
+/// 10,000 bill is a 9,000 bill with 9,000 worth of GST on it, which is what a trade discount
+/// means and what the return has to say. It is not a ledger leg of its own -- a discount is
+/// not money the shop spent, it is money it never asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Discount {
+    /// No discount on this bill.
+    #[default]
+    None,
+    /// Basis points of the gross value: `250` is 2.5 percent.
+    Percent(i64),
+    /// A figure in paise.
+    Amount(i64),
+}
+
+impl Discount {
+    /// What this discount is worth against a gross value, in paise.
+    ///
+    /// Refuses what cannot be billed, in the shopkeeper's own figures: a discount larger than
+    /// the bill, and a discount that is the whole bill.
+    pub fn resolve(&self, gross: i64) -> Result<i64> {
+        let (amount, what) = match *self {
+            Discount::None => return Ok(0),
+            Discount::Percent(bp) => {
+                if bp < 0 {
+                    return Err(BookselfError::validation(
+                        "a discount cannot be negative: enter the percentage as a positive \
+                         number, or pick \"No discount\"",
+                    ));
+                }
+                // Rounded half up at the paisa, the same way the tax is.
+                let numerator = i128::from(gross.max(0)) * i128::from(bp) + 5_000;
+                (
+                    (numerator / 10_000) as i64,
+                    format!("discount of {} percent", crate::money::rate_text(bp)),
+                )
+            }
+            Discount::Amount(paise) => {
+                if paise < 0 {
+                    return Err(BookselfError::validation(
+                        "a discount cannot be negative: enter it as a positive amount, or pick \
+                         \"No discount\"",
+                    ));
+                }
+                (
+                    paise,
+                    format!("discount of {}", crate::money::format_amount(paise)),
+                )
+            }
+        };
+        if amount > gross {
+            return Err(BookselfError::validation(format!(
+                "the {what} is more than the bill of {}. A discount cannot be more than the \
+                 bill.",
+                crate::money::format_amount(gross)
+            )));
+        }
+        if amount == gross && amount > 0 {
+            return Err(BookselfError::validation(format!(
+                "the {what} takes the whole bill of {} -- something has to be left to bill \
+                 and to tax",
+                crate::money::format_amount(gross)
+            )));
+        }
+        Ok(amount)
+    }
+}
+
+/// What a bill remembers besides its legs: the discount it took and the paisa its round-off
+/// moved. Both zero on every voucher that is not a bill.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Adjust {
+    /// Paise taken off the top before the tax. Not a leg: see [`Discount`].
+    pub discount: i64,
+    /// Paise between the exact total and the rounded one; positive when the total was
+    /// rounded up. This one **is** a leg, on the Round Off ledger.
+    pub round_off: i64,
+}
+
+impl Adjust {
+    /// A voucher with no discount and no rounding.
+    pub const NONE: Adjust = Adjust {
+        discount: 0,
+        round_off: 0,
+    };
+}
+
+/// A bill's arithmetic, done once, in one place: gross, discount, taxable, tax, round-off,
+/// total. Every poster and every quote goes through [`totals_of`], so the receipt, the screen
+/// and the printed bill cannot disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Totals {
+    /// Paise; what the goods are worth before the discount.
+    gross: i64,
+    discount: i64,
+    /// Paise; what the tax is charged on: gross less the discount.
+    taxable: i64,
+    tax: i64,
+    round_off: i64,
+    /// Paise; taxable + tax + round-off. What the party owes or is owed.
+    total: i64,
+}
+
+/// Gross in, the whole bill out. Refuses a bill of nothing and a discount that eats it.
+fn totals_of(gross: i64, discount: &Discount, gst_rate_bp: i64, round_off: bool) -> Result<Totals> {
+    if gross <= 0 {
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
+    }
+    let discount = discount.resolve(gross)?;
+    let taxable = gross - discount;
+    if taxable <= 0 {
+        return Err(BookselfError::validation(format!(
+            "the discount leaves nothing to bill on {} -- a bill needs an amount to tax",
+            crate::money::format_amount(gross)
+        )));
+    }
+    let tax = tax_for(taxable, gst_rate_bp);
+    let exact = taxable + tax;
+    let total = if round_off {
+        crate::money::round_to_rupee(exact)
+    } else {
+        exact
+    };
+    Ok(Totals {
+        gross,
+        discount,
+        taxable,
+        tax,
+        round_off: total - exact,
+        total,
+    })
+}
+
+/// The round-off leg, on the side that keeps the voucher balanced.
+///
+/// `party_side` is the side the party's own leg sits on. A total rounded **up** credits the
+/// party more than the sale and the tax add up to, so the difference is debited from Round
+/// Off; a total rounded down is the mirror. A missing ledger is created, because a books file
+/// from before the round-off has no reason to have one.
+fn round_off_line(
+    conn: &Connection,
+    company_id: i64,
+    party_side: Side,
+    round_off: i64,
+    notes: &mut Vec<String>,
+) -> Result<Option<Line>> {
+    if round_off == 0 {
+        return Ok(None);
+    }
+    let (ledger, created) = ledger::ensure(
+        conn,
+        company_id,
+        chart::LEDGER_ROUND_OFF,
+        chart::GROUP_INDIRECT_EXPENSES,
+        None,
+        None,
+    )?;
+    if created {
+        notes.push(format!(
+            "created the ledger {:?} under {} for the round-off",
+            chart::LEDGER_ROUND_OFF,
+            chart::GROUP_INDIRECT_EXPENSES
+        ));
+    }
+    let side = if round_off > 0 {
+        party_side.opposite()
+    } else {
+        party_side
+    };
+    Ok(Some(Line {
+        ledger_id: ledger.id,
+        side,
+        amount: round_off.abs(),
+    }))
+}
+
 /// Result of posting: the stored voucher plus any notes the UI should show
 /// (e.g. "created new ledger", "assumed intra-state supply").
 #[derive(Debug, Clone)]
@@ -59,6 +239,7 @@ pub fn post(conn: &Connection, company: &Company, input: &NewVoucher<'_>) -> Res
         input.number,
         &input.lines,
         &[],
+        Adjust::NONE,
     )
 }
 
@@ -75,6 +256,7 @@ fn insert(
     number: Option<&str>,
     lines: &[Line],
     item_lines: &[stock::PreparedLine],
+    adjust: Adjust,
 ) -> Result<Voucher> {
     let date = match date {
         Some(value) if !value.trim().is_empty() => dates::validate(value)?,
@@ -134,15 +316,19 @@ fn insert(
 
     let tx = conn.unchecked_transaction()?;
     tx.execute(
-        "INSERT INTO voucher (company_id, voucher_type, number, date, narration, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO voucher
+             (company_id, voucher_type, number, date, narration, created_at,
+              discount_paise, round_off_paise)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             company.id,
             kind.as_str(),
             number,
             date,
             narration,
-            db::now_iso()
+            db::now_iso(),
+            adjust.discount,
+            adjust.round_off
         ],
     )
     .map_err(|e| match e {
@@ -320,10 +506,16 @@ fn is_intra_state(
 #[derive(Debug, Clone)]
 pub struct SaleInput<'a> {
     pub party: &'a str,
-    /// Taxable value in paise.
+    /// What the goods are worth **before** the bill's discount, in paise. The taxable value
+    /// is this less [`SaleInput::discount`].
     pub taxable: i64,
     /// GST rate in basis points (1800 = 18%). Zero means no tax lines.
     pub gst_rate_bp: i64,
+    /// Taken off the top before the tax; see [`Discount`].
+    pub discount: Discount,
+    /// Round the total to the nearest rupee, the paisa going to the Round Off ledger. The
+    /// window leaves this on: a shop bill ends in whole rupees.
+    pub round_off: bool,
     pub place_of_supply: Option<&'a str>,
     pub sales_ledger: Option<&'a str>,
     pub party_gstin: Option<&'a str>,
@@ -338,6 +530,8 @@ impl Default for SaleInput<'_> {
             party: "",
             taxable: 0,
             gst_rate_bp: 1800,
+            discount: Discount::None,
+            round_off: false,
             place_of_supply: None,
             sales_ledger: None,
             party_gstin: None,
@@ -352,8 +546,13 @@ impl Default for SaleInput<'_> {
 #[derive(Debug, Clone)]
 pub struct PurchaseInput<'a> {
     pub supplier: &'a str,
+    /// What the goods are worth before the supplier's discount, in paise.
     pub taxable: i64,
     pub gst_rate_bp: i64,
+    /// Taken off the top before the tax; see [`Discount`].
+    pub discount: Discount,
+    /// Round the total to the nearest rupee; see [`SaleInput::round_off`].
+    pub round_off: bool,
     pub place_of_supply: Option<&'a str>,
     pub purchase_ledger: Option<&'a str>,
     pub supplier_gstin: Option<&'a str>,
@@ -368,6 +567,8 @@ impl Default for PurchaseInput<'_> {
             supplier: "",
             taxable: 0,
             gst_rate_bp: 1800,
+            discount: Discount::None,
+            round_off: false,
             place_of_supply: None,
             purchase_ledger: None,
             supplier_gstin: None,
@@ -415,10 +616,11 @@ pub fn sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Resu
     sale_with_items(conn, company, input, &[])
 }
 
-/// The same sale with the item lines that make up its taxable value.
+/// The same sale with the item lines that make up its value.
 ///
 /// Each line takes goods out of the shelf and the lines have to add up to
-/// [`SaleInput::taxable`] to the paisa; nothing is posted unless both hold. Read
+/// [`SaleInput::taxable`] -- the gross value, before any discount -- to the paisa; nothing is
+/// posted unless both hold. Read
 /// [`crate::stock`] for what happens to a shop that sells more than it had.
 pub fn sale_with_items(
     conn: &Connection,
@@ -433,12 +635,14 @@ pub fn sale_with_items(
         ));
     }
     let items = stock::prepare(conn, company, item_lines, stock::Flow::Out)?;
-    let taxable = items.taxable(input.taxable)?;
-    if taxable <= 0 {
-        return Err(BookselfError::validation(
-            "amount must be greater than zero",
-        ));
-    }
+    // The lines add up to what the goods are worth before the bill's discount; the discount
+    // comes off the top and the tax is charged on what is left.
+    let totals = totals_of(
+        items.taxable(input.taxable)?,
+        &input.discount,
+        input.gst_rate_bp,
+        input.round_off,
+    )?;
 
     let mut notes = Vec::new();
     let (party_ledger, created) = ledger::ensure(
@@ -459,21 +663,20 @@ pub fn sale_with_items(
         input.sales_ledger.unwrap_or(chart::LEDGER_SALES),
     )?;
 
-    let tax = tax_for(taxable, input.gst_rate_bp);
     let mut lines = vec![
         Line {
             ledger_id: party_ledger.id,
             side: Side::Debit,
-            amount: taxable + tax,
+            amount: totals.total,
         },
         Line {
             ledger_id: sales.id,
             side: Side::Credit,
-            amount: taxable,
+            amount: totals.taxable,
         },
     ];
 
-    if tax > 0 {
+    if totals.tax > 0 {
         let (intra, note) = is_intra_state(
             company,
             party_ledger.state_code.as_deref(),
@@ -483,7 +686,7 @@ pub fn sale_with_items(
             notes.push(note);
         }
         if intra {
-            let (cgst, sgst) = split_cgst_sgst(tax);
+            let (cgst, sgst) = split_cgst_sgst(totals.tax);
             for (name, amount) in [
                 (chart::LEDGER_CGST_OUTPUT, cgst),
                 (chart::LEDGER_SGST_OUTPUT, sgst),
@@ -500,9 +703,14 @@ pub fn sale_with_items(
             lines.push(Line {
                 ledger_id: ledger::get(conn, company.id, chart::LEDGER_IGST_OUTPUT)?.id,
                 side: Side::Credit,
-                amount: tax,
+                amount: totals.tax,
             });
         }
+    }
+
+    if let Some(line) = round_off_line(conn, company.id, Side::Debit, totals.round_off, &mut notes)?
+    {
+        lines.push(line);
     }
 
     let voucher = insert(
@@ -514,6 +722,10 @@ pub fn sale_with_items(
         input.number,
         &lines,
         &items.rows,
+        Adjust {
+            discount: totals.discount,
+            round_off: totals.round_off,
+        },
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -524,10 +736,10 @@ pub fn purchase(conn: &Connection, company: &Company, input: &PurchaseInput<'_>)
     purchase_with_items(conn, company, input, &[])
 }
 
-/// The same purchase with the item lines that make up its taxable value.
+/// The same purchase with the item lines that make up its value.
 ///
 /// Each line brings goods in at its own rate and the lines have to add up to
-/// [`PurchaseInput::taxable`] to the paisa.
+/// [`PurchaseInput::taxable`] -- the gross value, before any discount -- to the paisa.
 pub fn purchase_with_items(
     conn: &Connection,
     company: &Company,
@@ -539,12 +751,14 @@ pub fn purchase_with_items(
         return Err(BookselfError::validation("supplier name is required"));
     }
     let items = stock::prepare(conn, company, item_lines, stock::Flow::In)?;
-    let taxable = items.taxable(input.taxable)?;
-    if taxable <= 0 {
-        return Err(BookselfError::validation(
-            "amount must be greater than zero",
-        ));
-    }
+    // The lines add up to what the goods are worth before the bill's discount; the discount
+    // comes off the top and the tax is charged on what is left.
+    let totals = totals_of(
+        items.taxable(input.taxable)?,
+        &input.discount,
+        input.gst_rate_bp,
+        input.round_off,
+    )?;
 
     let mut notes = Vec::new();
     let (supplier_ledger, created) = ledger::ensure(
@@ -567,21 +781,20 @@ pub fn purchase_with_items(
         input.purchase_ledger.unwrap_or(chart::LEDGER_PURCHASE),
     )?;
 
-    let tax = tax_for(taxable, input.gst_rate_bp);
     let mut lines = vec![
         Line {
             ledger_id: purchases.id,
             side: Side::Debit,
-            amount: taxable,
+            amount: totals.taxable,
         },
         Line {
             ledger_id: supplier_ledger.id,
             side: Side::Credit,
-            amount: taxable + tax,
+            amount: totals.total,
         },
     ];
 
-    if tax > 0 {
+    if totals.tax > 0 {
         let (intra, note) = is_intra_state(
             company,
             supplier_ledger.state_code.as_deref(),
@@ -591,7 +804,7 @@ pub fn purchase_with_items(
             notes.push(note);
         }
         if intra {
-            let (cgst, sgst) = split_cgst_sgst(tax);
+            let (cgst, sgst) = split_cgst_sgst(totals.tax);
             for (name, amount) in [
                 (chart::LEDGER_CGST_INPUT, cgst),
                 (chart::LEDGER_SGST_INPUT, sgst),
@@ -608,9 +821,15 @@ pub fn purchase_with_items(
             lines.push(Line {
                 ledger_id: ledger::get(conn, company.id, chart::LEDGER_IGST_INPUT)?.id,
                 side: Side::Debit,
-                amount: tax,
+                amount: totals.tax,
             });
         }
+    }
+
+    if let Some(line) =
+        round_off_line(conn, company.id, Side::Credit, totals.round_off, &mut notes)?
+    {
+        lines.push(line);
     }
 
     let voucher = insert(
@@ -622,6 +841,10 @@ pub fn purchase_with_items(
         input.number,
         &lines,
         &items.rows,
+        Adjust {
+            discount: totals.discount,
+            round_off: totals.round_off,
+        },
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -654,12 +877,14 @@ pub fn credit_note_with_items(
         ));
     }
     let items = stock::prepare(conn, company, item_lines, stock::Flow::In)?;
-    let taxable = items.taxable(input.taxable)?;
-    if taxable <= 0 {
-        return Err(BookselfError::validation(
-            "amount must be greater than zero",
-        ));
-    }
+    // The lines add up to what the goods are worth before the bill's discount; the discount
+    // comes off the top and the tax is charged on what is left.
+    let totals = totals_of(
+        items.taxable(input.taxable)?,
+        &input.discount,
+        input.gst_rate_bp,
+        input.round_off,
+    )?;
 
     let mut notes = Vec::new();
     let (party_ledger, created) = ledger::ensure(
@@ -680,21 +905,20 @@ pub fn credit_note_with_items(
         input.sales_ledger.unwrap_or(chart::LEDGER_SALES),
     )?;
 
-    let tax = tax_for(taxable, input.gst_rate_bp);
     let mut lines = vec![
         Line {
             ledger_id: sales.id,
             side: Side::Debit,
-            amount: taxable,
+            amount: totals.taxable,
         },
         Line {
             ledger_id: party_ledger.id,
             side: Side::Credit,
-            amount: taxable + tax,
+            amount: totals.total,
         },
     ];
 
-    if tax > 0 {
+    if totals.tax > 0 {
         let (intra, note) = is_intra_state(
             company,
             party_ledger.state_code.as_deref(),
@@ -704,7 +928,7 @@ pub fn credit_note_with_items(
             notes.push(note);
         }
         if intra {
-            let (cgst, sgst) = split_cgst_sgst(tax);
+            let (cgst, sgst) = split_cgst_sgst(totals.tax);
             for (name, amount) in [
                 (chart::LEDGER_CGST_OUTPUT, cgst),
                 (chart::LEDGER_SGST_OUTPUT, sgst),
@@ -721,9 +945,15 @@ pub fn credit_note_with_items(
             lines.push(Line {
                 ledger_id: ledger::get(conn, company.id, chart::LEDGER_IGST_OUTPUT)?.id,
                 side: Side::Debit,
-                amount: tax,
+                amount: totals.tax,
             });
         }
+    }
+
+    if let Some(line) =
+        round_off_line(conn, company.id, Side::Credit, totals.round_off, &mut notes)?
+    {
+        lines.push(line);
     }
 
     let voucher = insert(
@@ -735,6 +965,10 @@ pub fn credit_note_with_items(
         input.number,
         &lines,
         &items.rows,
+        Adjust {
+            discount: totals.discount,
+            round_off: totals.round_off,
+        },
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -765,12 +999,14 @@ pub fn debit_note_with_items(
         return Err(BookselfError::validation("supplier name is required"));
     }
     let items = stock::prepare(conn, company, item_lines, stock::Flow::Out)?;
-    let taxable = items.taxable(input.taxable)?;
-    if taxable <= 0 {
-        return Err(BookselfError::validation(
-            "amount must be greater than zero",
-        ));
-    }
+    // The lines add up to what the goods are worth before the bill's discount; the discount
+    // comes off the top and the tax is charged on what is left.
+    let totals = totals_of(
+        items.taxable(input.taxable)?,
+        &input.discount,
+        input.gst_rate_bp,
+        input.round_off,
+    )?;
 
     let mut notes = Vec::new();
     let (supplier_ledger, created) = ledger::ensure(
@@ -793,21 +1029,20 @@ pub fn debit_note_with_items(
         input.purchase_ledger.unwrap_or(chart::LEDGER_PURCHASE),
     )?;
 
-    let tax = tax_for(taxable, input.gst_rate_bp);
     let mut lines = vec![
         Line {
             ledger_id: purchases.id,
             side: Side::Credit,
-            amount: taxable,
+            amount: totals.taxable,
         },
         Line {
             ledger_id: supplier_ledger.id,
             side: Side::Debit,
-            amount: taxable + tax,
+            amount: totals.total,
         },
     ];
 
-    if tax > 0 {
+    if totals.tax > 0 {
         let (intra, note) = is_intra_state(
             company,
             supplier_ledger.state_code.as_deref(),
@@ -817,7 +1052,7 @@ pub fn debit_note_with_items(
             notes.push(note);
         }
         if intra {
-            let (cgst, sgst) = split_cgst_sgst(tax);
+            let (cgst, sgst) = split_cgst_sgst(totals.tax);
             for (name, amount) in [
                 (chart::LEDGER_CGST_INPUT, cgst),
                 (chart::LEDGER_SGST_INPUT, sgst),
@@ -834,9 +1069,14 @@ pub fn debit_note_with_items(
             lines.push(Line {
                 ledger_id: ledger::get(conn, company.id, chart::LEDGER_IGST_INPUT)?.id,
                 side: Side::Credit,
-                amount: tax,
+                amount: totals.tax,
             });
         }
+    }
+
+    if let Some(line) = round_off_line(conn, company.id, Side::Debit, totals.round_off, &mut notes)?
+    {
+        lines.push(line);
     }
 
     let voucher = insert(
@@ -848,6 +1088,10 @@ pub fn debit_note_with_items(
         input.number,
         &lines,
         &items.rows,
+        Adjust {
+            discount: totals.discount,
+            round_off: totals.round_off,
+        },
     )?;
     notes.extend(stock::shortfalls(conn, &items.rows)?);
     Ok(Posted { voucher, notes })
@@ -893,6 +1137,7 @@ fn transfer_with_kind(
         input.number,
         &lines,
         &[],
+        Adjust::NONE,
     )?;
     Ok(Posted {
         voucher,
@@ -951,6 +1196,7 @@ pub fn journal(conn: &Connection, company: &Company, input: &JournalInput<'_>) -
         input.number,
         &lines,
         &[],
+        Adjust::NONE,
     )?;
     Ok(Posted {
         voucher,
@@ -978,7 +1224,17 @@ pub fn post_lines(
             amount: line.amount,
         });
     }
-    insert(conn, company, kind, date, narration, number, &resolved, &[])
+    insert(
+        conn,
+        company,
+        kind,
+        date,
+        narration,
+        number,
+        &resolved,
+        &[],
+        Adjust::NONE,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1230,12 +1486,18 @@ pub fn count_cancelled(conn: &Connection, company_id: i64) -> Result<i64> {
 /// and `quote_matches_the_posted_voucher` in `tests/entry.rs` holds it to that.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GstQuote {
-    /// What the goods were worth, in paise.
+    /// What the goods were worth before the discount, in paise.
+    pub gross: i64,
+    /// Paise taken off the top before the tax. Zero when the bill gave none.
+    pub discount: i64,
+    /// What the goods were worth after the discount: what the tax is charged on.
     pub taxable: i64,
     pub cgst: i64,
     pub sgst: i64,
     pub igst: i64,
-    /// Taxable + all tax: what the party owes or is owed.
+    /// Paise the rounded total moved; positive when it was rounded up.
+    pub round_off: i64,
+    /// Taxable + all tax + round-off: what the party owes or is owed.
     pub total: i64,
     /// Notes the UI should show next to the form (e.g. "assumed intra-state supply").
     pub notes: Vec<String>,
@@ -1277,7 +1539,9 @@ pub fn quote_sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -
     quote(
         company,
         input.taxable,
+        &input.discount,
         input.gst_rate_bp,
+        input.round_off,
         party_state.as_deref(),
         input.place_of_supply,
     )
@@ -1307,7 +1571,9 @@ pub fn quote_purchase(
     quote(
         company,
         input.taxable,
+        &input.discount,
         input.gst_rate_bp,
+        input.round_off,
         supplier_state.as_deref(),
         input.place_of_supply,
     )
@@ -1316,14 +1582,18 @@ pub fn quote_purchase(
 /// The arithmetic behind both quotes.
 fn quote(
     company: &Company,
-    taxable: i64,
+    gross: i64,
+    discount: &Discount,
     gst_rate_bp: i64,
+    round_off: bool,
     party_state: Option<&str>,
     place_of_supply: Option<&str>,
 ) -> Result<GstQuote> {
-    let tax = tax_for(taxable, gst_rate_bp);
+    // The same arithmetic the post does, so the screen cannot promise a figure the books
+    // will not take.
+    let totals = totals_of(gross, discount, gst_rate_bp, round_off)?;
     let mut notes = Vec::new();
-    let (cgst, sgst, igst) = if tax == 0 {
+    let (cgst, sgst, igst) = if totals.tax == 0 {
         (0, 0, 0)
     } else {
         let (intra, note) = is_intra_state(company, party_state, place_of_supply);
@@ -1331,18 +1601,21 @@ fn quote(
             notes.push(note);
         }
         if intra {
-            let (cgst, sgst) = split_cgst_sgst(tax);
+            let (cgst, sgst) = split_cgst_sgst(totals.tax);
             (cgst, sgst, 0)
         } else {
-            (0, 0, tax)
+            (0, 0, totals.tax)
         }
     };
     Ok(GstQuote {
-        taxable,
+        gross: totals.gross,
+        discount: totals.discount,
+        taxable: totals.taxable,
         cgst,
         sgst,
         igst,
-        total: taxable + tax,
+        round_off: totals.round_off,
+        total: totals.total,
         notes,
     })
 }

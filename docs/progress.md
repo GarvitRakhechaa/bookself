@@ -3,7 +3,7 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-27 · **tag:** `v0.7.0` · **tests:** 334
+**Last updated:** 2026-12-27 · **tag:** `v0.7.0` · **tests:** 349
 
 ```
 MVP      [##########] 11 / 11   done
@@ -14,7 +14,7 @@ Stage C  [##########]  2 / 2    notes post, and they have forms
 Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
-Stage G  [####......]  4 / 6    the printed bill; the sheet prints, in both languages
+Stage G  [#####.....]  5 / 6    the printed bill; the discount and the round-off are in
 ---------------------------------------------------------------
 OVERALL  31 / 32 milestones   97%      1 patch left, and it is gated on a decision
 ```
@@ -122,15 +122,18 @@ OVERALL  31 / 32 milestones   97%      1 patch left, and it is gated on a decisi
       form -- the taxable value is the lines' own total, and those lines are what GSTR-1's
       Table 12 is built from. Shipped in `0.7.0`. Order and delivery documents (F3b) come
       after that, on their own decision.
-- [~] **The printed bill** (4 of 6). A bill is printed from the books, never retyped:
+- [~] **The printed bill** (5 of 6). A bill is printed from the books, never retyped:
       the shop's own details are in the books as of schema v5 (address, phone, email and a
       footer for terms or bank details, trimmed and validated, carried forward from `0.7.0`),
       the window writes them on a **My shop** tab of its own, and `bill::Bill` reads one
       voucher as the customer's copy -- goods, HSN, rate-wise tax, total, and the total in
       words (`money::words`, lakh/crore), and `bill_html::to_html` lays that out as an A4
       sheet the shop's own browser prints, in English or Hindi, with a **Print bill** button
-      on the voucher list. Round-off and bill-level discount (which change what posts) come
-      next, then the 58 mm thermal sheet. `docs/bill-scope.md` records the decisions.
+      on the voucher list. The discount is taken off the top before the tax (a percentage or
+      a figure, schema **v6**), the total rounds to the rupee with the paisa on the **Round
+      Off** ledger, both print on the sheet, and Table 12 spreads a bill discount over its HSN
+      rows so the return and the bill agree. The 58 mm thermal sheet is the last step of
+      Stage G. `docs/bill-scope.md` records the six decisions.
 - [x] **Bank statement, read and reconciled** (the half of the old fourth item that needs
       no service and no decision). A bank's CSV is read through its preamble, matched
       against one ledger on amount and a three-day date window, and shown as three lists

@@ -53,6 +53,11 @@ CREATE TABLE IF NOT EXISTS voucher (
     -- it. NULL cancelled_at = live; a timestamp means reports ignore the voucher.
     cancelled_at  TEXT,
     cancel_reason TEXT,
+    -- A bill's discount, taken off the top before the tax, and the paisa between the exact
+    -- total and the total the shop asked for. Both zero on every other voucher; kept on the
+    -- voucher so a reprint says what the first print said.
+    discount_paise  INTEGER NOT NULL DEFAULT 0,
+    round_off_paise INTEGER NOT NULL DEFAULT 0,
     UNIQUE (company_id, voucher_type, number)
 );
 

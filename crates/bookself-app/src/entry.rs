@@ -10,14 +10,19 @@
 //! books ever disagree, the books are right.
 //!
 //! A goods voucher may carry item lines. The window parses the numbers once, on the way
-//! in, and hands the lines to the engine straight through `stock`: the taxable value it
-//! posts is the total those lines add up to, so the invoice detail and the ledger cannot
-//! be two different numbers.
+//! in, and hands the lines to the engine straight through `stock`: the value it posts is
+//! the total those lines add up to, before any discount, so the invoice detail and the
+//! ledger cannot be two different numbers.
+//!
+//! A bill may also give a discount and round its total. Both are the engine's arithmetic
+//! (`voucher::Discount`), taken off the top before the tax and put on the Round Off ledger;
+//! the form only decides what to ask for.
 
 use crate::i18n::{Key, Lang};
 use bookself_core::models::{Company, Side, VoucherType};
 use bookself_core::voucher::{
-    self, GstQuote, JournalInput, LegQuote, Posted, PurchaseInput, SaleInput, TransferInput,
+    self, Discount, GstQuote, JournalInput, LegQuote, Posted, PurchaseInput, SaleInput,
+    TransferInput,
 };
 use bookself_core::{chart, company as companies, dates, items, ledger, money, stock, Result};
 use eframe::egui;
@@ -153,6 +158,27 @@ enum Preview {
     Legs(LegQuote),
 }
 
+/// How the bill gives its discount, as the form asks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum DiscountKind {
+    #[default]
+    None,
+    /// A percentage of the gross value, to two decimals.
+    Percent,
+    /// Rupees, typed the way a shopkeeper types money.
+    Amount,
+}
+
+impl DiscountKind {
+    fn label(self, lang: Lang) -> &'static str {
+        match self {
+            Self::None => lang.t(Key::DiscountNone),
+            Self::Percent => lang.t(Key::DiscountPercent),
+            Self::Amount => lang.t(Key::DiscountAmount),
+        }
+    }
+}
+
 /// One item line as it sits in the form: the item's name and the two numbers, already
 /// parsed. Nothing on this struct is arithmetic the books would care to recompute.
 #[derive(Debug, Clone)]
@@ -177,6 +203,12 @@ pub struct Entry {
     state: String,
     rate_bp: i64,
     amount: String,
+    /// The discount the bill gives, and what was typed for it.
+    discount_kind: DiscountKind,
+    discount_value: String,
+    /// Round the total to the rupee. On by default: a shop bill ends in whole rupees, and
+    /// the paisa it moves is on the Round Off ledger either way.
+    round_off: bool,
     narration: String,
     /// The item lines of a goods voucher, in the order they were added.
     lines: Vec<Draft>,
@@ -202,6 +234,9 @@ impl Entry {
             state: String::new(),
             rate_bp: 1800,
             amount: String::new(),
+            discount_kind: DiscountKind::None,
+            discount_value: String::new(),
+            round_off: true,
             narration: String::new(),
             lines: Vec::new(),
             line_item: String::new(),
@@ -310,6 +345,41 @@ impl Entry {
                                 );
                             }
                         });
+                    ui.end_row();
+
+                    ui.label(lang.t(Key::FieldDiscount));
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt("entry-discount-kind")
+                            .selected_text(self.discount_kind.label(lang))
+                            .show_ui(ui, |ui| {
+                                for kind in [
+                                    DiscountKind::None,
+                                    DiscountKind::Percent,
+                                    DiscountKind::Amount,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut self.discount_kind,
+                                        kind,
+                                        kind.label(lang),
+                                    );
+                                }
+                            });
+                        if self.discount_kind != DiscountKind::None {
+                            let hint = match self.discount_kind {
+                                DiscountKind::Percent => "2.5",
+                                _ => lang.t(Key::HintAmount),
+                            };
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.discount_value)
+                                    .hint_text(hint)
+                                    .desired_width(90.0),
+                            );
+                        }
+                    });
+                    ui.end_row();
+
+                    ui.label(lang.t(Key::FieldRoundOff));
+                    ui.checkbox(&mut self.round_off, lang.t(Key::MsgRoundOffHint));
                     ui.end_row();
                 } else {
                     ui.label(self.kind.second_label(lang));
@@ -519,7 +589,8 @@ impl Entry {
     }
 
     fn quote_goods(&self, conn: &Connection, company: &Company) -> Result<GstQuote> {
-        let taxable = self.stated_taxable()?;
+        let gross = self.stated_taxable()?;
+        let discount = self.discount()?;
         let state = optional(&self.state);
         let date = optional(&self.date);
         match self.kind {
@@ -528,8 +599,10 @@ impl Entry {
                 company,
                 &SaleInput {
                     party: self.first.trim(),
-                    taxable,
+                    taxable: gross,
                     gst_rate_bp: self.rate_bp,
+                    discount,
+                    round_off: self.round_off,
                     place_of_supply: state.as_deref(),
                     date: date.as_deref(),
                     ..Default::default()
@@ -540,8 +613,10 @@ impl Entry {
                 company,
                 &PurchaseInput {
                     supplier: self.first.trim(),
-                    taxable,
+                    taxable: gross,
                     gst_rate_bp: self.rate_bp,
+                    discount,
+                    round_off: self.round_off,
                     place_of_supply: state.as_deref(),
                     date: date.as_deref(),
                     ..Default::default()
@@ -552,8 +627,10 @@ impl Entry {
                 company,
                 &PurchaseInput {
                     supplier: self.first.trim(),
-                    taxable,
+                    taxable: gross,
                     gst_rate_bp: self.rate_bp,
+                    discount,
+                    round_off: self.round_off,
                     place_of_supply: state.as_deref(),
                     date: date.as_deref(),
                     ..Default::default()
@@ -564,8 +641,10 @@ impl Entry {
                 company,
                 &SaleInput {
                     party: self.first.trim(),
-                    taxable,
+                    taxable: gross,
                     gst_rate_bp: self.rate_bp,
+                    discount,
+                    round_off: self.round_off,
                     place_of_supply: state.as_deref(),
                     date: date.as_deref(),
                     ..Default::default()
@@ -634,7 +713,8 @@ impl Entry {
     }
 
     fn submit_goods(&self, conn: &Connection, company: &Company) -> Result<Posted> {
-        let taxable = self.stated_taxable()?;
+        let gross = self.stated_taxable()?;
+        let discount = self.discount()?;
         let lines = self.item_lines();
         let state = optional(&self.state);
         let date = optional(&self.date);
@@ -645,8 +725,10 @@ impl Entry {
                 company,
                 &SaleInput {
                     party: self.first.trim(),
-                    taxable,
+                    taxable: gross,
                     gst_rate_bp: self.rate_bp,
+                    discount,
+                    round_off: self.round_off,
                     place_of_supply: state.as_deref(),
                     date: date.as_deref(),
                     narration,
@@ -659,8 +741,10 @@ impl Entry {
                 company,
                 &PurchaseInput {
                     supplier: self.first.trim(),
-                    taxable,
+                    taxable: gross,
                     gst_rate_bp: self.rate_bp,
+                    discount,
+                    round_off: self.round_off,
                     place_of_supply: state.as_deref(),
                     date: date.as_deref(),
                     narration,
@@ -673,8 +757,10 @@ impl Entry {
                 company,
                 &PurchaseInput {
                     supplier: self.first.trim(),
-                    taxable,
+                    taxable: gross,
                     gst_rate_bp: self.rate_bp,
+                    discount,
+                    round_off: self.round_off,
                     place_of_supply: state.as_deref(),
                     date: date.as_deref(),
                     narration,
@@ -687,8 +773,10 @@ impl Entry {
                 company,
                 &SaleInput {
                     party: self.first.trim(),
-                    taxable,
+                    taxable: gross,
                     gst_rate_bp: self.rate_bp,
+                    discount,
+                    round_off: self.round_off,
                     place_of_supply: state.as_deref(),
                     date: date.as_deref(),
                     narration,
@@ -823,6 +911,24 @@ impl Entry {
             // Two-leg vouchers never reach here: `is_goods` decides which preview runs.
             _ => {}
         }
+        // The paisa the rounding moved, on the side that balances the voucher: the party's
+        // leg is the rounded one, so a total rounded up sits opposite to it.
+        if quote.round_off != 0 {
+            let party_side = match self.kind {
+                Kind::Sale | Kind::DebitNote => Side::Debit,
+                _ => Side::Credit,
+            };
+            let side = if quote.round_off > 0 {
+                party_side.opposite()
+            } else {
+                party_side
+            };
+            rows.push((
+                chart::LEDGER_ROUND_OFF.to_string(),
+                side,
+                quote.round_off.abs(),
+            ));
+        }
         rows
     }
 
@@ -845,6 +951,29 @@ impl Entry {
             .iter()
             .map(|draft| stock::NewLine::new(draft.item.as_str(), draft.quantity, draft.rate))
             .collect()
+    }
+
+    /// The discount the form is asking for, in the engine's own terms.
+    ///
+    /// A blank figure is no discount: a shopkeeper who picks "Percent" and types nothing has
+    /// not decided yet, and a bill is never refused for that.
+    fn discount(&self) -> Result<Discount> {
+        let text = self.discount_value.trim();
+        match self.discount_kind {
+            DiscountKind::None => Ok(Discount::None),
+            DiscountKind::Percent => {
+                if text.is_empty() {
+                    return Ok(Discount::None);
+                }
+                Ok(Discount::Percent(percent_to_bp(text)?))
+            }
+            DiscountKind::Amount => {
+                if text.is_empty() {
+                    return Ok(Discount::None);
+                }
+                Ok(Discount::Amount(money::parse_amount(text)?))
+            }
+        }
     }
 
     /// What the lines add up to, in paise: the bill's taxable value once there are any.
@@ -1000,16 +1129,83 @@ fn summary(ui: &mut egui::Ui, quote: &GstQuote, lang: Lang) {
         .num_columns(2)
         .spacing([12.0, 4.0])
         .show(ui, |ui| {
+            if quote.discount > 0 {
+                ui.label(lang.t(Key::RowGross));
+                ui.monospace(money::format_amount(quote.gross));
+                ui.end_row();
+                ui.label(lang.t(Key::RowLessDiscount));
+                ui.monospace(format!("-{}", money::format_amount(quote.discount)));
+                ui.end_row();
+            }
             ui.label(lang.t(Key::RowTaxable));
             ui.monospace(money::format_amount(quote.taxable));
             ui.end_row();
             ui.label(lang.t(Key::RowGst));
             ui.monospace(money::format_amount(quote.tax()));
             ui.end_row();
+            if quote.round_off != 0 {
+                ui.label(lang.t(Key::RowRoundOff));
+                ui.monospace(signed(quote.round_off));
+                ui.end_row();
+            }
             ui.label(lang.t(Key::RowGrandTotal));
             ui.monospace(money::format_amount(quote.total));
             ui.end_row();
         });
+}
+
+/// A figure with the sign it moved by, the way an invoice writes a round-off: `+0.40`.
+fn signed(paise: i64) -> String {
+    let sign = if paise < 0 { "-" } else { "+" };
+    format!("{sign}{}", money::format_amount(paise.abs()))
+}
+
+/// A percentage typed by a shopkeeper, in basis points: `2.5` is `250`.
+///
+/// Two decimals at most, refused rather than rounded away, and no float anywhere: `2.5` is
+/// read as two rupees fifty paise of percent, which is what the bill will charge.
+fn percent_to_bp(text: &str) -> Result<i64> {
+    let text = text.trim().trim_end_matches('%').trim();
+    let (whole_text, fraction_text) = match text.split_once('.') {
+        Some((whole, fraction)) => (whole, fraction),
+        None => (text, ""),
+    };
+    if whole_text.is_empty() && fraction_text.is_empty() {
+        return Err(bookself_core::BookselfError::validation(
+            "a percentage needs a number, e.g. 2.5",
+        ));
+    }
+    let whole: i64 = if whole_text.is_empty() {
+        0
+    } else {
+        whole_text.parse().map_err(|_| {
+            bookself_core::BookselfError::validation(format!(
+                "{text:?} is not a percentage: enter a number like 2.5"
+            ))
+        })?
+    };
+    if fraction_text.len() > 2 {
+        return Err(bookself_core::BookselfError::validation(format!(
+            "{text:?} has more than two decimals: a discount is a percentage to two places"
+        )));
+    }
+    let fraction: i64 = if fraction_text.is_empty() {
+        0
+    } else {
+        let padded = format!("{fraction_text:0<2}");
+        padded.parse().map_err(|_| {
+            bookself_core::BookselfError::validation(format!(
+                "{text:?} is not a percentage: enter a number like 2.5"
+            ))
+        })?
+    };
+    let bp = whole
+        .checked_mul(100)
+        .and_then(|value| value.checked_add(fraction))
+        .ok_or_else(|| {
+            bookself_core::BookselfError::validation(format!("{text:?} is too large a discount"))
+        })?;
+    Ok(bp)
 }
 
 /// The Dr/Cr legs, debits first, plus the proof that both sides agree.

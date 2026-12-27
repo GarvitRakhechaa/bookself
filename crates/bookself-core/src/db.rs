@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 5;
+pub const SCHEMA_VERSION: i32 = 6;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -83,6 +83,24 @@ fn migrate(conn: &Connection) -> Result<()> {
         add_column_if_missing(conn, "company", "phone", "TEXT")?;
         add_column_if_missing(conn, "company", "email", "TEXT")?;
         add_column_if_missing(conn, "company", "bill_footer", "TEXT")?;
+    }
+
+    // v5 -> v6: the bill's discount and its round-off. A books file from before them has
+    // neither, and zero is the right figure for both: a voucher posted without a discount
+    // took no discount.
+    if version < 6 {
+        add_column_if_missing(
+            conn,
+            "voucher",
+            "discount_paise",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        add_column_if_missing(
+            conn,
+            "voucher",
+            "round_off_paise",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

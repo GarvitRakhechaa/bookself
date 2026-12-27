@@ -337,6 +337,8 @@ mod tests {
                 date: Some("2026-12-05"),
                 narration: "",
                 number: None,
+                discount: voucher::Discount::None,
+                round_off: false,
             },
         )
         .expect("sale");
@@ -356,6 +358,8 @@ mod tests {
                 date: Some("2026-12-06"),
                 narration: "",
                 number: None,
+                discount: voucher::Discount::None,
+                round_off: false,
             },
         )
         .expect("purchase");
@@ -445,6 +449,8 @@ mod tests {
                 date: Some("2026-12-08"),
                 narration: "goods returned",
                 number: None,
+                discount: voucher::Discount::None,
+                round_off: false,
             },
         )
         .expect("debit note");
@@ -486,6 +492,8 @@ mod tests {
                 date: Some("2026-12-09"),
                 narration: "short supply",
                 number: None,
+                discount: voucher::Discount::None,
+                round_off: false,
             },
         )
         .expect("credit note");

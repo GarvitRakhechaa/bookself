@@ -128,8 +128,8 @@ throwaway demo books in `%TEMP%`.
 ### Run the tests
 
 ```bash
-cargo test                       # 323 tests: engine + app strings, no window
-cargo test --workspace --all-features   # 334 tests: adds the window's tests
+cargo test                       # 338 tests: engine + app strings, no window
+cargo test --workspace --all-features   # 349 tests: adds the window's tests
 ```
 
 The eleven extra tests need the `gui` feature, because they live in the code the window
@@ -198,8 +198,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 
 | Command | What it does |
 |---|---|
-| `cargo test` | All engine tests (323) |
-| `cargo test --workspace --all-features` | Everything, including the window's tests (334) |
+| `cargo test` | All engine tests (338) |
+| `cargo test --workspace --all-features` | Everything, including the window's tests (349) |
 | `cargo test money` | Only the money suite (substring match) |
 | `cargo test -- --nocapture` | Show `println!` output |
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Lints as errors, exactly as CI |

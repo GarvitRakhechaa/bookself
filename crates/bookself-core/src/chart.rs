@@ -100,6 +100,12 @@ pub const LEDGER_CGST_INPUT: &str = "CGST Input";
 pub const LEDGER_SGST_INPUT: &str = "SGST Input";
 pub const LEDGER_IGST_INPUT: &str = "IGST Input";
 
+/// Where the odd paisa of a rounded bill goes. Seeded with every company (`STANDARD_LEDGERS`
+/// below), and created on demand for a books file that somehow lost it.
+pub const LEDGER_ROUND_OFF: &str = "Round Off";
+/// The group the round-off ledger sits under, the way Tally files it.
+pub const GROUP_INDIRECT_EXPENSES: &str = "Indirect Expenses";
+
 pub const GROUP_DEBTORS: &str = "Sundry Debtors";
 pub const GROUP_CREDITORS: &str = "Sundry Creditors";
 pub const GROUP_DUTIES: &str = "Duties & Taxes";
