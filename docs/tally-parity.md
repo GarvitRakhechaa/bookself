@@ -9,6 +9,27 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 **medium** (a new engine function with tests) · **big** (a new subsystem) ·
 **out of scope** (deliberately not in the beta, needs a decision).
 
+## What is verified, and what this table is not
+
+Two different claims live in the table below, and they are worth keeping apart:
+
+* **"have"** means the thing exists in the code, and the figures it prints are pinned by tests
+  that do the arithmetic by hand (`tests/reports.rs` and its neighbours: 411 engine tests).
+  That is a claim that **this app agrees with itself**, and it is checked on every push, on
+  every platform.
+* **parity** -- that a running TallyPrime, given the same twenty vouchers, prints the same
+  figures -- has **not been checked by anybody**. Nobody who worked on this has claimed
+  otherwise, and this paragraph exists so that the next person cannot assume it.
+
+The gap is not closed by reading Tally's documentation harder; it is closed by a **parity
+run**: one dataset entered twice, in both programs, then five reports compared figure by
+figure. That run needs somebody who uses Tally, which is a different person from the one who
+writes the code, and `docs/parity-run.md` is written for them: the twenty vouchers, the five
+reports, and the sheet to write the differences on.
+
+Until that has happened, read every "have" in this file as *"built, and consistent with the
+engine's own rules"* -- never as *"identical to Tally"*.
+
 ## The screens in the Gateway
 
 | Tally item | What it is | Bookself today | Cost |

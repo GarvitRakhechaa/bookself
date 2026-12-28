@@ -3,8 +3,9 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-28 · **tag:** `v0.11.0` · **schema:** v14 · **tests:** 611 with the
-window and 572 without (`cargo test` decides: engine 410, core unit 114, app 76 + 10, 1 doc test)
+**Last updated:** 2026-12-28 · **tag:** `v0.11.0` · **schema:** v14 · **tests:** 622 with the
+window and 612 without (`cargo test` decides: engine 411, core unit 114, app 76, integration 20
+-- diagnostics 1, i18n 9, window 10 -- and 1 doc test)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -378,6 +379,39 @@ already posts it today, and names the patch when one is still needed.
       posts through the entry form's own door, nothing posts by itself, a missed month posts
       once), eight engine tests, and the **Recurring** tab that shows the templates, posts
       what is due, pauses one and lists the refusals. `docs/recurring-scope.md`.
+
+## Quality -- the window under test (m89-m94)
+
+Not features: the screen nobody automated before. Six patches, no schema change, no new
+behaviour in the books.
+
+- [x] **m89** -- the window finally runs inside `cargo test`. `egui_kittest` drives the same
+      `eframe::App` the shop runs, headless: no screen, no GPU, no window manager, so the tests
+      run on a runner. Labels come out of `Key`, never a copy of the English string, so a
+      renamed button fails the test instead of drifting quietly. Image snapshots are
+      deliberately *not* used (they need `wgpu` and one reference per platform -- a decision,
+      written down in the file's own header).
+- [x] **m89b/m89c** -- two things the first run taught, both now comments in the test: a masked
+      field reaches the accessibility tree as `PasswordInput`, not `TextInput`; and
+      `query_by_label` **panics** when a word appears twice, which it legitimately does (the nav
+      button and the heading it opens), so "is it anywhere" is asked with `query_all`.
+- [x] **m90** -- who is offered what: the owner is offered the way into People, an operator is
+      not, and both halves are asserted (one half alone would pass if the button were missing).
+- [x] **m91** -- the edit log names who posted: sign in through the window, write through the
+      engine, ask the window. The poster is not threaded through the engine; the log reads the
+      name the sign-in left in the file.
+- [x] **m92** -- a ledger's name on the trial balance opens its account and Back walks back, with
+      the round trip asserted on both sides.
+- [x] **m93/m93b** -- a receipt typed into the form is in the books. The window under test is
+      opened at a shop's size, not the harness's 800x600: the nav bar draws every screen and
+      every voucher kind in one row, and a tab laid out past the right edge still has a node in
+      the tree, so a query finds it and the press lands on nothing.
+- [x] **m94** -- every field on the entry form knows its own name. `Response::labelled_by` binds
+      each field to the label beside it, so a screen reader says "Received from, edit" instead of
+      "edit", and the test asks for the field by that name instead of counting fields. Drop the
+      binding and the field loses its name and the test fails.
+
+The ten tests run in about two seconds, on all three platforms, in the same gate as the engine.
 
 ## How this file gets updated
 
