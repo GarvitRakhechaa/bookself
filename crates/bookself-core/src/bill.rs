@@ -409,8 +409,13 @@ fn lines_of(
     gross: i64,
     notes: &mut Vec<String>,
 ) -> Result<(Vec<BillLine>, bool)> {
+    // The paper is a rupee document, so a bill written in dollars prints the rupees its lines
+    // became -- and the one line above the table says which dollars it was written in
+    // (docs/forex-scope.md, F2 and F3).
     let mut stmt = conn.prepare(
-        "SELECT i.name, i.unit, i.hsn, i.gst_rate_bp, l.quantity, l.rate, l.amount
+        "SELECT i.name, i.unit, i.hsn, i.gst_rate_bp, l.quantity,
+                CASE WHEN l.base_rate <> 0 THEN l.base_rate ELSE l.rate END,
+                CASE WHEN l.base_amount <> 0 THEN l.base_amount ELSE l.amount END
          FROM voucher_line l JOIN item i ON i.id = l.item_id
          WHERE l.voucher_id = ?1 ORDER BY l.position, l.id",
     )?;

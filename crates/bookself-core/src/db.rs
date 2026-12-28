@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 9;
+pub const SCHEMA_VERSION: i32 = 10;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -139,6 +139,26 @@ fn migrate(conn: &Connection) -> Result<()> {
             "schema.sql must create `currency` before migrate runs"
         );
         crate::fx::seed(conn)?;
+    }
+
+    // v9 -> v10: an item line on a bill written in another currency. Two columns arrive on
+    // `voucher_line`, the line's rupee rate and its rupee value, and zero is the right figure
+    // for both: a line posted before these columns existed was written in rupees, so the
+    // figures above it are already rupees and every reader falls back to them
+    // (docs/forex-scope.md).
+    if version < 10 {
+        add_column_if_missing(
+            conn,
+            "voucher_line",
+            "base_rate",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        add_column_if_missing(
+            conn,
+            "voucher_line",
+            "base_amount",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

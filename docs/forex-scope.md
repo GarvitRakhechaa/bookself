@@ -67,14 +67,19 @@ voucher    + currency      TEXT                -- NULL = rupees, which is every 
 | `voucher::Fx` on `insert` / `insert_rows` / `replay` | The three foreign columns are written on the one write path, so a foreign bill reaches the database the same way every other voucher does. |
 | `fx::settle(conn, company, ...)` | F4. One journal: Exchange Difference against the party, for the difference between what the bill was worth and what the bank paid. Paid exactly, nothing is written. |
 | `voucher::quote_at_rate(conn, quote, code, rate)` | m65. The preview of a foreign bill: the quote converted by the same rule as the legs, the round-off paisa folded in the same way. The window therefore shows the rupees the post will write, not the foreign figures the shop typed. `tests/forex.rs` holds the two against each other. |
+| `voucher::value_lines_in_rupees` / `adjust_in_rupees` | m63b. The two places a foreign bill's own figures become rupees on the way in: the item lines (with the leftover paisa on the largest line) and the stored discount and round-off. |
 
-**What a foreign bill cannot carry, in this patch: item lines.** The shelf is valued in rupees
-(`docs/inventory-scope.md`), and a line whose `rate` and `amount` live in `voucher_line` cannot be
-in two currencies at once. Rather than post half a bill in each, `insert_rows` refuses it by name
--- "a bill in USD carries no item lines" -- and the lump-sum export invoice (which is the common
-case: services, or one line of goods against one HSN) posts fine. Giving an item line both figures
-(`rate`/`amount` in the bill's currency, `base_rate`/`base_amount` in rupees) is the next decision
-and its own patch; it is not hidden behind a flag.
+**A foreign bill carries its item lines (m63b).** The shelf is valued in rupees
+(`docs/inventory-scope.md`), so a line keeps **both** figures: `rate`/`amount` in the money the
+bill states -- the invoice detail, kept exactly as typed, and what the vouchers file carries --
+and `base_rate`/`base_amount` in rupees, written once on the way in by
+`voucher::value_lines_in_rupees`, at the bill's one rate. Converting each line on its own can
+leave a paisa over; that paisa goes on the largest line, so the lines add up to the rupee value
+of the goods to the paisa and the stock book cannot drift from the bill. Every rupee reader --
+the item ledger, the shelf, the printed item table -- asks for the base figures and falls back to
+the bill's own when they are zero, which is every line posted before schema v10. The discount and
+the round-off are stored in rupees too (`voucher::adjust_in_rupees`), because `discount_paise` is
+read by the printed bill and by table 12 of the return, and both are rupee documents.
 
 Two smaller notes:
 
@@ -132,4 +137,4 @@ currency lives on the voucher, which is where the rate lives too.
 | **m64** | The readers: the paper with both figures (A4, roll, text), the day book column, the GSTR-1 pin. 5 tests. | this patch |
 | **m65** | The window: currency + rate on the entry form, the preview converted at that rate, and the books' currency on **My shop**. 3 tests. | done |
 | **m66** | The readers: the ledger statement's currency column (window + CSV), the dashboard's forex gain/loss card, and **All amounts in INR** on the reports screen and the entry preview. 2 tests. | this patch |
-| **m63b** | Item lines on a foreign bill: `voucher_line.base_rate` / `base_amount`, so the shelf can move on a bill written abroad. Still deferred behind the named refusal. | later, if wanted |
+| **m63b** | Item lines on a foreign bill: schema **v10**, `voucher_line.base_rate` / `base_amount`, `voucher::value_lines_in_rupees` and `adjust_in_rupees`, four `*_with_items_in_currency` doors, and every rupee reader asking for the base figures. The named refusal is gone. | this patch |

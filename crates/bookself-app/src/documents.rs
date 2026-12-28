@@ -662,6 +662,8 @@ mod tests {
             quantity: -2_000,
             rate: 4_500,
             amount: 9_000,
+            base_rate: 4_500,
+            base_amount: 9_000,
         }];
         let drafts = drafts_from(&lines);
         assert_eq!(drafts.len(), 1);

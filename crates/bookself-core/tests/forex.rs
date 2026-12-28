@@ -337,29 +337,148 @@ fn a_bill_in_another_currency_survives_the_vouchers_file() {
 
 /// A file that says a bill is in dollars **and** carries item lines is refused: the shelf is
 /// valued in rupees, and one line cannot be in two currencies at once.
-#[test]
-fn a_foreign_bill_carrying_item_lines_is_refused() {
-    let source = fixture();
+/// An item on the shelf, so a bill can carry its invoice detail. Returns it, because the
+/// shelf's own figures are part of what these tests check.
+fn sugar(f: &Fixture, opening_qty: i64, opening_rate: i64) -> bookself_core::models::Item {
     bookself_core::items::create(
-        &source.conn,
-        source.company.id,
+        &f.conn,
+        f.company.id,
         &bookself_core::items::NewItem {
             unit: "kg",
             hsn: Some("1701"),
-            gst_rate_bp: 1800,
-            opening_qty: 100_000,
-            opening_rate: 4_500,
+            gst_rate_bp: 0,
+            opening_qty,
+            opening_rate,
             ..bookself_core::items::NewItem::new("Sugar 1kg")
         },
     )
-    .expect("item");
+    .expect("item")
+}
+
+/// A bill in dollars with its item lines moves the shelf in rupees: the line keeps the dollars
+/// the invoice states, and the rupees they became sit beside them, because every report and
+/// the stock book are rupees (docs/forex-scope.md, F2).
+#[test]
+fn a_foreign_bill_carries_its_item_lines_and_the_shelf_is_rupees() {
+    let f = fixture();
+    let item = sugar(&f, 100_000, 4_500); // 100 kg at 45.00 on the shelf
+
+    let posted = voucher::purchase_with_items_in_currency(
+        &f.conn,
+        &f.company,
+        &PurchaseInput {
+            supplier: "Acme Exports",
+            taxable: 11_800, // USD 118.00
+            gst_rate_bp: 0,
+            narration: "Imported sugar",
+            ..PurchaseInput::default()
+        },
+        &[bookself_core::NewLine::new("Sugar 1kg", 2_000, 5_900)], // 2 kg at USD 59.00
+        "USD",
+        fx::parse_rate("83.25").expect("a rate"),
+    )
+    .expect("a bill in dollars with lines");
+
+    // The bill keeps its own figures: 118.00 dollars.
+    assert_eq!(posted.voucher.fx_total, 11_800);
+    let (rate, amount, base_rate, base_amount) = f
+        .conn
+        .query_row(
+            "SELECT rate, amount, base_rate, base_amount FROM voucher_line WHERE voucher_id = ?1",
+            [posted.voucher.id],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            },
+        )
+        .expect("the line");
+    // Cents on the bill, rupees beside them: 59.00 and 118.00 dollars at 83.25.
+    assert_eq!((rate, amount), (5_900, 11_800));
+    assert_eq!(
+        base_rate, 491_175,
+        "59.00 dollars is 4,911.75 rupees a kilo"
+    );
+    assert_eq!(base_amount, 982_350, "118.00 dollars is 9,823.50 rupees");
+    // The rupee line and the rupee leg that posted are the same money.
+    assert_eq!(
+        base_amount,
+        entry_of(&posted.voucher, "Purchase A/c").amount
+    );
+    // And the shelf: 102 kg, worth what it was worth plus what came in.
+    let position = bookself_core::stock::position(&f.conn, item.id).expect("position");
+    assert_eq!(position.qty, 102_000);
+    assert_eq!(position.value, 450_000 + 982_350);
+}
+
+/// Converting each line on its own leaves a paisa over sometimes; the lines still have to add
+/// up to the rupee value of the goods to the paisa, or the stock book and the bill disagree.
+#[test]
+fn the_paisa_the_line_conversion_leaves_over_lands_on_a_line() {
+    let f = fixture();
+    // Three items, so the same-item-twice rule stays out of the way.
+    sugar(&f, 1_000_000, 4_500);
+    for name in ["Rice 1kg", "Salt 1kg"] {
+        bookself_core::items::create(
+            &f.conn,
+            f.company.id,
+            &bookself_core::items::NewItem {
+                unit: "kg",
+                gst_rate_bp: 0,
+                opening_qty: 1_000_000,
+                opening_rate: 4_500,
+                ..bookself_core::items::NewItem::new(name)
+            },
+        )
+        .expect("item");
+    }
+
+    let posted = voucher::sale_with_items_in_currency(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 6_666, // three lines of cents, USD 66.66
+            gst_rate_bp: 0,
+            narration: "Three odd lines",
+            ..SaleInput::default()
+        },
+        &[
+            bookself_core::NewLine::new("Sugar 1kg", 1_000, 1_111),
+            bookself_core::NewLine::new("Rice 1kg", 1_000, 2_222),
+            bookself_core::NewLine::new("Salt 1kg", 1_000, 3_333),
+        ],
+        "USD",
+        fx::parse_rate("83.1234").expect("a rate"),
+    )
+    .expect("three lines that do not convert cleanly");
+
+    let lines = bookself_core::stock::lines_of(&f.conn, posted.voucher.id).expect("lines");
+    let worth: i64 = lines.iter().map(|line| line.base_amount).sum();
+    assert_eq!(
+        worth,
+        entry_of(&posted.voucher, "Sales A/c").amount,
+        "the lines add up to the rupee value that posted, to the paisa"
+    );
+    assert_eq!(worth, 554_101, "6,666 cents at 83.1234 is 5,541.01 rupees");
+}
+
+/// The vouchers file carries a foreign bill's lines as the bill states them, and the rupees
+/// are worked out again on the way in -- so a round trip lands the same paisa on the shelf.
+#[test]
+fn a_bill_in_dollars_carries_its_item_lines_through_the_file() {
+    let source = fixture();
+    sugar(&source, 100_000, 4_500);
     voucher::sale_with_items(
         &source.conn,
         &source.company,
         &SaleInput {
             party: "Ram Traders",
             taxable: 9_000,
-            gst_rate_bp: 1800,
+            gst_rate_bp: 0,
             narration: "Sugar",
             ..SaleInput::default()
         },
@@ -377,10 +496,17 @@ fn a_foreign_bill_carrying_item_lines_is_refused() {
         bookself_core::masters::Masters::read(&source.conn, &source.company).expect("masters");
     bookself_core::masters::import(&target.conn, &target.company, &masters).expect("masters in");
 
-    let refused = vouchers::import(&target.conn, &target.company, &document).expect_err("refused");
-    assert!(
-        format!("{refused}").contains("carries no item lines"),
-        "{refused}"
+    vouchers::import(&target.conn, &target.company, &document).expect("the file comes in");
+    let voucher =
+        voucher::get_by_number(&target.conn, target.company.id, "SAL-0001").expect("the voucher");
+    let lines = bookself_core::stock::lines_of(&target.conn, voucher.id).expect("lines");
+    assert_eq!(lines.len(), 1);
+    // The bill's own figures are still there -- they are what the file carries -- and the
+    // rupees were worked out again on the way in: 90.00 dollars at 83.25 is 7,492.50.
+    assert_eq!((lines[0].rate, lines[0].amount), (4_500, 9_000));
+    assert_eq!(
+        (lines[0].base_rate, lines[0].base_amount),
+        (374_625, 749_250)
     );
 }
 

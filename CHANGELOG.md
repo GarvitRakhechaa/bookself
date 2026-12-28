@@ -8,6 +8,21 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **A bill written in dollars carries its item lines.** The refusal that stood here since the
+  engine landed -- *a bill in USD carries no item lines* -- is gone, and the line keeps both
+  figures: `rate`/`amount` in the money the bill states, exactly as typed, and
+  `base_rate`/`base_amount` in rupees, written once on the way in at the bill's one rate. Schema
+  **v10** adds those two columns with a zero default, and every rupee reader -- the shelf, the
+  item ledger, the printed item table -- asks for the base figures and falls back to the bill's
+  own when they are zero, which is every line posted before this patch, so an old books file
+  opens unchanged. Converting each line on its own can leave a paisa over; that paisa goes on the
+  largest line, so the lines add up to the rupee value of the goods to the paisa and the stock
+  book cannot drift from the bill. The discount and the round-off are stored in rupees too, which
+  is what the printed bill and table 12 of the return read. Four new doors
+  (`sale_`, `purchase_`, `credit_note_`, `debit_note_with_items_in_currency`), the entry form
+  posts through them, and the vouchers file carries the bill's own figures and works the rupees
+  out again on the way in. Three tests, one of which replaces the refusal test.
+
 - **The statement says which currency, and the dashboard says what the rate cost.** The party
   ledger statement grew the same `USD @ 83.25` column the day book has -- in the window and in
   the CSV, filled from the voucher the row belongs to, with the figures beside it rupees either

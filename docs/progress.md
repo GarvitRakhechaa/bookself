@@ -4,7 +4,7 @@ A scoreboard, not a promise. Every line is one patch; a patch is done when it ap
 clean, the tests are green, and the thing is visible in the window.
 
 **Last updated:** 2026-12-29 · **tag:** `v0.9.0` · **tests:** 402 in the engine and 1 doc
-test after m64 (`cargo test` decides; m65 adds three, m66 two)
+test after m64 (`cargo test` decides; m65 three, m66 two, m63b three)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -174,19 +174,20 @@ already posts it today, and names the patch when one is still needed.
       paisa. A cancelled voucher arrives cancelled with its reason; orders and challans are
       **reported and left behind**, because they hold no money (`docs/vouchers-file-scope.md`).
 - [x] **Multi-currency (forex)** -- **done** (`docs/forex-scope.md`): the engine, the paper,
-      the window and the readers; one thing deliberately left out is item lines on a foreign
-      bill (`m63b`). Schema **v9**: a voucher carries the currency it was written in, the
+      the window, the readers and the item lines. Schema **v9** (then **v10** for the item
+      lines of a foreign bill): a voucher carries the currency it was written in, the
       rate it was converted at and its own total, while its legs stay rupees -- which is why **no
       report changed a figure**. One rate per voucher, the rounding paisa to Round Off, a currency
       with no rate refused, `fx::settle` booking the bank's difference to its own Exchange
-      Difference ledger, and one named refusal: a foreign bill carries no item lines yet. The
-      paper now prints both figures on all three sheets, the day book has a currency column, and a
+      Difference ledger. The paper now prints both figures on all three sheets, the day book has a currency column, and a
       test pins the return in rupees at the invoice's rate. m65 puts the currency and the rate on
       the entry form -- previewed in rupees at the form's own rate, so the window promises what
       the post writes -- and shows the books' currency on **My shop**. m66 gave the ledger
       statement the same currency column as the day book, put the forex gain/loss on the
       dashboard from the Exchange Difference balance, and put **All amounts in INR** on the
-      reports screen and the entry preview. Still open: item lines on a foreign bill (`m63b`).
+      reports screen and the entry preview. m63b closed the last gap: a bill written in dollars
+      carries its item lines, with the rupees they became kept beside them (schema **v10**), so
+      the shelf, the item ledger and the printed item table never see a cent.
 - [x] **Recurring vouchers** -- **done**: schema **v8**, the engine (`recurring::post_due`
       posts through the entry form's own door, nothing posts by itself, a missed month posts
       once), eight engine tests, and the **Recurring** tab that shows the templates, posts

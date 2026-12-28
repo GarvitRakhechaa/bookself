@@ -116,6 +116,13 @@ CREATE TABLE IF NOT EXISTS voucher_line (
     quantity   INTEGER NOT NULL CHECK (quantity <> 0),   -- milli-units, signed
     rate       INTEGER NOT NULL CHECK (rate >= 0),       -- paise per whole unit
     amount     INTEGER NOT NULL,                         -- paise, rounded half-up
+    -- The same line in rupees, beside the figures the bill states. A bill written in another
+    -- currency keeps its own rate and amount above -- that is the invoice detail -- and the
+    -- rupees they became here, because the shelf, the item ledger and every report are
+    -- rupees. Zero on both means "the line above already is rupees", which is every line
+    -- posted before this column existed (docs/forex-scope.md).
+    base_rate   INTEGER NOT NULL DEFAULT 0,              -- paise per whole unit, in rupees
+    base_amount INTEGER NOT NULL DEFAULT 0,              -- paise, in rupees
     position   INTEGER NOT NULL DEFAULT 0
 );
 

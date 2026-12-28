@@ -73,10 +73,15 @@ pub struct PreparedLine {
     pub item_id: i64,
     /// Signed milli-units: positive is inward, negative is outward.
     pub quantity: i64,
-    /// Paise per whole unit.
+    /// Paise per whole unit, in the money the bill is written in.
     pub rate: i64,
-    /// Paise, always positive, rounded half-up.
+    /// Paise, always positive, rounded half-up, in the money the bill is written in.
     pub amount: i64,
+    /// The same two figures in rupees. Zero on a bill written in rupees, where the two pairs
+    /// are the same numbers and carrying both would be a way to disagree with itself
+    /// (docs/forex-scope.md, F2).
+    pub base_rate: i64,
+    pub base_amount: i64,
 }
 
 /// The item lines of one voucher, ready to be written.
@@ -161,6 +166,8 @@ pub fn prepare(
         };
         out.total += amount;
         out.rows.push(PreparedLine {
+            base_rate: 0,
+            base_amount: 0,
             item_id: item.id,
             quantity,
             rate: line.rate,
@@ -174,7 +181,9 @@ pub fn prepare(
 /// The item lines of one voucher, in the order they were written.
 pub fn lines_of(conn: &Connection, voucher_id: i64) -> Result<Vec<ItemLine>> {
     let mut stmt = conn.prepare(
-        "SELECT l.item_id, i.name, i.unit, l.quantity, l.rate, l.amount
+        "SELECT l.item_id, i.name, i.unit, l.quantity, l.rate, l.amount,
+                CASE WHEN l.base_rate <> 0 THEN l.base_rate ELSE l.rate END,
+                CASE WHEN l.base_amount <> 0 THEN l.base_amount ELSE l.amount END
          FROM voucher_line l JOIN item i ON i.id = l.item_id
          WHERE l.voucher_id = ?1 ORDER BY l.position, l.id",
     )?;
@@ -186,6 +195,8 @@ pub fn lines_of(conn: &Connection, voucher_id: i64) -> Result<Vec<ItemLine>> {
             quantity: row.get(3)?,
             rate: row.get(4)?,
             amount: row.get(5)?,
+            base_rate: row.get(6)?,
+            base_amount: row.get(7)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -214,8 +225,9 @@ pub struct Movement {
 /// back line by line so a statement can show it.
 pub fn movements(conn: &Connection, item_id: i64) -> Result<Vec<Movement>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT v.id, v.date, v.voucher_type, v.number, v.narration,
-                    l.quantity, l.rate, l.amount
+        "SELECT v.id, v.date, v.voucher_type, v.number, v.narration, l.quantity,
+                    CASE WHEN l.base_rate <> 0 THEN l.base_rate ELSE l.rate END,
+                    CASE WHEN l.base_amount <> 0 THEN l.base_amount ELSE l.amount END
              FROM voucher_line l JOIN voucher v ON v.id = l.voucher_id
              WHERE l.item_id = ?1 AND {STOCK_MOVES}
              ORDER BY v.date, v.id, l.position, l.id"
@@ -243,9 +255,15 @@ pub struct ItemLine {
     pub unit: String,
     /// Signed milli-units.
     pub quantity: i64,
-    /// Paise per whole unit.
+    /// Paise per whole unit, in the money the bill was written in.
     pub rate: i64,
+    /// Paise, in the money the bill was written in.
     pub amount: i64,
+    /// The same two figures in rupees -- what the shelf, the item ledger and every report
+    /// read. On a bill written in rupees they are the figures above, to the paisa
+    /// (docs/forex-scope.md, F2).
+    pub base_rate: i64,
+    pub base_amount: i64,
 }
 
 /// Where one item stands: what came in, what went out, and what that leaves on the shelf.
@@ -286,7 +304,8 @@ impl Position {
 pub fn position(conn: &Connection, item_id: i64) -> Result<Position> {
     let item = items::get_by_id(conn, item_id)?;
     let mut stmt = conn.prepare(&format!(
-        "SELECT l.quantity, l.amount
+        "SELECT l.quantity,
+                CASE WHEN l.base_amount <> 0 THEN l.base_amount ELSE l.amount END
              FROM voucher_line l JOIN voucher v ON v.id = l.voucher_id
              WHERE l.item_id = ?1 AND {STOCK_MOVES}
              ORDER BY v.date, v.id, l.position, l.id"
@@ -310,7 +329,8 @@ pub fn positions(conn: &Connection, company_id: i64, active_only: bool) -> Resul
         std::collections::HashMap::new();
     {
         let mut stmt = conn.prepare(&format!(
-            "SELECT l.item_id, l.quantity, l.amount
+            "SELECT l.item_id, l.quantity,
+                    CASE WHEN l.base_amount <> 0 THEN l.base_amount ELSE l.amount END
                  FROM voucher_line l
                  JOIN voucher v ON v.id = l.voucher_id
                  JOIN item i ON i.id = l.item_id

@@ -383,6 +383,56 @@ fn insert(
     Ok(voucher)
 }
 
+/// The bill's own figures in rupees, which is what the voucher stores.
+///
+/// The shopkeeper types dollars, so the discount and the round-off are worked out in dollars
+/// -- and then the voucher keeps rupees, because `discount_paise` is read by the printed bill
+/// and by table 12 of the return, and both of those are rupee documents
+/// (docs/forex-scope.md, F2).
+fn adjust_in_rupees(totals: &Totals, plan: Option<&fx::Plan>) -> Result<Adjust> {
+    match plan {
+        Some(plan) => Ok(Adjust {
+            discount: plan.convert(totals.discount)?,
+            round_off: plan.convert(totals.round_off)?,
+        }),
+        None => Ok(Adjust {
+            discount: totals.discount,
+            round_off: totals.round_off,
+        }),
+    }
+}
+
+/// Value each item line in rupees, at the bill's one rate.
+///
+/// The line's own rate and amount stay exactly as the bill states them -- that is the invoice
+/// detail, and it is what the vouchers file carries and what the shop reads back -- and the
+/// rupees they become are kept beside them, because the shelf, the item ledger and every
+/// report are rupees. Converting each line on its own can leave a paisa over, and that paisa
+/// goes on the largest line so the lines add up to the rupee value of the goods to the paisa:
+/// a stock book that disagrees with the bill by a paisa is a stock book nobody trusts
+/// (docs/forex-scope.md, F1).
+fn value_lines_in_rupees(rows: &mut [stock::PreparedLine], plan: &fx::Plan) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mut converted: i64 = 0;
+    let mut stated: i64 = 0;
+    for row in rows.iter_mut() {
+        row.base_rate = plan.convert(row.rate)?;
+        row.base_amount = plan.convert(row.amount)?;
+        converted += row.base_amount;
+        stated += row.amount;
+    }
+    let gap = plan.convert(stated)? - converted;
+    if gap != 0 {
+        // The biggest line carries it: a paisa taken from a small line could empty it.
+        if let Some(biggest) = rows.iter_mut().max_by_key(|row| row.base_amount) {
+            biggest.base_amount += gap;
+        }
+    }
+    Ok(())
+}
+
 /// The rows of one voucher, written on whatever connection is handed in.
 ///
 /// Split out of [`insert`] so a caller that already holds a transaction -- the vouchers
@@ -456,13 +506,9 @@ fn insert_rows(
                      three, or none of them",
                 ));
             }
-            if !item_lines.is_empty() {
-                return Err(BookselfError::validation(format!(
-                    "a bill in {code} carries no item lines: the shelf is valued in rupees, and \
-                     one line cannot be in two currencies at once. Post the ledger legs only, or \
-                     bill in rupees."
-                )));
-            }
+            // The item lines are allowed, and valued below: a bill written in dollars can
+            // carry its invoice detail, and the shelf still moves in rupees
+            // (docs/forex-scope.md, m63b).
         }
         None => {
             if fx.rate_micro != 0 || fx.total != 0 {
@@ -559,9 +605,17 @@ fn insert_rows(
     }
 
     if !item_lines.is_empty() {
+        // One rate for the whole bill, applied line by line, and the paisa it leaves over
+        // folded into the biggest line (docs/forex-scope.md, F1).
+        let mut item_lines = item_lines.to_vec();
+        if let Some(code) = fx.currency {
+            let (_, plan) = fx_plan(conn, code, fx.rate_micro)?;
+            value_lines_in_rupees(&mut item_lines, &plan)?;
+        }
         let mut stmt = conn.prepare(
-            "INSERT INTO voucher_line (voucher_id, item_id, quantity, rate, amount, position)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO voucher_line
+                (voucher_id, item_id, quantity, rate, amount, base_rate, base_amount, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )?;
         for (position, line) in item_lines.iter().enumerate() {
             stmt.execute(params![
@@ -570,6 +624,8 @@ fn insert_rows(
                 line.quantity,
                 line.rate,
                 line.amount,
+                line.base_rate,
+                line.base_amount,
                 position as i64
             ])?;
         }
@@ -970,10 +1026,7 @@ fn sale_shared(
         input.number,
         &lines,
         &items.rows,
-        Adjust {
-            discount: totals.discount,
-            round_off: totals.round_off,
-        },
+        adjust_in_rupees(&totals, plan)?,
         None,
         fx,
     )?;
@@ -999,8 +1052,93 @@ pub fn purchase_with_items(
     purchase_shared(conn, company, input, item_lines, None, None)
 }
 
+/// A sale in another currency with the item lines that make up its value.
+///
+/// The lines are typed in the bill's own money -- what the invoice says -- and the rupees they
+/// are worth are written beside them, so the shelf moves in rupees while the bill keeps its
+/// own figures. The lines still have to add up to [`SaleInput::taxable`], in that money, to
+/// the paisa: the invoice detail and the ledger are the same bill, whichever money it is in.
+pub fn sale_with_items_in_currency(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    currency: &str,
+    rate_micro: i64,
+) -> Result<Posted> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    sale_shared(
+        conn,
+        company,
+        input,
+        item_lines,
+        Some(code.as_str()),
+        Some(&plan),
+    )
+}
+
+/// The purchase that mirrors it, with the same rules.
+pub fn purchase_with_items_in_currency(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    currency: &str,
+    rate_micro: i64,
+) -> Result<Posted> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    purchase_shared(
+        conn,
+        company,
+        input,
+        item_lines,
+        Some(code.as_str()),
+        Some(&plan),
+    )
+}
+
+/// A credit note in another currency, with the goods going back on the shelf.
+pub fn credit_note_with_items_in_currency(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    currency: &str,
+    rate_micro: i64,
+) -> Result<Posted> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    credit_note_shared(
+        conn,
+        company,
+        input,
+        item_lines,
+        Some(code.as_str()),
+        Some(&plan),
+    )
+}
+
+/// A debit note in another currency, with the goods coming off it.
+pub fn debit_note_with_items_in_currency(
+    conn: &Connection,
+    company: &Company,
+    input: &PurchaseInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    currency: &str,
+    rate_micro: i64,
+) -> Result<Posted> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    debit_note_shared(
+        conn,
+        company,
+        input,
+        item_lines,
+        Some(code.as_str()),
+        Some(&plan),
+    )
+}
+
 /// A purchase written in another currency, posted in rupees; the mirror of
-/// [`sale_in_currency`], with the same rules and the same refusal of item lines.
+/// [`sale_in_currency`].
 pub fn purchase_in_currency(
     conn: &Connection,
     company: &Company,
@@ -1127,10 +1265,7 @@ fn purchase_shared(
         input.number,
         &lines,
         &items.rows,
-        Adjust {
-            discount: totals.discount,
-            round_off: totals.round_off,
-        },
+        adjust_in_rupees(&totals, plan)?,
         None,
         fx,
     )?;
@@ -1288,10 +1423,7 @@ fn credit_note_shared(
         input.number,
         &lines,
         &items.rows,
-        Adjust {
-            discount: totals.discount,
-            round_off: totals.round_off,
-        },
+        adjust_in_rupees(&totals, plan)?,
         None,
         fx,
     )?;
@@ -1448,10 +1580,7 @@ fn debit_note_shared(
         input.number,
         &lines,
         &items.rows,
-        Adjust {
-            discount: totals.discount,
-            round_off: totals.round_off,
-        },
+        adjust_in_rupees(&totals, plan)?,
         None,
         fx,
     )?;

@@ -679,14 +679,9 @@ impl Entry {
             if let Err(error) = stock::prepare(conn, company, &lines, self.kind.flow()) {
                 return Preview::Refused(error.to_string());
             }
-            // The currency, and the one thing a foreign bill cannot carry -- in the words the
-            // post itself will use, so the window never shows a bill the books would refuse.
-            match self.foreign() {
-                Err(error) => return Preview::Refused(error.to_string()),
-                Ok(Some((code, _))) if !self.lines.is_empty() => {
-                    return Preview::Refused(self.foreign_with_lines(&code))
-                }
-                Ok(_) => {}
+            // A currency with no rate is refused while it is being typed, not at the post.
+            if let Err(error) = self.foreign() {
+                return Preview::Refused(error.to_string());
             }
         }
         let quoted = if self.kind.is_goods() {
@@ -770,14 +765,6 @@ impl Entry {
             Some((code, rate)) => voucher::quote_at_rate(conn, quoted, &code, rate),
             None => Ok(quoted),
         }
-    }
-
-    /// The one refusal a foreign bill makes, in the words the preview and the post both use.
-    fn foreign_with_lines(&self, code: &str) -> String {
-        format!(
-            "a bill in {code} carries no item lines: the shelf is valued in rupees, and one line \
-             cannot be in two currencies at once. Post the ledger legs only, or bill in rupees."
-        )
     }
 
     /// The currency this bill is written in, when it is not rupees, and the rate typed for it.
@@ -875,18 +862,12 @@ impl Entry {
         let date = optional(&self.date);
         let narration = self.narration.trim();
 
-        // A bill in another currency posts through the engine's foreign door, and that door
-        // carries no item lines: the shelf is valued in rupees, and one line cannot be in two
-        // currencies at once (docs/forex-scope.md). The engine's words, before anything is
-        // written, so the shop is never left guessing which half of the bill went in.
+        // A bill in another currency posts through the engine's foreign door, and it carries
+        // its item lines like any other bill: the lines are what the invoice says, in that
+        // money, and the shelf moves at the rupees they became (docs/forex-scope.md).
         if let Some((code, rate)) = self.foreign()? {
-            if !lines.is_empty() {
-                return Err(bookself_core::BookselfError::validation(
-                    self.foreign_with_lines(&code),
-                ));
-            }
             return match self.kind {
-                Kind::CreditNote => voucher::credit_note_in_currency(
+                Kind::CreditNote => voucher::credit_note_with_items_in_currency(
                     conn,
                     company,
                     &SaleInput {
@@ -900,10 +881,11 @@ impl Entry {
                         narration,
                         ..Default::default()
                     },
+                    &lines,
                     &code,
                     rate,
                 ),
-                Kind::DebitNote => voucher::debit_note_in_currency(
+                Kind::DebitNote => voucher::debit_note_with_items_in_currency(
                     conn,
                     company,
                     &PurchaseInput {
@@ -917,10 +899,11 @@ impl Entry {
                         narration,
                         ..Default::default()
                     },
+                    &lines,
                     &code,
                     rate,
                 ),
-                Kind::Purchase => voucher::purchase_in_currency(
+                Kind::Purchase => voucher::purchase_with_items_in_currency(
                     conn,
                     company,
                     &PurchaseInput {
@@ -934,10 +917,11 @@ impl Entry {
                         narration,
                         ..Default::default()
                     },
+                    &lines,
                     &code,
                     rate,
                 ),
-                _ => voucher::sale_in_currency(
+                _ => voucher::sale_with_items_in_currency(
                     conn,
                     company,
                     &SaleInput {
@@ -951,6 +935,7 @@ impl Entry {
                         narration,
                         ..Default::default()
                     },
+                    &lines,
                     &code,
                     rate,
                 ),
