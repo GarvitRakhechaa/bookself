@@ -72,15 +72,19 @@ jobs:
           cargo build --release --workspace --features bookself-app/gui
           --target ${{ matrix.target }} --locked
       - name: Package artifacts
+        # One file per platform, named after the artifact. Every release asset is a
+        # flattened basename, so a plain `cp` of the same-named binary from two
+        # platforms is a collision, not two assets: Linux and macOS both produce
+        # `bookself`, and both used to ship `Cargo.toml`. Rename at the source.
         shell: bash
         run: |
           mkdir -p out
-          ext=""
-          [[ "${{ matrix.os }}" == windows-* ]] && ext=".exe"
-          find target/${{ matrix.target }}/release -maxdepth 1 \( -name "bookself*" -o -name "libbookself_core*" \) \
-            -exec cp {} out/ \;
-          cp Cargo.toml out/ 2>/dev/null || true
-          cd out && ls -la
+          if [[ "${{ matrix.os }}" == windows-* ]]; then
+            cp "target/${{ matrix.target }}/release/bookself.exe" "out/${{ matrix.artifact }}.exe"
+          else
+            cp "target/${{ matrix.target }}/release/bookself" "out/${{ matrix.artifact }}"
+          fi
+          ls -la out
       - name: Installer (Windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -93,6 +97,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: out/
+          if-no-files-found: error
 
   # The Mac build is here because the code should stay honest on a third OS, not because the
   # release needs it. A cancelled macOS job used to take the publish job with it -- Release
@@ -121,13 +126,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          find target/aarch64-apple-darwin/release -maxdepth 1 \( -name "bookself*" -o -name "libbookself_core*" \) \
-            -exec cp {} out/ \;
-          cd out && ls -la
+          cp target/aarch64-apple-darwin/release/bookself out/bookself-macos-arm64
+          ls -la out
       - uses: actions/upload-artifact@v7
         with:
           name: bookself-macos-arm64
           path: out/
+          if-no-files-found: error
 
   github-release:
     name: Publish GitHub release
@@ -151,6 +156,13 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           awk -v v="$VERSION" 'index($0,"## ["v"]"){f=1} f&&/^## \[/&&!index($0,"["v"]"){exit} f' CHANGELOG.md > notes.md || true
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
+      - name: List the release assets
+        # Assets are flattened to their basename, so this is the list a collision
+        # would break. Print it before the upload rather than after the failure.
+        run: |
+          find artifacts -type f -printf '%f\n' | sort
+          test -n "$(find artifacts -type f -print -quit)"
+
       - name: Attach build provenance
         uses: actions/attest-build-provenance@v4
         with:
