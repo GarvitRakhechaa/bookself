@@ -18,12 +18,10 @@
 //! * **The Hindi switch.** The window refuses Hindi when it borrowed no Devanagari font
 //!   (`MsgLanguageNeedsFont`), so testing it here would test the machine, not the app.
 //!
-//! The next three tests, in the order they are worth writing:
+//! The next two tests, in the order they are worth writing:
 //!
-//! 1. the edit log names who posted -- seeded through the engine's own `users::sign_in` and
-//!    `voucher::post`, so it needs no typing in the window at all
-//! 2. a figure on the trial balance is a door, and Back returns
-//! 3. a receipt typed into the form is in the books (`voucher::count` on the same file) --
+//! 1. a figure on the trial balance is a door, and Back returns
+//! 2. a receipt typed into the form is in the books (`voucher::count` on the same file) --
 //!    last, because the form's fields are `text_edit_singleline` with their label beside them
 //!    in a grid: they carry no accessibility name of their own, so a test has to reach them by
 //!    draw order. Naming them is a small window change in its own right, worth doing *before*
@@ -34,6 +32,7 @@
 use bookself_app::gui::Books;
 use bookself_app::i18n::{Key, Lang};
 use bookself_core::users::{self, Role};
+use bookself_core::voucher::{self, JournalInput};
 use bookself_core::{company, db, CompanyOptions};
 use eframe::egui;
 use egui_kittest::kittest::Queryable;
@@ -302,5 +301,75 @@ fn the_owner_is_offered_the_button_only_an_owner_may_press() {
     assert!(
         shown(&harness, text(Key::ActionPeople)),
         "the owner must be offered the way into People"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the file remembers.
+// ---------------------------------------------------------------------------------------------
+
+/// The log names who wrote the line.
+///
+/// Nobody threads the poster down through the engine: `editlog::record` reads the name the
+/// sign-in left in the file. So this test signs in through the *window*, writes through the
+/// *engine* on the same file, and then asks the window what it makes of that. It also reaches
+/// the screen through the list of screens, which is the first time that list is asked for a
+/// name it knows rather than one it does not.
+#[test]
+fn the_edit_log_names_who_posted() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = path_in(&dir);
+    let conn = books_with_an_owner(&path, "Garvit", "1234");
+
+    let mut harness = window(&path);
+    sign_in(&mut harness, "1234");
+
+    // Cash and Capital are among the ledgers every company is opened with, so the engine
+    // needs no masters set up by hand to write one journal.
+    let books = company::get_single(&conn).expect("the company");
+    voucher::journal(
+        &conn,
+        &books,
+        &JournalInput {
+            debit: "Cash",
+            credit: "Capital",
+            amount: 500_000,
+            date: Some("2026-04-01"),
+            narration: "Opening capital",
+            number: None,
+        },
+    )
+    .expect("one journal, written by the engine");
+
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+    harness.run();
+    {
+        let field = harness
+            .get_all_by_role(egui::accesskit::Role::TextInput)
+            .next()
+            .expect("the list's box");
+        field.click();
+    }
+    harness.run();
+    harness.event(egui::Event::Text(text(Key::NavEditLog).to_string()));
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+
+    assert!(
+        !shown(&harness, text(Key::HeadingGoTo)),
+        "Enter on a name the list knows must open the screen and close the list"
+    );
+    assert!(
+        !shown(&harness, text(Key::MsgGoToNothing)),
+        "a screen that exists must not be answered with \"no screen by that name\""
+    );
+    assert!(
+        shown(&harness, text(Key::ColumnWho)),
+        "the edit log has a Who column; the screen behind the list has none"
+    );
+    assert!(
+        shown(&harness, "Garvit"),
+        "the line must carry the name of the person who was signed in when it was written"
     );
 }
