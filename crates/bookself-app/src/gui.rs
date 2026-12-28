@@ -686,10 +686,20 @@ impl Books {
             return;
         }
         self.lang = lang;
-        if let Some(conn) = self.conn.as_ref() {
-            let _ = db::meta_set(conn, LANG_KEY, lang.code());
-        }
-        self.status = lang.t(Key::MsgSettingsSaved).to_string();
+        // The window changes language whether or not the file takes the note, so the
+        // line under it has to say which of the two happened: "Settings saved" over a
+        // write that failed is the kind of sentence that makes a shopkeeper stop
+        // trusting the rest of them.
+        let saved = self
+            .conn
+            .as_ref()
+            .map(|conn| db::meta_set(conn, LANG_KEY, lang.code()).is_ok())
+            .unwrap_or(false);
+        self.status = if saved {
+            lang.t(Key::MsgSettingsSaved).to_string()
+        } else {
+            lang.t(Key::MsgLanguageNotSaved).to_string()
+        };
     }
 
     /// Keep the window size in `app_meta`, but not on every frame of a drag: one write
@@ -844,6 +854,8 @@ impl Books {
             .and_then(|value| value.trim().parse::<usize>().ok())
             .unwrap_or(backup::DEFAULT_KEEP)
             .max(1);
+        // Best effort: a rotation that fails leaves older copies on disk, which is the
+        // safe side of that mistake, and the backup itself was already written above.
         let _ = backup::rotate(&folder, keep);
     }
 
@@ -1598,16 +1610,25 @@ impl Books {
 
     /// Nobody is at the keyboard any more: the next write will say so.
     fn sign_out(&mut self) {
-        if let Some(conn) = self.conn.as_ref() {
-            let _ = users::sign_out(conn);
-        }
+        // Nobody is at the keyboard either way, but the file is the record the edit log
+        // reads: if it would not let go of the name, the window says so rather than
+        // leaving the next person to find a stranger still signed in on paper.
+        let written = self
+            .conn
+            .as_ref()
+            .map(|conn| users::sign_out(conn).is_ok())
+            .unwrap_or(true);
         self.session = None;
         self.people.open = false;
         self.login.name.clear();
         self.login.pin.clear();
         self.login.confirm.clear();
         self.login.outcome = None;
-        self.status = self.lang.t(Key::ActionSwitchUser).to_string();
+        self.status = if written {
+            self.lang.t(Key::ActionSwitchUser).to_string()
+        } else {
+            self.lang.t(Key::MsgSignOutNotSaved).to_string()
+        };
     }
 
     /// The people who may use this file. Only an owner may change any of it; anybody else who

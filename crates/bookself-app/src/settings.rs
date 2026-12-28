@@ -128,7 +128,15 @@ impl Settings {
         ui.label(lang.t(Key::MsgBackupSettingsNote));
 
         if let Some(path) = open {
-            open_folder(path.as_path());
+            self.outcome = match open_folder(path.as_path()) {
+                Ok(()) => None,
+                Err(error) => Some(format!(
+                    "{} {} ({})",
+                    lang.t(Key::MsgFolderNotOpened),
+                    path.display(),
+                    error
+                )),
+            };
         }
         if note {
             match diagnostics::note_now("Written from the settings screen as a test.") {
@@ -167,15 +175,20 @@ impl Default for Settings {
     }
 }
 
-/// Open a folder in the system file manager. Best effort: a machine without one
-/// simply gets nothing, and the path is still on screen to copy.
-pub fn open_folder(path: &Path) {
-    let _ = std::fs::create_dir_all(path);
+/// Open a folder in the system file manager. Best effort -- a machine without one
+/// has nothing to open with -- but not silent: the caller is told which half failed,
+/// because a button that does nothing is a button the shopkeeper presses again. The
+/// path is on screen either way, so it can still be copied.
+pub fn open_folder(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
     #[cfg(target_os = "windows")]
     let program = "explorer";
     #[cfg(target_os = "macos")]
     let program = "open";
     #[cfg(all(unix, not(target_os = "macos")))]
     let program = "xdg-open";
-    let _ = std::process::Command::new(program).arg(path).spawn();
+    std::process::Command::new(program)
+        .arg(path)
+        .spawn()
+        .map(|_| ())
 }
