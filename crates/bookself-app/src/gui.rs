@@ -138,7 +138,7 @@ impl Screen {
 /// Where the chosen language is remembered, beside the window size.
 const LANG_KEY: &str = "lang";
 
-struct Books {
+pub struct Books {
     lang: Lang,
     /// The Devanagari font the window borrowed from the machine, if it found one.
     font: Option<PathBuf>,
@@ -192,9 +192,13 @@ struct Books {
 }
 
 impl Books {
-    fn start(font: Option<PathBuf>) -> Self {
+    /// The window on a books file, without a frame and without asking the environment.
+    ///
+    /// `start` below is this with [`database_path`], so what `tests/window.rs` drives is
+    /// the same app the shop runs, not a stand-in for it: the harness only supplies the
+    /// context and the events.
+    pub fn open(path: PathBuf, font: Option<PathBuf>) -> Self {
         let lang = Lang::default();
-        let path = database_path();
         let mut books = Self {
             lang,
             font,
@@ -252,6 +256,12 @@ impl Books {
             Err(error) => books.status = error.to_string(),
         }
         books
+    }
+
+    /// The window the desktop binary runs: the same app, told where the books are by the
+    /// environment (`BOOKSELF_DB`, else the app data folder).
+    fn start(font: Option<PathBuf>) -> Self {
+        Self::open(database_path(), font)
     }
 
     /// Everything on screen is derived from the database, so a change just reloads.

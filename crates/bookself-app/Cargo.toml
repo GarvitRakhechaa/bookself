@@ -16,6 +16,11 @@ default = []
 # The window. Off by default: egui pulls in ~230 crates and the engine tests should
 # not have to build any of them. `cargo run -p bookself-app --features gui` turns it on.
 gui = ["dep:eframe"]
+# The window driven by a test, with no screen and no GPU: `egui_kittest` finds widgets
+# through the accessibility tree and clicks them. Off by default for the same reason as
+# `gui` -- it only exists for `tests/window.rs`, and `cargo test` on the engine should not
+# build egui at all. `cargo test --all-features` (what CI runs) turns it on.
+kittest = ["dep:egui_kittest", "gui"]
 
 [dependencies]
 # The engine. The app owns no accounting rule of its own: it collects input and
@@ -32,6 +37,9 @@ eframe = { version = "0.33", optional = true, default-features = false, features
     "wayland",
     "x11",
 ] }
+# The test harness for that window, behind `kittest`. `eframe` is the feature that lets
+# `Harness::new_eframe` drive the app the window actually runs, rather than a stand-in.
+egui_kittest = { version = "0.33", optional = true, features = ["eframe"] }
 
 [lib]
 name = "bookself_app"
@@ -45,3 +53,14 @@ required-features = ["gui"]
 [[bin]]
 name = "bookself-preview"
 path = "src/main.rs"
+
+# The window tests. Named here with `required-features` so a plain `cargo test` never
+# builds egui to run them.
+[[test]]
+name = "window"
+path = "tests/window.rs"
+required-features = ["kittest"]
+
+[dev-dependencies]
+# A throwaway books file per test. The same crate the engine's tests use.
+tempfile = "3"
