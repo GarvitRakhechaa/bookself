@@ -53,8 +53,10 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # The platforms the app is built and shipped for. macOS is not one of them -- it
+      # has its own job below, where it is allowed to fail.
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -68,6 +70,30 @@ jobs:
       - name: Run doc tests
         if: matrix.os == 'ubuntu-latest'
         run: cargo test --workspace --doc
+
+  # macOS is a courtesy platform, not a gate. GitHub's macOS runners are the ones that run
+  # out: a job that waits to be acquired and never is fails after fifteen minutes, which used
+  # to turn a whole run red for no reason of ours -- and on a tag it cancelled the release
+  # outright (v0.11.0, Release #16, "not acquired by Runner of type hosted"). So the leg now
+  # lives here: it runs on main and when asked for, it is allowed to fail, and `ci-success`
+  # does not wait for it. It stays *visible* -- a red macOS dot is still a red dot, and the
+  # day the app ships for the Mac, this job moves back up into the matrix above.
+  test-macos:
+    name: Test (macos-latest, not required)
+    if: github.event_name != 'pull_request'
+    continue-on-error: true
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --workspace --all-targets --all-features
+      - name: Run tests
+        run: cargo test --workspace --all-features
 
   build:
     name: Release build
@@ -121,6 +147,9 @@ jobs:
   ci-success:
     name: CI success
     if: always()
+    # `test-macos` is deliberately absent: a job this run does not depend on is a job that
+    # cannot make it red. (Job-level `continue-on-error` does NOT change `needs.*.result`,
+    # which is why the leg was moved out of the matrix rather than flagged inside it.)
     needs: [fmt, clippy, test, scripts, build]
     runs-on: ubuntu-latest
     steps:

@@ -58,9 +58,6 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: bookself-windows-x86_64
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: bookself-macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -97,6 +94,41 @@ jobs:
           name: ${{ matrix.artifact }}
           path: out/
 
+  # The Mac build is here because the code should stay honest on a third OS, not because the
+  # release needs it. A cancelled macOS job used to take the publish job with it -- Release
+  # #16 built Linux and Windows and then published nothing, because a runner was never handed
+  # out for macOS. Now the release depends on `build` alone; if this job does happen to land
+  # its artifact, the publish step below picks it up, and if it does not, the release goes out
+  # without it. rc-only, non-blocking, visible.
+  build-macos:
+    name: Build (macos-latest, not required)
+    needs: verify
+    continue-on-error: true
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release
+        run: >-
+          cargo build --release --workspace --features bookself-app/gui
+          --target aarch64-apple-darwin --locked
+      - name: Package artifacts
+        shell: bash
+        run: |
+          mkdir -p out
+          find target/aarch64-apple-darwin/release -maxdepth 1 \( -name "bookself*" -o -name "libbookself_core*" \) \
+            -exec cp {} out/ \;
+          cd out && ls -la
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bookself-macos-arm64
+          path: out/
+
   github-release:
     name: Publish GitHub release
     needs: build
@@ -108,6 +140,9 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v7
+      # No name and no pattern: this takes whatever the run produced. The Mac artifact is
+      # welcome when it is there and nobody is asked about it when it is not -- that is the
+      # whole difference between a courtesy platform and a shipped one.
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
