@@ -46,6 +46,8 @@ pub fn labels(lang: Lang) -> Labels<'static> {
         sgst: lang.t(Key::FieldSgst),
         igst: lang.t(Key::FieldIgst),
         total: lang.t(Key::RowGrandTotal),
+        billed_in: lang.t(Key::BillBilledIn),
+        at_rate: lang.t(Key::BillAtRate),
         in_words: lang.t(Key::RowInWords),
         check_before_printing: lang.t(Key::MsgCheckBeforePrinting),
         print: lang.t(Key::ActionPrintBill),
@@ -253,6 +255,7 @@ mod tests {
             tax_total: 0,
             total: 9_000,
             in_words: "Rupees Ninety Only".to_string(),
+            fx: None,
             intra_state: true,
             notes: vec!["this bill was never itemised".to_string()],
         }

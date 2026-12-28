@@ -200,8 +200,13 @@ fn day_book_csv(vouchers: &[Voucher]) -> String {
         "Debit",
         "Credit",
         "Narration",
+        "Currency",
     ]);
     for voucher in vouchers {
+        // A bill written in another currency says so in its own column, once per line: the
+        // figures beside it are rupees either way (docs/forex-scope.md, F2).
+        let currency = crate::fx::stamp(voucher.currency.as_deref(), voucher.fx_rate_micro)
+            .unwrap_or_default();
         for entry in &voucher.entries {
             let (debit, credit) = match entry.side {
                 Side::Debit => (money::format_plain(entry.amount), String::new()),
@@ -215,6 +220,7 @@ fn day_book_csv(vouchers: &[Voucher]) -> String {
                 &debit,
                 &credit,
                 &voucher.narration,
+                &currency,
             ]));
         }
     }

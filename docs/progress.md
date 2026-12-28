@@ -3,8 +3,8 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-28 · **tag:** `v0.9.0` · **tests:** 377 in the engine,
-+17 forex (the `cargo test` line decides)
+**Last updated:** 2026-12-29 · **tag:** `v0.9.0` · **tests:** 397 in the engine and 1 doc
+test after m63 (`cargo test` decides; m64 adds five)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -173,14 +173,15 @@ already posts it today, and names the patch when one is still needed.
       `voucher::replay` so the second install's books are the first install's books to the
       paisa. A cancelled voucher arrives cancelled with its reason; orders and challans are
       **reported and left behind**, because they hold no money (`docs/vouchers-file-scope.md`).
-- [ ] **Multi-currency (forex)** -- **engine done** (`docs/forex-scope.md`), the paper and the
+- [ ] **Multi-currency (forex)** -- **engine and paper done** (`docs/forex-scope.md`), the
       window still to come. Schema **v9**: a voucher carries the currency it was written in, the
       rate it was converted at and its own total, while its legs stay rupees -- which is why **no
-      report changed**. One rate per voucher, the rounding paisa to Round Off, a currency with no
-      rate refused, `fx::settle` booking the bank's difference to its own Exchange Difference
-      ledger, and one named refusal: a foreign bill carries no item lines yet. m64 prints both
-      figures and gives the day book its column; m65 puts the currency and the rate on the entry
-      form.
+      report changed a figure**. One rate per voucher, the rounding paisa to Round Off, a currency
+      with no rate refused, `fx::settle` booking the bank's difference to its own Exchange
+      Difference ledger, and one named refusal: a foreign bill carries no item lines yet. The
+      paper now prints both figures on all three sheets, the day book has a currency column, and a
+      test pins the return in rupees at the invoice's rate. m65 puts the currency and the rate on
+      the entry form, and the ledger statement gets the same column.
 - [x] **Recurring vouchers** -- **done**: schema **v8**, the engine (`recurring::post_due`
       posts through the entry form's own door, nothing posts by itself, a missed month posts
       once), eight engine tests, and the **Recurring** tab that shows the templates, posts

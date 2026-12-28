@@ -207,7 +207,9 @@ pub fn parse_rate(text: &str) -> Result<i64> {
 
 /// How many decimals were typed, which decides what the digits after the point are worth.
 fn fraction_digits(text: &str) -> usize {
-    text.split_once('.').map(|(_, fraction)| fraction.len()).unwrap_or(0)
+    text.split_once('.')
+        .map(|(_, fraction)| fraction.len())
+        .unwrap_or(0)
 }
 
 /// A rate as the shop typed it: `83_250_000` is `"83.25"`, `83_123_400` is `"83.1234"`.
@@ -310,6 +312,98 @@ pub fn plan(conn: &Connection, code: &str, rate_micro: i64) -> Result<Plan> {
     })
 }
 
+/// A bill's own figures, read back from the voucher for a paper or a report.
+///
+/// The legs of that voucher are rupees; this is what the bill says about itself, and the two
+/// are printed side by side rather than one of them being derived again (`docs/forex-scope.md`,
+/// F3). Nothing here converts anything: the rupees are already posted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foreign {
+    /// Three letters, upper case: `USD`.
+    pub code: String,
+    /// Hundredths per unit, from the currency table: 2 for dollars, 0 for yen.
+    pub decimals: u32,
+    /// Rupees per unit on the bill's date, in millionths: `83_250_000`.
+    pub rate_micro: i64,
+    /// The bill's total in its own hundredths.
+    pub total: i64,
+}
+
+impl Foreign {
+    /// The rate the way it was typed: `83.25`.
+    pub fn rate_text(&self) -> String {
+        rate_text(self.rate_micro)
+    }
+
+    /// The bill's own total in its own units, without a symbol: `118.00` for a hundred and
+    /// eighteen dollars, `12000` for twelve thousand yen. The code is printed beside it, which
+    /// is why there is no symbol here -- `$.` and `Rs` in one line is how a bill gets misread.
+    pub fn amount_text(&self) -> String {
+        if self.decimals == 0 {
+            return format!("{}", self.total);
+        }
+        let scale = 10_i64.pow(self.decimals);
+        format!(
+            "{}.{:0width$}",
+            self.total / scale,
+            (self.total % scale).abs(),
+            width = self.decimals as usize
+        )
+    }
+
+    /// `USD 118.00`: the code and the amount, as a report writes them in one cell.
+    pub fn label(&self) -> String {
+        format!("{} {}", self.code, self.amount_text())
+    }
+}
+
+/// The foreign figures a voucher carries, as a paper reads them back.
+///
+/// `None` for a rupee voucher, which is every voucher unless the shop said otherwise. A code
+/// that is no longer in the currency table prints with two decimals rather than failing the
+/// print: a shop that is printing a bill needs the bill more than it needs the lookup to work.
+pub fn foreign(
+    conn: &Connection,
+    currency: Option<&str>,
+    rate_micro: i64,
+    total: i64,
+) -> Option<Foreign> {
+    let code = currency?.trim();
+    if code.is_empty() || total <= 0 {
+        return None;
+    }
+    let decimals = get(conn, code)
+        .map(|currency| currency.decimals)
+        .unwrap_or(2);
+    Some(Foreign {
+        code: code.to_ascii_uppercase(),
+        decimals,
+        rate_micro,
+        total,
+    })
+}
+
+/// How a report writes a bill's currency in one cell: `USD @ 83.25`. `None` on a rupee voucher.
+///
+/// The bill's own *amount* is not here, on purpose: a report row is a ledger leg, and the amount
+/// beside it is the rupees that leg posted. The paper, which reads the currency table, prints
+/// both figures; a day book prints which currency the voucher was written in and at what rate,
+/// which is what a shop reads it for.
+pub fn stamp(currency: Option<&str>, rate_micro: i64) -> Option<String> {
+    let code = currency?.trim();
+    if code.is_empty() {
+        return None;
+    }
+    if rate_micro <= 0 {
+        return Some(code.to_ascii_uppercase());
+    }
+    Some(format!(
+        "{} @ {}",
+        code.to_ascii_uppercase(),
+        rate_text(rate_micro)
+    ))
+}
+
 /// What the shop says the bank paid, against the bill it paid for.
 #[derive(Debug, Clone)]
 pub struct Settlement<'a> {
@@ -368,7 +462,10 @@ pub fn settle(conn: &Connection, company: &Company, input: &Settlement<'_>) -> R
     }
     if !matches!(
         bill.voucher_type,
-        VoucherType::Sale | VoucherType::Purchase | VoucherType::CreditNote | VoucherType::DebitNote
+        VoucherType::Sale
+            | VoucherType::Purchase
+            | VoucherType::CreditNote
+            | VoucherType::DebitNote
     ) {
         return Err(BookselfError::validation(format!(
             "{} {} is not a bill: only a sale, a purchase, or a note against one is settled at a \
@@ -436,7 +533,11 @@ pub fn settle(conn: &Connection, company: &Company, input: &Settlement<'_>) -> R
             currency,
             bill.number,
             money::format_paise(difference.abs()),
-            if difference < 0 { "less than" } else { "more than" }
+            if difference < 0 {
+                "less than"
+            } else {
+                "more than"
+            }
         )
     } else {
         input.narration.trim().to_string()
@@ -489,8 +590,45 @@ mod tests {
         assert!(parse_rate("83.25.1").is_err());
         assert!(parse_rate("0").is_err());
         assert!(parse_rate("0.0000000").is_err());
-        assert!(parse_rate("83.1234567").is_err(), "seven decimals of a rupee");
+        assert!(
+            parse_rate("83.1234567").is_err(),
+            "seven decimals of a rupee"
+        );
         assert!(parse_rate("-83").is_err());
+    }
+
+    #[test]
+    fn an_amount_is_written_in_the_currencys_own_units() {
+        let dollars = Foreign {
+            code: "USD".to_string(),
+            decimals: 2,
+            rate_micro: 83_250_000,
+            total: 11_800,
+        };
+        assert_eq!(dollars.amount_text(), "118.00");
+        assert_eq!(dollars.label(), "USD 118.00");
+        assert_eq!(dollars.rate_text(), "83.25");
+
+        let yen = Foreign {
+            code: "JPY".to_string(),
+            decimals: 0,
+            rate_micro: 550_000,
+            total: 12_000,
+        };
+        assert_eq!(
+            yen.amount_text(),
+            "12000",
+            "a yen has no hundredths to print"
+        );
+        assert_eq!(yen.label(), "JPY 12000");
+    }
+
+    #[test]
+    fn a_report_cell_names_the_currency_and_its_rate() {
+        assert_eq!(stamp(None, 0), None);
+        assert_eq!(stamp(Some("   "), 83_250_000), None);
+        assert_eq!(stamp(Some("usd"), 83_250_000).unwrap(), "USD @ 83.25");
+        assert_eq!(stamp(Some("USD"), 0).unwrap(), "USD");
     }
 
     #[test]

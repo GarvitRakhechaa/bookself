@@ -590,7 +590,7 @@ fn day_book_table(ui: &mut egui::Ui, vouchers: &[bookself_core::Voucher], lang: 
         return;
     }
     egui::Grid::new("report-day-book")
-        .num_columns(5)
+        .num_columns(6)
         .striped(true)
         .spacing([12.0, 4.0])
         .show(ui, |ui| {
@@ -599,6 +599,7 @@ fn day_book_table(ui: &mut egui::Ui, vouchers: &[bookself_core::Voucher], lang: 
             ui.strong(lang.t(Key::ColumnType));
             ui.strong(lang.t(Key::ColumnNarration));
             ui.strong(lang.t(Key::ColumnAmount));
+            ui.strong(lang.t(Key::ColumnCurrency));
             ui.end_row();
 
             for voucher in vouchers {
@@ -607,6 +608,12 @@ fn day_book_table(ui: &mut egui::Ui, vouchers: &[bookself_core::Voucher], lang: 
                 ui.label(type_label(voucher.voucher_type, lang));
                 ui.label(voucher.narration.as_str());
                 ui.monospace(money::format_amount(voucher.total()));
+                // A bill written in another currency says which and at what rate; the amount
+                // beside it is the rupees it posted. A rupee voucher leaves the cell empty.
+                ui.label(
+                    bookself_core::fx::stamp(voucher.currency.as_deref(), voucher.fx_rate_micro)
+                        .unwrap_or_default(),
+                );
                 ui.end_row();
             }
         });

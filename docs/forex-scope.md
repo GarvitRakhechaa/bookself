@@ -24,7 +24,8 @@ every voucher in the file, foreign or not.
 
 **F3 — The paper carries both.** An export invoice prints the goods in the bill's currency, the
 rate, and the rupee equivalent, because the customer pays dollars and the shop files rupees.
-*(The printing is m64; the engine keeps the three figures the paper needs.)*
+*(Shipped in m64: one line under the total on the A4 sheet, the 58 mm roll and the text copy --
+`Billed in USD 118.00 at 83.25 = Rs 9,823.50`.)*
 
 **F4 — A settlement difference is its own account, not a rounding error.** When the customer pays
 USD 1,000 three weeks later at a different rate, the bank credits a different rupee figure. The
@@ -96,9 +97,10 @@ earned.
 | Thing | Change |
 |---|---|
 | Trial balance, P&L, balance sheet, ratios, cash and funds flow | **none** -- they read base paise (F2) |
-| Day book, ledger statement | one extra column: the bill's own amount, when there is one (m64) |
-| Bill (A4, roll, text) | foreign amount + rate + rupee equivalent (F3, m64) |
-| GSTR-1 / GSTR-3B | **rupees at the invoice's rate** -- the portal wants rupees, and the invoice's rate is the one that was charged (m64) |
+| Day book | one extra column, `USD @ 83.25`, in the window and in the CSV (m64). The *amount* beside it is the rupees that leg posted -- a day-book row is a ledger leg, not a bill |
+| Ledger statement | the same column (m65) |
+| Bill (A4, roll, text) | foreign amount + rate + rupee equivalent (F3, **m64**) |
+| GSTR-1 / GSTR-3B | **rupees at the invoice's rate**, and nothing to change: the legs were always rupees. m64 added the test that pins it -- 100 dollars of goods and 18 of tax at 83.25 file as 8,325.00 and 1,498.50 |
 | Recurring vouchers | engine-level: a template has no currency yet; the same rules will apply when it does |
 | Exchange Difference | its own ledger, so its own line in the trial balance and the P&L, with no new report |
 
@@ -124,5 +126,5 @@ currency lives on the voucher, which is where the rate lives too.
 | Patch | What | State |
 |---|---|---|
 | **m63** | schema v9, the seeded `currency` table, `fx::*`, the four `*_in_currency` posters, Round Off residual, `fx::settle` + Exchange Difference, the vouchers file's three fields. **Engine only**; no report number moves. 20 tests. | this patch |
-| **m64** | The readers: the paper with both figures, the day book and ledger statement column, GSTR-1 in rupees at the invoice rate. | next |
-| **m65** | The window: currency + rate on the entry form, the shop's currency on the setup screen, a forex gain/loss line on the dashboard. | after that |
+| **m64** | The readers: the paper with both figures (A4, roll, text), the day book column, the GSTR-1 pin. 5 tests. | this patch |
+| **m65** | The window: currency + rate on the entry form, the shop's currency on the setup screen, a forex gain/loss line on the dashboard, and the ledger statement's column. | next |

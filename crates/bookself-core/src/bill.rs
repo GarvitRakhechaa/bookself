@@ -125,6 +125,11 @@ pub struct Bill {
     pub total: i64,
     /// The total in words, the way an Indian bill ends.
     pub in_words: String,
+    /// The currency the bill was **written** in, when it was not rupees: which one, at what
+    /// rate, and the customer's own total. `None` on a rupee bill. `total` above is the rupees
+    /// that were posted either way, so the paper can say both without recomputing the second
+    /// (docs/forex-scope.md, F3).
+    pub fx: Option<crate::fx::Foreign>,
     /// True when CGST + SGST are charged instead of IGST.
     pub intra_state: bool,
     /// Everything the paper should confess to: a missing GSTIN, lines with no HSN, an
@@ -276,6 +281,15 @@ impl Bill {
             }
         }
 
+        // What the bill was written in, read beside the rupees it posted. A cancelled or
+        // rupee voucher has none, and neither has one written before this column existed.
+        let fx = crate::fx::foreign(
+            conn,
+            voucher.currency.as_deref(),
+            voucher.fx_rate_micro,
+            voucher.fx_total,
+        );
+
         Ok(Self {
             seller,
             buyer,
@@ -293,6 +307,7 @@ impl Bill {
             tax_total,
             total,
             in_words: money::words(total),
+            fx,
             intra_state: igst == 0,
             notes,
         })

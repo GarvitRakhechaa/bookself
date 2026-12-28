@@ -52,6 +52,10 @@ pub struct Labels<'a> {
     pub sgst: &'a str,
     pub igst: &'a str,
     pub total: &'a str,
+    /// "Billed in": what a foreign bill says before its currency, its amount and its rate.
+    pub billed_in: &'a str,
+    /// "at": the word between the bill's own amount and the rate it was converted at.
+    pub at_rate: &'a str,
     pub in_words: &'a str,
     pub check_before_printing: &'a str,
     pub print: &'a str,
@@ -85,6 +89,8 @@ impl Labels<'_> {
             sgst: "SGST",
             igst: "IGST",
             total: "Total",
+            billed_in: "Billed in",
+            at_rate: "at",
             in_words: "In words",
             check_before_printing: "Check before printing",
             print: "Print this bill",
@@ -287,6 +293,11 @@ pub fn to_text(bill: &Bill, labels: &Labels) -> String {
         &mut out,
         &amount_row(TEXT_WIDTH, labels.total, &text_amount(bill.total)),
     );
+    if let Some(line) = foreign_line(bill, labels, &text_amount(bill.total)) {
+        for wrapped in wrap(&line, TEXT_WIDTH) {
+            push_line(&mut out, &wrapped);
+        }
+    }
     push_line(&mut out, &rule(TEXT_WIDTH));
 
     for wrapped in wrap(
@@ -508,6 +519,10 @@ pub fn to_html(bill: &Bill, labels: &Labels) -> String {
     ));
     html.push_str("</table>\n");
 
+    if let Some(line) = foreign_line(bill, labels, &money::format_paise(bill.total)) {
+        html.push_str(&format!("<div class=\"fx\">{}</div>\n", escape(&line)));
+    }
+
     html.push_str(&format!(
         "<div class=\"words\">{}: {}</div>\n",
         escape(labels.in_words),
@@ -539,6 +554,24 @@ pub fn to_html(bill: &Bill, labels: &Labels) -> String {
 
     html.push_str("</div>\n</body>\n</html>\n");
     html
+}
+
+/// What the bill was written in, when it was not rupees: the one line every paper carries.
+///
+/// `Billed in USD 118.00 at 83.25 = 9823.50` -- what the customer owes, what one unit was worth,
+/// and the rupees that were posted. That last figure is the same as the total above it, which is
+/// the whole point: the paper says both and the books hold one (`docs/forex-scope.md`, F3).
+fn foreign_line(bill: &Bill, labels: &Labels, rupees: &str) -> Option<String> {
+    let foreign = bill.fx.as_ref()?;
+    Some(format!(
+        "{} {} {} {} {} = {}",
+        labels.billed_in,
+        foreign.code,
+        foreign.amount_text(),
+        labels.at_rate,
+        foreign.rate_text(),
+        rupees
+    ))
 }
 
 /// A missing value prints as a dash, not as a blank a shopkeeper might read as zero.
@@ -723,6 +756,12 @@ pub fn to_thermal(bill: &Bill, labels: &Labels) -> String {
         escape(labels.total),
         escape(&money::format_paise(bill.total))
     ));
+    if let Some(line) = foreign_line(bill, labels, &money::format_paise(bill.total)) {
+        html.push_str(&format!(
+            "<div class=\"small fx\">{}</div>\n",
+            escape(&line)
+        ));
+    }
 
     html.push_str(&format!(
         "<div class=\"small words\">{}: {}</div>\n",
@@ -757,6 +796,7 @@ body { margin: 0; padding: 2mm; font-family: "Consolas", "Courier New", monospac
 .row { display: flex; justify-content: space-between; gap: 2mm; }
 .row.total { font-weight: 700; }
 .words { margin-top: 1.5mm; }
+.fx { margin-top: 1mm; font-weight: 600; }
 .footer { margin-top: 1.5mm; white-space: pre-line; }
 button { margin-top: 3mm; width: 100%; padding: 1.5mm; font-size: 10px; border: 1px solid #000; background: #000; color: #fff; }
 @media print { .no-print { display: none !important; } }
@@ -889,6 +929,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .totals td { border: none; padding: 1mm 2mm; }
 .totals .tax-head td { color: #555; font-size: 11px; }
 .totals .rule td { border-top: 1px solid #111; padding-top: 1.5mm; }
+.fx { margin-top: 2mm; font-weight: 600; }
 .words { margin-top: 3mm; font-style: italic; }
 .footer { margin-top: 6mm; border-top: 1px dashed #999; padding-top: 2mm; white-space: pre-line; }
 .notes { margin-top: 6mm; padding: 2mm 3mm; border: 1px solid #b06000; background: #fff8ec; font-size: 11px; }
@@ -940,6 +981,7 @@ mod tests {
             tax_total: 0,
             total: 0,
             in_words: String::new(),
+            fx: None,
             intra_state: true,
             notes: Vec::new(),
         };

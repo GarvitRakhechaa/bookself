@@ -285,6 +285,8 @@ fn hindi_labels() -> Labels<'static> {
         sgst: "एसजीएसटी",
         igst: "आईजीएसटी",
         total: "कुल",
+        billed_in: "बिल इस मुद्रा में",
+        at_rate: "दर",
         in_words: "शब्दों में",
         check_before_printing: "छापने से पहले देख लें",
         print: "यह बिल छापें",

@@ -8,6 +8,18 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **The paper says both figures.** A bill written in another currency now prints what the
+  customer owes and the rupees the books hold, on all three papers (A4 sheet, 58 mm roll, text
+  copy): one line under the total -- *"Billed in USD 118.00 at 83.25 = Rs 9,823.50"* -- because a
+  bill that shows only one of the two is a bill somebody has to re-type. The line is printed from
+  the figures on the voucher, so it says what the first print said; a rupee bill prints nothing
+  extra. The **day book** gained a currency column (`USD @ 83.25`) in the window and in its CSV,
+  and the GSTR-1 owes nothing to the foreign work at all -- it is already in rupees at the
+  invoice's rate, which is now pinned by a test rather than by a promise: 100 dollars of goods
+  and 18 of tax at 83.25 file as 8,325.00 and 1,498.50. `bill::Bill` carries the currency it was
+  written in (`fx`), so the two figures travel together to every paper. Two labels are new in
+  both languages (*Billed in*, *at*), and so is *Currency*.
+
 - **A bill in dollars, and the rupees it becomes.** A shop that exports bills in USD and files in
   rupees, and until now Bookself had one currency everywhere. A voucher carries the currency it was
   **written** in, the rate it was converted at, and its own total -- `currency`, `fx_rate_micro`

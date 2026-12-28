@@ -65,7 +65,10 @@ fn day_book_csv_has_one_row_per_entry_line() {
     let csv = Report::DayBook(day).to_csv();
     let lines: Vec<&str> = csv.lines().collect();
 
-    assert_eq!(lines[0], "Date,Voucher,Type,Ledger,Debit,Credit,Narration");
+    assert_eq!(
+        lines[0],
+        "Date,Voucher,Type,Ledger,Debit,Credit,Narration,Currency"
+    );
     assert_eq!(lines.len(), entry_lines + 1, "header + every entry line");
     assert!(entry_lines > vouchers, "the demo has multi-line vouchers");
 
