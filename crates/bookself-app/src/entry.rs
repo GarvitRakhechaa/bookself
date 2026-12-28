@@ -409,15 +409,22 @@ impl Entry {
                     ui.end_row();
 
                     ui.label(lang.t(Key::FieldGstRate));
-                    let rate_text = format!("{} %", self.rate_bp / 100);
+                    // The engine's own list, never a copy of it. This was a second list --
+                    // 0, 5, 12, 18, 28 -- which quietly dropped the two slabs a jeweller
+                    // lives on: 0.25% on cut gems and 3% on gold. The item master accepted
+                    // them and this form could not say them, so a 3% item posted against an
+                    // 18% bill with nothing but a printed note saying one of the two was
+                    // wrong. The label goes through `rate_text` for the same reason: a
+                    // quarter of a percent is not 0%.
+                    let rate_text = format!("{} %", money::rate_text(self.rate_bp));
                     egui::ComboBox::from_id_salt("entry-rate")
                         .selected_text(rate_text)
                         .show_ui(ui, |ui| {
-                            for percent in [0_i64, 5, 12, 18, 28] {
+                            for slab in voucher::GST_RATES_BP {
                                 ui.selectable_value(
                                     &mut self.rate_bp,
-                                    percent * 100,
-                                    format!("{percent} %"),
+                                    slab,
+                                    format!("{} %", money::rate_text(slab)),
                                 );
                             }
                         });

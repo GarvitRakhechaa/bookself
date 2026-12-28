@@ -158,6 +158,9 @@ fn totals_of(gross: i64, discount: &Discount, gst_rate_bp: i64, round_off: bool)
             crate::money::format_amount(gross)
         )));
     }
+    // The door every bill's rate comes through: sale, purchase, both notes and the
+    // window's own preview all reach the arithmetic here and nowhere else.
+    let gst_rate_bp = checked_gst_rate(gst_rate_bp)?;
     let tax = tax_for(taxable, gst_rate_bp);
     let exact = taxable + tax;
     let total = if round_off {
@@ -737,6 +740,37 @@ fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
 /// One list, three users: [`tax_for`] rounds with it, the item master refuses a rate that
 /// is not on it, and `gstr1::rate_for` recovers the rate that was charged by trying them.
 pub const GST_RATES_BP: [i64; 7] = [0, 25, 300, 500, 1200, 1800, 2800];
+
+/// The slabs above as a shop reads them: `0%, 0.25%, 3%, 5%, 12%, 18%, 28%`.
+fn slab_list() -> String {
+    GST_RATES_BP
+        .iter()
+        .map(|bp| format!("{}%", crate::money::rate_text(*bp)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The rate a bill may be posted at, or a refusal that names the slabs.
+///
+/// The list above now has four readers: [`tax_for`] rounds with it, the item master
+/// refuses against it, `gstr1::rate_for` recovers the charge from it, and this is the
+/// door a voucher's own rate goes through. Without it a bill could be posted at a rate
+/// the app does not offer at all, and two silences followed: `1700` posted a 17% bill
+/// whose return the portal will not take, and a negative rate -- a typo, `-1800` --
+/// posted a bill with **no tax lines at all**, because [`tax_for`] reads a rate at or
+/// below zero as "no tax". A refusal is the only honest answer to both: a rate the app
+/// cannot file is not a rounding argument, and a tax-free bill nobody asked for is the
+/// kind of figure an accountant finds a year later.
+pub fn checked_gst_rate(rate_bp: i64) -> Result<i64> {
+    if GST_RATES_BP.contains(&rate_bp) {
+        return Ok(rate_bp);
+    }
+    Err(BookselfError::validation(format!(
+        "{} is not a GST rate this app posts at. Use one of: {}",
+        crate::money::rate_text(rate_bp),
+        slab_list()
+    )))
+}
 
 pub fn tax_for(taxable: i64, rate_bp: i64) -> i64 {
     if taxable <= 0 || rate_bp <= 0 {

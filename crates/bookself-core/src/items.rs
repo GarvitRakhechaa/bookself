@@ -19,7 +19,6 @@ use crate::db;
 use crate::editlog;
 use crate::error::{BookselfError, Result};
 use crate::models::Item;
-use crate::voucher::GST_RATES_BP;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 const ITEM_SELECT: &str = "
@@ -459,18 +458,9 @@ fn checked_hsn(hsn: Option<&str>) -> Result<Option<String>> {
 }
 
 fn checked_rate(rate_bp: i64) -> Result<i64> {
-    if GST_RATES_BP.contains(&rate_bp) {
-        return Ok(rate_bp);
-    }
-    let known = GST_RATES_BP
-        .iter()
-        .map(|bp| format!("{}%", crate::money::rate_text(*bp)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    Err(BookselfError::validation(format!(
-        "{} is not a GST rate this app posts at. Use one of: {known}",
-        crate::money::rate_text(rate_bp)
-    )))
+    // The same rule and the same sentence as a bill's: it lives with the list it refuses
+    // against, so the item master and the voucher cannot drift apart.
+    crate::voucher::checked_gst_rate(rate_bp)
 }
 
 fn checked_quantity(quantity: i64) -> Result<i64> {
@@ -591,7 +581,7 @@ mod tests {
     #[test]
     fn the_gst_rate_must_be_one_of_the_slabs() {
         let books = books();
-        for good in GST_RATES_BP {
+        for good in crate::voucher::GST_RATES_BP {
             let name = format!("Item {good}");
             let mut input = NewItem::new(&name);
             input.gst_rate_bp = good;

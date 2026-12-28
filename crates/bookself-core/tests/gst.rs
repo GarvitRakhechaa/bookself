@@ -23,6 +23,67 @@ fn debit_for(v: &bookself_core::models::Voucher, ledger: &str) -> i64 {
 }
 
 #[test]
+fn a_rate_this_app_does_not_post_at_is_refused() {
+    let f = fixture();
+
+    // A rate the item master would refuse is refused here too: 17% posts fine and files
+    // as a return the portal will not take.
+    let odd = voucher::sale(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 100_000,
+            gst_rate_bp: 1700,
+            date: Some(FY_START),
+            ..Default::default()
+        },
+    )
+    .expect_err("17% is not a slab");
+    assert!(odd.to_string().contains("not a GST rate"), "{odd}");
+
+    // A negative rate is the quiet one: `tax_for` reads it as "no tax", so before this
+    // check a typo posted a bill with no GST lines at all.
+    let negative = voucher::sale(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 100_000,
+            gst_rate_bp: -1800,
+            date: Some(FY_START),
+            ..Default::default()
+        },
+    )
+    .expect_err("-18% is not a slab");
+    assert!(
+        negative.to_string().contains("not a GST rate"),
+        "{negative}"
+    );
+
+    // Nothing was written by either refusal, and the two slabs the bill form could not
+    // say before -- 0.25% and 3% -- still post.
+    assert_eq!(voucher::count(&f.conn, f.company.id).unwrap(), 0);
+    for slab in [25_i64, 300] {
+        let posted = voucher::sale(
+            &f.conn,
+            &f.company,
+            &SaleInput {
+                party: "Ram Traders",
+                taxable: 100_000,
+                gst_rate_bp: slab,
+                date: Some(FY_START),
+                ..Default::default()
+            },
+        )
+        .unwrap_or_else(|error| panic!("{slab} bp should post: {error}"));
+        let tax = voucher::tax_for(100_000, slab);
+        assert!(tax > 0, "{slab} bp must charge something");
+        assert_eq!(debit_for(&posted.voucher, "Ram Traders"), 100_000 + tax);
+    }
+}
+
+#[test]
 fn five_percent_rate_is_supported() {
     let f = fixture();
     let posted = voucher::sale(

@@ -157,7 +157,10 @@ pub fn create(conn: &Connection, company: &Company, input: &NewRecurring<'_>) ->
     let rate_bp = if needs_two_legs(input.voucher_type) {
         0
     } else {
-        input.rate_bp
+        // Refused here rather than at every later post: a template holding a rate the app
+        // does not post at would be saved today and refuse itself on the day it falls due,
+        // which is the worst moment to hear about it.
+        crate::voucher::checked_gst_rate(input.rate_bp)?
     };
 
     conn.execute(
