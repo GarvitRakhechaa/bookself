@@ -3,8 +3,8 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-29 · **tag:** `v0.9.0` · **tests:** 402 in the engine and 1 doc
-test after m64 (`cargo test` decides; m65 three, m66 two, m63b three, m67 eleven, m68 eleven, m69 fourteen, m70 eleven, m71 fifteen)
+**Last updated:** 2026-12-28 · **tag:** `v0.10.0` · **tests:** 590 with the window and 551
+without (`cargo test` decides: engine 392, core unit 114, app 73 + 10, 1 doc test)
 
 ```
 MVP      [##########] 11 / 11   done

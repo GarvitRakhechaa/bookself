@@ -7,6 +7,25 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.10.0] - 2026-12-28
+
+The release where the app started showing its own work. Everything Bookself could already do
+it can now put on a screen a shopkeeper reads: a **register for every voucher type**, a
+**statistics** page that counts what the shop wrote and which day was the busiest, **outstanding
+/ ageing** that says what is owed and how long it has been owed, the **doctor's seven
+exceptions** for a file that has gone wrong, **clarification** marks for paper that has been
+checked, and the **chart of accounts** as a tree that folds. A **figure is now a door**: press
+it and you are standing inside the thing it counted, with the way back kept. There is a **key
+map** with a chord for every screen and **SmartFind**, one box that finds a party, a bill, a
+number, a date or an amount. Bills written in **dollars** are typed in the window, posted in
+rupees, printed with both figures and settled with the exchange difference booked; the rent and
+the milk bill can **come round again** by themselves; masters and vouchers **leave and come back**
+through a file; every table remembers the columns the shopkeeper put where he wanted them; and
+the app can now say **who** is at the keyboard -- an owner, and the hands at the counter, each
+with a PIN, with the log carrying the name. Schema **v13**. **590 tests.**
+
 ### Added
 - **People: who is at the keyboard, and what they may do.** One books file is one shop, and a
   shop is more than one person -- the owner, the muneem who posts the bills, the hand at the
@@ -410,6 +429,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   code does, and a new section says plainly what is actually left: vouchers as a document,
   a group vouchers register, a reversing journal, and the one item that waits on a decision
   (invoice import from a photograph).
+
+### Upgrading
+A books file from `0.9.0` -- or from any release before it -- opens unchanged and is carried
+forward the next time it is opened, on its own: schema **v13** adds the people, the name on
+every log line, and each earlier release's columns along the way, with no voucher retyped, no
+figure restated and nothing taken away. The lines already in the edit log carry **no name**,
+and show a dash rather than borrowing one: nobody wrote down who it was. A shop that wants the
+log to name its people from here on signs in -- the first person on a file becomes the
+**owner**, and an owner may add the rest. Back up first, as always: **Safety -> Back up now**
+writes a copy that the restore knows how to find.
 
 ## [0.9.0] - 2026-12-27
 
@@ -966,7 +995,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.10.0
 [0.9.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.9.0
 [0.8.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.8.0
 [0.7.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.7.0

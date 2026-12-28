@@ -2,7 +2,7 @@
 
 What TallyPrime shows in its Gateway, what Bookself already does, and what each missing
 item actually costs. Written for deciding what to build next, not for marketing -- and
-**re-read against the code on 2026-12-27, at 0.9.0**, because a table that flatters the app
+**re-read against the code on 2026-12-28, at 0.10.0**, because a table that flatters the app
 is worse than no table.
 
 Status key: **have** (works today) · **cheap** (a view over data we already have) ·
