@@ -25,6 +25,8 @@ pub enum Target {
     Item(String),
     /// One day -- the vouchers behind a closing balance.
     Day(String),
+    /// One group -- every voucher whose legs landed on it or anywhere under it.
+    Group(String),
 }
 
 impl Target {
@@ -34,6 +36,7 @@ impl Target {
             Self::Ledger(_) => ReportKind::LedgerStatement,
             Self::Item(_) => ReportKind::ItemLedger,
             Self::Day(_) => ReportKind::DayBook,
+            Self::Group(_) => ReportKind::GroupVouchers,
         }
     }
 }
@@ -62,6 +65,8 @@ pub struct Place {
     pub ledger: String,
     /// Only the item ledger uses this.
     pub item: String,
+    /// Only group vouchers uses this: the branch of the chart being read.
+    pub group: String,
 }
 
 impl Place {
@@ -72,6 +77,7 @@ impl Place {
             to: String::new(),
             ledger: String::new(),
             item: String::new(),
+            group: String::new(),
         }
     }
 
@@ -109,6 +115,14 @@ impl Place {
                 next.from = date.to_string();
                 next.to = date.to_string();
             }
+            Target::Group(name) => {
+                let name = name.trim();
+                if name.is_empty() {
+                    return None;
+                }
+                next.kind = ReportKind::GroupVouchers;
+                next.group = name.to_string();
+            }
         }
         Some(next)
     }
@@ -118,6 +132,7 @@ impl Place {
         let narrowed = match self.kind {
             ReportKind::LedgerStatement => self.ledger.as_str(),
             ReportKind::ItemLedger => self.item.as_str(),
+            ReportKind::GroupVouchers => self.group.as_str(),
             ReportKind::DayBook => self.to.as_str(),
             _ => "",
         };
@@ -192,6 +207,7 @@ mod tests {
             to: "2026-12-31".to_string(),
             ledger: String::new(),
             item: String::new(),
+            group: String::new(),
         }
     }
 
@@ -260,6 +276,39 @@ mod tests {
         );
         assert_eq!(trial_balance().drilled(Target::Item(String::new())), None);
         assert_eq!(trial_balance().drilled(Target::Day("".to_string())), None);
+    }
+
+    #[test]
+    fn a_group_row_opens_every_voucher_that_touched_it() {
+        let next = trial_balance()
+            .drilled(Target::Group("Current Assets".to_string()))
+            .expect("a place");
+        assert_eq!(next.kind, ReportKind::GroupVouchers);
+        assert_eq!(next.group, "Current Assets");
+        assert_eq!(next.narrowed_to(), Some("Current Assets"));
+    }
+
+    #[test]
+    fn a_drill_into_a_group_drops_the_ledger_it_was_read_from() {
+        let statement = trial_balance()
+            .drilled(Target::Ledger("Cash".to_string()))
+            .expect("a place");
+        let group = statement
+            .drilled(Target::Group("Current Assets".to_string()))
+            .expect("a place");
+        assert!(
+            group.ledger.is_empty(),
+            "a ledger name left behind would be read by the wrong report"
+        );
+        assert!(!group.group.is_empty(), "the group is what it is about");
+    }
+
+    #[test]
+    fn a_group_with_no_name_opens_nothing() {
+        assert_eq!(
+            trial_balance().drilled(Target::Group("   ".to_string())),
+            None
+        );
     }
 
     #[test]

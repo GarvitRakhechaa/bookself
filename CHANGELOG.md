@@ -7,6 +7,30 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Group vouchers: every voucher that touched a branch of the chart.** A register answers *what
+  is in the sale book*; this answers the other half of the question a shopkeeper asks while he is
+  reading the chart -- *what has been written against this group* -- and a group is not an
+  account, it is a **branch**: **Sundry Debtors** holds Ram Traders today and three more parties
+  tomorrow, and **Current Assets** holds that plus the cash box and the bank. So the report counts
+  a group **and everything under it** (`reports::group_vouchers`, `GROUP_VOUCHERS_NAME`), and it
+  is a **report kind** (`group_vouchers`), not a screen, because that is where it gets its date
+  window, its CSV and JSON, and the press on a voucher number that opens the day the voucher was
+  written on for free -- the path m77 and m78 built, so there is one seam and not two. Three rules
+  it reads out loud: a voucher is on the list **once** however many of its legs landed on the
+  branch (the contra that moved cash into the bank is one line, not two, and its money is counted
+  once); a **cancelled voucher stays on the list, struck through and out of the total**, which is
+  the register's rule because this is a register asked of a group; and a document -- an order or a
+  challan -- posts no legs at all, so **no group holds it**, the same reason it is on no trial
+  balance. The header says what the branch is -- the group, its nature, and how many ledgers hang
+  under how many groups -- and the window never moves that half, because a master is not dated.
+  The **trial balance's group column is now a door**: press a group and you are standing in the
+  vouchers behind that heading, one level above the ledger name beside it, with Back kept. No
+  schema change. Nine engine tests -- the branch and its children, the voucher counted once, the
+  void on the list and out of the total, a leaf group, a group nobody has posted to, the window
+  against the masters, the two refusals, a document on no group, and the seam through
+  `export::build` to the CSV, the JSON and the file name -- and three in `drill.rs` for the press.
+
 ### Fixed
 - **The linter and the desk were using different compilers.** `rust-toolchain.toml` pins
   **1.89**, and every machine that opens this repository uses it -- but CI asked

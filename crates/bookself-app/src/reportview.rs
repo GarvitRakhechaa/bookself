@@ -24,8 +24,9 @@ use crate::vouchers::type_label;
 use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
-    BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement, Outstanding,
-    ProfitAndLoss, RatioUnit, Ratios, Register, Statistics, StockSummary, TrialBalance,
+    BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger, LedgerStatement,
+    Outstanding, ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow, Statistics, StockSummary,
+    TrialBalance,
 };
 use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
@@ -277,6 +278,39 @@ impl ReportView {
             });
         }
 
+        if self.place.kind == ReportKind::GroupVouchers {
+            let choices = self.group_choices(conn, company);
+            ui.horizontal(|ui| {
+                ui.label(lang.t(Key::ColumnGroup));
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.place.group)
+                            .hint_text(lang.t(Key::HintGroupName))
+                            .desired_width(240.0),
+                    )
+                    .changed()
+                {
+                    self.dirty = true;
+                }
+                egui::ComboBox::from_id_salt("report-group")
+                    .selected_text(lang.t(Key::ActionChoose))
+                    .show_ui(ui, |ui| {
+                        for name in &choices {
+                            if ui
+                                .selectable_value(
+                                    &mut self.place.group,
+                                    name.clone(),
+                                    name.as_str(),
+                                )
+                                .clicked()
+                            {
+                                self.dirty = true;
+                            }
+                        }
+                    });
+            });
+        }
+
         // The way back, and where the screen actually is: after two presses the report on
         // screen is rarely the one the picker says, so the line says both.
         let mut back = false;
@@ -382,12 +416,14 @@ impl ReportView {
         let to = optional(&self.place.to);
         let ledger = optional(&self.place.ledger);
         let item = optional(&self.place.item);
+        let group = optional(&self.place.group);
         let request = ReportRequest {
             kind: self.place.kind,
             date_from: from.as_deref(),
             date_to: to.as_deref(),
             ledger: ledger.as_deref(),
             item: item.as_deref(),
+            group: group.as_deref(),
         };
         match export::build(conn, company, &request) {
             Ok(report) => self.report = Some(report),
@@ -506,6 +542,14 @@ impl ReportView {
         }
     }
 
+    /// Every group on the chart, for the group vouchers choose button. A parent is offered as
+    /// well as a leaf: a shopkeeper asking about Current Assets is asking about a branch.
+    fn group_choices(&self, conn: &Connection, company: &Company) -> Vec<String> {
+        bookself_core::coa::groups(conn, company.id)
+            .map(|list| list.into_iter().map(|group| group.name).collect())
+            .unwrap_or_default()
+    }
+
     /// Every item still on the picker, for the item ledger's choose button.
     fn item_choices(&self, conn: &Connection, company: &Company) -> Vec<String> {
         items::list(conn, company.id, true)
@@ -558,6 +602,7 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::Outstanding(outstanding) => outstanding_table(ui, outstanding, lang),
         Report::Register(register) => register_table(ui, register, lang),
         Report::Statistics(statistics) => statistics_table(ui, statistics, lang),
+        Report::GroupVouchers(report) => group_vouchers_table(ui, report, lang),
     }
 }
 
@@ -658,8 +703,70 @@ fn register_table(ui: &mut egui::Ui, register: &Register, lang: Lang) -> Option<
         return None;
     }
 
+    let target = voucher_list_grid(ui, &register.rows, register.total, "report-register", lang);
+    ui.add_space(2.0);
+    ui.weak(lang.register_line(register.count(), register.cancelled_count));
+    target
+}
+
+/// One group's vouchers: which branch of the chart was counted, and every voucher whose legs
+/// landed anywhere on it.
+///
+/// The same six columns a register draws, because it is the same question asked of a group --
+/// which paper, when, about whom, for how much -- with a cancelled one struck through and out of
+/// the total. The header adds what a register does not need: the branch, its nature, and how many
+/// ledgers hang under how many groups, so a figure at the foot can be checked against the scope
+/// it was read over.
+fn group_vouchers_table(ui: &mut egui::Ui, report: &GroupVouchers, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report(report.name()));
+        ui.separator();
+        ui.monospace(report.group.as_str());
+        ui.weak(report.nature.as_str());
+    });
+    ui.horizontal(|ui| {
+        ui.weak(lang.group_scope(report.ledgers, report.groups));
+        ui.separator();
+        ui.weak(lang.register_window(
+            report.from.as_deref().unwrap_or(""),
+            report.to.as_deref().unwrap_or(""),
+        ));
+    });
+    ui.add_space(4.0);
+
+    if report.is_empty() {
+        ui.label(lang.t(Key::MsgNoVouchers));
+        return None;
+    }
+
+    let target = voucher_list_grid(
+        ui,
+        &report.rows,
+        report.total,
+        "report-group-vouchers",
+        lang,
+    );
+    ui.add_space(2.0);
+    ui.weak(lang.register_line(report.count(), report.cancelled_count));
+    target
+}
+
+/// The six columns a register and a group report both draw -- date, number, particulars,
+/// narration, amount, status -- with the total at the foot.
+///
+/// One function rather than two, so the group's list cannot drift from the register's: they are
+/// the same rows read off the same engine, and a shopkeeper who has learned one has learned both.
+/// The voucher number is the door, as it is on a register: it opens the day the voucher was
+/// written on.
+fn voucher_list_grid(
+    ui: &mut egui::Ui,
+    rows: &[RegisterRow],
+    total: i64,
+    id: &str,
+    lang: Lang,
+) -> Option<Target> {
     let mut target = None;
-    egui::Grid::new("report-register")
+    egui::Grid::new(id)
         .num_columns(6)
         .striped(true)
         .spacing([12.0, 4.0])
@@ -676,7 +783,7 @@ fn register_table(ui: &mut egui::Ui, register: &Register, lang: Lang) -> Option<
             }
             ui.end_row();
 
-            for row in &register.rows {
+            for row in rows {
                 ui.monospace(row.date.as_str());
                 if ui.selectable_label(false, row.number.as_str()).clicked() {
                     target = Some(Target::Day(row.date.clone()));
@@ -699,12 +806,10 @@ fn register_table(ui: &mut egui::Ui, register: &Register, lang: Lang) -> Option<
             ui.label("");
             ui.label("");
             ui.label("");
-            ui.strong(money::format_amount(register.total));
+            ui.strong(money::format_amount(total));
             ui.label("");
             ui.end_row();
         });
-    ui.add_space(2.0);
-    ui.weak(lang.register_line(register.count(), register.cancelled_count));
     target
 }
 
@@ -1099,7 +1204,12 @@ fn trial_balance_table(
                             }
                         }
                         "group" => {
-                            ui.label(row.group_name.as_str());
+                            // A group is a branch, so its name opens every voucher that
+                            // touched it or anything under it: the same press a ledger name
+                            // makes, one level up the chart.
+                            if ui.link(row.group_name.as_str()).clicked() {
+                                target = Some(Target::Group(row.group_name.clone()));
+                            }
                         }
                         "nature" => {
                             ui.label(row.nature.as_str());

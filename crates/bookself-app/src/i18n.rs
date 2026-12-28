@@ -595,6 +595,8 @@ strings! {
     ReportRegisterCreditNote => "Credit note register",
     ReportRegisterDebitNote => "Debit note register",
     ColumnParticulars => "Particulars",
+    ReportGroupVouchers => "Group vouchers",
+    HintGroupName => "Sundry Debtors",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1095,6 +1097,8 @@ hindi! {
     ReportRegisterCreditNote => "क्रेडिट नोट रजिस्टर",
     ReportRegisterDebitNote => "डेबिट नोट रजिस्टर",
     ColumnParticulars => "विवरण",
+    ReportGroupVouchers => "समूह वाउचर",
+    HintGroupName => "Sundry Debtors",
 }
 
 impl Lang {
@@ -1134,6 +1138,8 @@ pub const REPORT_KINDS: &[&str] = &[
     "journal_register",
     "credit_note_register",
     "debit_note_register",
+    // One group's vouchers (m80).
+    "group_vouchers",
 ];
 
 impl Lang {
@@ -1342,6 +1348,18 @@ impl Lang {
         }
     }
 
+    /// "3 ledger(s) under 6 group(s)".
+    ///
+    /// A group's vouchers are read off a branch of the chart and not off one account, so the
+    /// line says how big the branch is: a shopkeeper who asked about Current Assets and got six
+    /// lines wants to know that the cash box, the bank and every debtor are in them.
+    pub fn group_scope(self, ledgers: usize, groups: usize) -> String {
+        match self {
+            Lang::En => format!("{ledgers} ledger(s) under {groups} group(s)"),
+            Lang::Hi => format!("{groups} समूह के तहत {ledgers} खाते"),
+        }
+    }
+
     /// "38 of 52 vouchers looked at; 14 still to check."
     ///
     /// The working list in one line, above the table: a shop that wants to know how much paper
@@ -1491,6 +1509,7 @@ impl Lang {
             "item_ledger" => self.t(Key::ReportItemLedger),
             "outstanding" => self.t(Key::ReportOutstanding),
             "statistics" => self.t(Key::ReportStatistics),
+            "group_vouchers" => self.t(Key::ReportGroupVouchers),
             "sale_register" => self.t(Key::ReportRegisterSale),
             "purchase_register" => self.t(Key::ReportRegisterPurchase),
             "payment_register" => self.t(Key::ReportRegisterPayment),

@@ -74,6 +74,7 @@ fn a_request_builds_the_report_it_names() {
             kind,
             ledger: Some("Cash"),
             item: Some("Rice"),
+            group: Some("Sundry Debtors"),
             ..Default::default()
         };
         let report = build(&f, &request);
@@ -245,6 +246,7 @@ fn an_empty_company_reports_the_engine_rule() {
             kind,
             ledger: Some("Cash"),
             item: Some("Rice"),
+            group: Some("Sundry Debtors"),
             ..Default::default()
         };
         match export::build(&f.conn, &f.company, &request) {

@@ -9,6 +9,7 @@
 //! showed before it was posted. The voucher row itself is kept for the audit trail
 //! (see `voucher::cancel`).
 
+use crate::coa::{self, GroupRow};
 use crate::company::fiscal_year_range;
 use crate::dates;
 use crate::error::{BookselfError, Result};
@@ -19,7 +20,7 @@ use crate::stock::{self, Stepper};
 use crate::voucher::{self, VoucherFilter};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// A ledger with its opening balance and movement for a period.
 pub fn ledger_balances(
@@ -1815,6 +1816,191 @@ fn particulars_of(conn: &Connection, voucher: &Voucher) -> Result<String> {
         return Ok(String::new());
     }
     Ok(format!("{} / {}", debits.join(", "), credits.join(", ")))
+}
+
+// ---------------------------------------------------------------------------
+// group vouchers: every voucher that touched one group
+// ---------------------------------------------------------------------------
+//
+// A register answers "what is in the sale book". This answers the other half of the question a
+// shopkeeper asks while he is reading the chart: "what has been written against *this* group".
+// A group is not an account, it is a branch -- Sundry Debtors holds Ram Traders today and three
+// more parties tomorrow, and Current Assets holds that and the cash box as well -- so the
+// vouchers counted are the ones whose legs landed anywhere on the branch.
+//
+// Two things it deliberately does not do. It does not add up the group's **balance**: the trial
+// balance and the chart already do that, and a second arithmetic is a second answer to the same
+// question. And it does not count a voucher twice for touching two ledgers under the same group:
+// the contra that moved the cash into the bank is one line on the report, not two.
+
+/// The report's own name: the string the picker, the file name and the JSON envelope use.
+pub const GROUP_VOUCHERS_NAME: &str = "group_vouchers";
+
+/// One group's vouchers: the group asked for, the branch it counts, and every voucher whose legs
+/// landed anywhere on it.
+///
+/// The rows are the register's rows, because it is the register's question -- which paper, when,
+/// about whom, and for how much -- asked of a branch of the chart instead of a voucher type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupVouchers {
+    /// The group as the chart spells it: `Current Assets`.
+    pub group: String,
+    /// Its nature, read off the chart and never guessed: `asset`, `liability`, ...
+    pub nature: String,
+    /// How many groups were counted: the one asked for and every group under it.
+    pub groups: usize,
+    /// How many ledgers hang on the branch. A master is not dated, so the window does not move
+    /// this figure -- the rule [`Statistics`] reads out loud.
+    pub ledgers: usize,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub rows: Vec<RegisterRow>,
+    /// The total of the vouchers that still stand.
+    pub total: i64,
+    /// How many rows are cancelled: `rows.len() - live`, without counting twice.
+    pub cancelled_count: usize,
+}
+
+impl GroupVouchers {
+    /// The name a heading and a file both use: `group_vouchers`.
+    pub fn name(&self) -> &'static str {
+        GROUP_VOUCHERS_NAME
+    }
+
+    /// How many lines the report has, cancelled ones included.
+    pub fn count(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Is there nothing in the window?
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// How many lines still stand.
+    pub fn live(&self) -> usize {
+        self.rows.len() - self.cancelled_count
+    }
+}
+
+/// Every voucher that touched one group, over one window.
+///
+/// A blank group is refused rather than answered with every voucher: a report about one group
+/// with no group named is not a report. A group nobody has posted to answers with an empty list,
+/// because a company the day after it was created is a normal state and every screen still has
+/// to draw.
+pub fn group_vouchers(
+    conn: &Connection,
+    company_id: i64,
+    group: &str,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<GroupVouchers> {
+    let name = group.trim();
+    if name.is_empty() {
+        return Err(BookselfError::validation(
+            "pick a group first — group vouchers is about one group",
+        ));
+    }
+    let chart = coa::groups(conn, company_id)?;
+    let Some(wanted) = chart.iter().find(|row| row.name.eq_ignore_ascii_case(name)) else {
+        return Err(BookselfError::validation(format!(
+            "there is no group called {name}"
+        )));
+    };
+    let branch = branch_of(&chart, wanted.id);
+
+    // Which group each ledger hangs on, in one query; then the vouchers the engine already loads
+    // are read against it. A voucher matches when **one of its own legs** landed on the branch.
+    // A document has no legs at all, which is why no order and no challan is ever on this list --
+    // the same reason it is on no trial balance.
+    let mut hung_on: HashMap<i64, i64> = HashMap::new();
+    {
+        let mut stmt = conn.prepare("SELECT id, group_id FROM ledger WHERE company_id = ?1")?;
+        let rows = stmt.query_map([company_id], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        for row in rows {
+            let (ledger_id, group_id) = row?;
+            hung_on.insert(ledger_id, group_id);
+        }
+    }
+    let ledgers = hung_on.values().filter(|id| branch.contains(*id)).count();
+
+    let from = given_date(from)?;
+    let to = given_date(to)?;
+    let vouchers = voucher::list(
+        conn,
+        company_id,
+        &VoucherFilter {
+            kind: None,
+            date_from: from.as_deref(),
+            date_to: to.as_deref(),
+            limit: None,
+            // A cancelled voucher stays on the list, marked and out of the total: the register's
+            // rule, and this is a register asked of a group.
+            include_cancelled: true,
+        },
+    )?;
+
+    let mut report = GroupVouchers {
+        group: wanted.name.clone(),
+        nature: wanted.nature.clone(),
+        groups: branch.len(),
+        ledgers,
+        from,
+        to,
+        rows: Vec::new(),
+        total: 0,
+        cancelled_count: 0,
+    };
+    for voucher in &vouchers {
+        let touched = voucher.entries.iter().any(|entry| {
+            hung_on
+                .get(&entry.ledger_id)
+                .is_some_and(|id| branch.contains(id))
+        });
+        if !touched {
+            continue;
+        }
+        let cancelled = voucher.is_cancelled();
+        let amount = voucher.total();
+        if cancelled {
+            report.cancelled_count += 1;
+        } else {
+            report.total += amount;
+        }
+        report.rows.push(RegisterRow {
+            date: voucher.date.clone(),
+            number: voucher.number.clone(),
+            particulars: particulars_of(conn, voucher)?,
+            narration: voucher.narration.clone(),
+            amount,
+            cancelled,
+        });
+    }
+    Ok(report)
+}
+
+/// The group and everything hanging under it, by id.
+///
+/// A loop rather than a recursion, and it stops when a pass adds nothing: the window cannot make
+/// a loop in the chart, but a hand-edited file could, and a report that never comes back is worse
+/// than a report that is wrong.
+fn branch_of(chart: &[GroupRow], root: i64) -> HashSet<i64> {
+    let mut counted = HashSet::from([root]);
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for row in chart {
+            if let Some(parent) = row.parent {
+                if counted.contains(&parent) && counted.insert(row.id) {
+                    grew = true;
+                }
+            }
+        }
+    }
+    counted
 }
 
 // ---------------------------------------------------------------------------

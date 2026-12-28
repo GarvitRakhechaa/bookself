@@ -44,6 +44,8 @@ pub enum Report {
     Register(crate::reports::Register),
     /// The shop, counted: masters, vouchers by kind, and the days they landed on.
     Statistics(crate::reports::Statistics),
+    /// One group's vouchers: a register asked of a branch of the chart instead of a kind.
+    GroupVouchers(crate::reports::GroupVouchers),
 }
 
 impl Report {
@@ -65,6 +67,7 @@ impl Report {
             Self::Outstanding(_) => "outstanding",
             Self::Register(register) => register.name(),
             Self::Statistics(_) => "statistics",
+            Self::GroupVouchers(report) => report.name(),
         }
     }
 
@@ -85,6 +88,7 @@ impl Report {
             Self::Outstanding(outstanding) => outstanding_csv(outstanding),
             Self::Register(register) => register_csv(register),
             Self::Statistics(statistics) => statistics_csv(statistics),
+            Self::GroupVouchers(report) => group_vouchers_csv(report),
         }
     }
 
@@ -110,6 +114,7 @@ impl Report {
             Self::Outstanding(outstanding) => serde_json::to_value(outstanding),
             Self::Register(register) => serde_json::to_value(register),
             Self::Statistics(statistics) => serde_json::to_value(statistics),
+            Self::GroupVouchers(report) => serde_json::to_value(report),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -605,6 +610,40 @@ fn register_csv(register: &crate::reports::Register) -> String {
     out
 }
 
+/// One group's vouchers as CSV: the register's six columns, with a foot that says what the
+/// total is made of and a row that names the branch it was read off -- a file that travels
+/// without its screen still has to say which group it is about.
+fn group_vouchers_csv(report: &crate::reports::GroupVouchers) -> String {
+    let mut out = row(&[
+        "Date",
+        "Voucher",
+        "Particulars",
+        "Narration",
+        "Amount",
+        "Status",
+    ]);
+    for line in &report.rows {
+        let amount = money::format_plain(line.amount);
+        out.push_str(&row(&[
+            &line.date,
+            &line.number,
+            &line.particulars,
+            &line.narration,
+            &amount,
+            if line.cancelled { "cancelled" } else { "live" },
+        ]));
+    }
+    let total = money::format_plain(report.total);
+    let counted = format!("{} live of {}", report.live(), report.count());
+    let branch = format!(
+        "{} ({} ledgers under {} groups)",
+        report.group, report.ledgers, report.groups
+    );
+    out.push_str(&row(&["Total", "", &counted, "", &total, ""]));
+    out.push_str(&row(&["Group", "", &branch, "", "", ""]));
+    out
+}
+
 /// The shop counted, as CSV: what the masters are, what the vouchers did, and the days
 /// underneath -- one line per measure, so a spreadsheet can read any single figure without
 /// knowing the shape of the screen.
@@ -687,7 +726,7 @@ pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
 // one request, one report: the seam every caller shares
 // ---------------------------------------------------------------------------
 
-/// The eleven reports a user can ask for by name.
+/// The reports a user can ask for by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportKind {
     TrialBalance,
@@ -713,11 +752,13 @@ pub enum ReportKind {
     RegisterDebitNote,
     /// The shop, counted (m78): masters, vouchers by kind, and the days underneath.
     Statistics,
+    /// One group's vouchers (m80): a register asked of a branch of the chart.
+    GroupVouchers,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 21] = [
+    pub const ALL: [ReportKind; 22] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -739,6 +780,7 @@ impl ReportKind {
         ReportKind::RegisterJournal,
         ReportKind::RegisterCreditNote,
         ReportKind::RegisterDebitNote,
+        ReportKind::GroupVouchers,
     ];
 
     /// The eight registers, on their own: what a register screen or a menu wants.
@@ -793,6 +835,9 @@ impl ReportKind {
             Self::RegisterCreditNote => "credit_note_register",
             Self::RegisterDebitNote => "debit_note_register",
             Self::Statistics => "statistics",
+            // The name lives once, in the engine, so the picker, the heading and the file name
+            // cannot drift apart.
+            Self::GroupVouchers => reports::GROUP_VOUCHERS_NAME,
         }
     }
 
@@ -821,6 +866,8 @@ pub struct ReportRequest<'a> {
     pub ledger: Option<&'a str>,
     /// Only the item ledger uses this.
     pub item: Option<&'a str>,
+    /// Only group vouchers uses this: the group whose branch is read.
+    pub group: Option<&'a str>,
 }
 
 /// Build the report a caller asked for.
@@ -924,6 +971,21 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             request.date_from,
             request.date_to,
         )?)),
+        ReportKind::GroupVouchers => {
+            let group = request.group.map(str::trim).filter(|name| !name.is_empty());
+            let Some(group) = group else {
+                return Err(BookselfError::validation(
+                    "pick a group first — group vouchers is about one group",
+                ));
+            };
+            Ok(Report::GroupVouchers(reports::group_vouchers(
+                conn,
+                company.id,
+                group,
+                request.date_from,
+                request.date_to,
+            )?))
+        }
         // The eight registers are one report with eight names, so they are one arm here: ask
         // the kind which voucher it holds instead of writing eight arms that differ in a word.
         // Every kind that is not a register is named above, which is why this is the last arm.

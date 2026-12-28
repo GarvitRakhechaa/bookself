@@ -1209,8 +1209,9 @@ impl eframe::App for Books {
                         match target {
                             Target::Ledger(ledger) => self.reports.open_ledger(&ledger),
                             Target::Day(day) => self.reports.open_day(&day),
-                            // An item is not what a fault is ever about.
-                            Target::Item(_) => {}
+                            // An item is not what a fault is ever about, and neither is a
+                            // group: a fault names the ledger or the day it was found on.
+                            Target::Item(_) | Target::Group(_) => {}
                         }
                         self.screen = Screen::Reports;
                     }

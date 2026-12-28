@@ -33,7 +33,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | **Cash/Bank Book(s)** | A day book restricted to cash and bank ledgers | the ledger statement's "Cash and bank only" box | **have** |
 | **Ledger** | Statement for one ledger with running balance | Reports tab (ledger statement) | **have** |
 | **Group Summary** | Total per account group | a box on the Books screen, over the trial balance's own rows | **have** |
-| **Group Vouchers** | Every voucher touching a group | none | **medium** — needs a group-scoped query |
+| **Group Vouchers** | Every voucher touching a group | the **Group vouchers** report: the group and every group under it, one line a voucher, a cancelled one struck through and out of the total | **have** (0.11.0) |
 | **Sales / Purchase / Payment / Receipt / Contra / Journal Register** | The voucher list, filtered by type | the register picker on the voucher list, all eight types | **have** |
 | **Debit Note / Credit Note Register** | Same for notes | forms and registers both work: the notes tab posts, the register picker lists them | **have** |
 | **Bank Reconciliation** | A bank statement lined up against one ledger: what matched, what the bank has, what the books have | the Bank tab: read the CSV, pick the account, reconcile; nothing is posted | **have** |
@@ -77,8 +77,10 @@ can be read against the result. The result, as of **0.9.0**:
   into empty books of the same shop (`docs/vouchers-file-scope.md`).
 - **One Stage F item is still open and stays open until you decide**: AI invoice import
   costs money per page and asks where a shop's bills may be sent (`docs/progress.md`).
-- **Two cheap rows are still open**: a **group vouchers** register and a **reversing
-  journal**. Everything else in the tables above is built.
+- **One cheap row is still open**: the **reversing journal** (m81). Group vouchers landed in
+  m80 as the `group_vouchers` **report** -- the group and every group under it -- because a
+  "list of things" is a report in this build and not a screen. Everything else in the tables
+  above is built.
 
 ## What I would build, in this order
 

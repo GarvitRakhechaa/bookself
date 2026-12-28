@@ -282,6 +282,7 @@ fn the_funds_flow_exports_like_every_other_report() {
             date_to: Some(LATER),
             ledger: None,
             item: None,
+            group: None,
         },
     )
     .expect("build");

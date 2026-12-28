@@ -3,8 +3,9 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-28 · **tag:** `v0.10.0` · **tests:** 590 with the window and 551
-without (`cargo test` decides: engine 392, core unit 114, app 73 + 10, 1 doc test)
+**Last updated:** 2026-12-28 · **tag:** `v0.10.0`, with `0.11.0` after m81 · **tests:** 602 with
+the window and 563 without (`cargo test` decides: engine 401, core unit 114, app 76 + 10, 1 doc
+test)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -17,8 +18,9 @@ Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
 Stage H  [#############] 13 / 13   the shop's own list, in the order it was asked for
+Stage I  [#.........]  1 / 2    the last two rows of the Tally list
 ---------------------------------------------------------------
-OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
+OVERALL  33 / 34 milestones   97%      then F3b (orders and challans): complete
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -313,6 +315,23 @@ the order they were asked for, not the order they are easy in.
 Then, last, because they leave the machine: **Docs by Ira** (an AI reading a bill) and the
 seven external APIs (bank feeds, e-invoice, e-way bill, GST fetch). Neither is a patch that can
 be written here; both wait on the answer to where a shop's data may be sent.
+
+## Stage I - the last two rows of the Tally list (1 / 2)
+
+Both were costed **medium** in `docs/tally-parity.md`, and neither needed a schema change: one
+needed a query the engine did not have, the other a rule about dates.
+
+- [x] **Group vouchers** (m80). Every voucher that touched a group **or anything under it**: a
+      group is a branch, so Current Assets counts the cash box, the bank and every debtor, and a
+      voucher is on the list once however many of its legs landed there. It is a **report kind**,
+      not a screen, so the window, the CSV and JSON, the voucher-number press and the breadcrumb
+      came from the path m77-m78 built; the cancelled stay on the list and out of the total; a
+      document posts no legs and is on no group; and the trial balance's group column is now a
+      door. Nine engine tests in `tests/group_vouchers.rs`, three in `drill.rs`. No schema change.
+- [ ] **Reversing journal** (m81). A journal that carries the date it reverses on, its own number
+      series, and the two-legs rule untouched -- then the two open questions: whether the reversal
+      posts itself on its date or is posted by hand, and whether it wants a reason the way a
+      cancel does.
 
 ## Then -- the shop's own list, read against the code
 
