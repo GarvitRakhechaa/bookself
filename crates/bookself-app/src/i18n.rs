@@ -533,6 +533,18 @@ strings! {
     ActionCheckFile => "Check the file",
     MsgExchangeHint => "Masters carry the chart, the ledgers and the items; vouchers carry the transactions. Both are JSON files in the exports folder, and neither leaves this machine by itself.",
     MsgCheckFirst => "Check the file first: what is imported is what was read out loud here.",
+    NavClarify => "Clarification",
+    MsgClarifyHint => "Pick a voucher and mark it once you have looked at the paper. A mark changes no figure: it says who checked what, and the day a cheque cleared when there is one.",
+    FieldClearedOn => "Cleared on",
+    FieldNote => "Note",
+    ActionMarkClarified => "Mark as looked at",
+    ActionUnmark => "Take the mark off",
+    FilterAll => "All",
+    FilterMarked => "Looked at",
+    FilterUnmarked => "Still to check",
+    ColumnLookedAt => "Checked",
+    MsgNotLookedAt => "not yet",
+    MsgNoMark => "There was no mark on that voucher.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -973,6 +985,18 @@ hindi! {
     ActionCheckFile => "फ़ाइल जाँचें",
     MsgExchangeHint => "मास्टर में चार्ट, खाते और वस्तुएँ होती हैं; वाउचर में लेन-देन। दोनों निर्यात फ़ोल्डर में JSON फ़ाइलें हैं, और कोई भी अपने आप इस मशीन से बाहर नहीं जाती।",
     MsgCheckFirst => "पहले फ़ाइल जाँचें: जो यहाँ पढ़कर दिखेगा, वही आयात होगा।",
+    NavClarify => "जाँच",
+    MsgClarifyHint => "वाउचर चुनिए और कागज़ देख लेने पर निशान लगाइए। निशान कोई आँकड़ा नहीं बदलता: वह बताता है कि किसने क्या जाँचा, और चेक क्लियर होने की तारीख भी।",
+    FieldClearedOn => "क्लियर तारीख",
+    FieldNote => "टिप्पणी",
+    ActionMarkClarified => "जाँचा हुआ अंकित करें",
+    ActionUnmark => "निशान हटाएँ",
+    FilterAll => "सभी",
+    FilterMarked => "जाँचे हुए",
+    FilterUnmarked => "अभी बाकी",
+    ColumnLookedAt => "जाँचा",
+    MsgNotLookedAt => "अभी नहीं",
+    MsgNoMark => "उस वाउचर पर कोई निशान नहीं था।",
 }
 
 impl Lang {
@@ -1096,6 +1120,59 @@ impl Lang {
             });
         }
         text
+    }
+
+    /// "38 of 52 vouchers looked at; 14 still to check."
+    ///
+    /// The working list in one line, above the table: a shop that wants to know how much paper
+    /// is left reads this and nothing else.
+    pub fn clarified_line(self, marked: usize, unmarked: usize) -> String {
+        let total = marked + unmarked;
+        match self {
+            Lang::En => {
+                format!("{marked} of {total} vouchers looked at; {unmarked} still to check")
+            }
+            Lang::Hi => format!("{total} में से {marked} वाउचर जाँचे; {unmarked} अभी बाकी"),
+        }
+    }
+
+    /// What the mark column says for a voucher somebody has looked at.
+    ///
+    /// The clearing day is named only when the mark carries one: a cash voucher has no day,
+    /// and "looked at, cleared " with nothing after it would be worse than not saying it.
+    pub fn looked_at(self, cleared_on: &str) -> String {
+        match self {
+            Lang::En => {
+                if cleared_on.is_empty() {
+                    "looked at".to_string()
+                } else {
+                    format!("looked at, cleared {cleared_on}")
+                }
+            }
+            Lang::Hi => {
+                if cleared_on.is_empty() {
+                    "जाँचा हुआ".to_string()
+                } else {
+                    format!("जाँचा, {cleared_on} को क्लियर")
+                }
+            }
+        }
+    }
+
+    /// "Voucher 12 is marked as looked at."
+    pub fn marked_clarified(self, number: &str) -> String {
+        match self {
+            Lang::En => format!("Voucher {number} is marked as looked at."),
+            Lang::Hi => format!("वाउचर {number} जाँचा हुआ अंकित हो गया।"),
+        }
+    }
+
+    /// "The mark on voucher 12 was taken off."
+    pub fn mark_taken_off(self, number: &str) -> String {
+        match self {
+            Lang::En => format!("The mark on voucher {number} was taken off."),
+            Lang::Hi => format!("वाउचर {number} का निशान हटा दिया।"),
+        }
     }
 
     /// "Masters in the file: 21 groups, 34 ledgers, 12 items."

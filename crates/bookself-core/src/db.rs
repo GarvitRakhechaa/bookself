@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 11;
+pub const SCHEMA_VERSION: i32 = 12;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -164,6 +164,17 @@ fn migrate(conn: &Connection) -> Result<()> {
     // v10 -> v11: the edit log (m71). A new table needs no column surgery -- `schema.sql` has
     // already created it, because every CREATE there is IF NOT EXISTS -- but an older file is
     // stamped here so it is not asked to run these steps again.
+
+    // v11 -> v12: the clarification mark (m74). Same shape of step as the one above: the table
+    // arrives complete from `schema.sql`, and an older file has no marks in it, which is a
+    // correct state -- a shop that has never ticked a voucher has nothing ticked.
+    if version < 12 {
+        debug_assert!(
+            table_exists(conn, "voucher_clarification").unwrap_or(false),
+            "schema.sql must create `voucher_clarification` before migrate runs"
+        );
+    }
+
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }

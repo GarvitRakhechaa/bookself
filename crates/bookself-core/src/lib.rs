@@ -36,6 +36,9 @@ pub mod bill;
 /// dependency -- see `docs/bill-scope.md`).
 pub mod bill_html;
 pub mod chart;
+/// The clarification mark: which vouchers have been looked at, and what the paper said --
+/// the engine behind m74.
+pub mod clarify;
 /// The chart of accounts: the group tree with each group's balance -- the screen behind m72.
 pub mod coa;
 pub mod company;

@@ -7,6 +7,7 @@
 
 use crate::bank::Bank;
 use crate::books;
+use crate::clarifyview::ClarifyView;
 use crate::coaview::ChartView;
 use crate::diagnostics;
 use crate::documents::{DocRequest, Documents};
@@ -83,6 +84,9 @@ enum Screen {
     /// Import / export: the two documents that carry a shop from one machine to another,
     /// side by side, with a check before either of them comes in.
     Exchange,
+    /// The clarification worksheet: which vouchers have been looked at against the paper, and
+    /// which are still to check. A mark changes no figure.
+    Clarify,
     /// The edit log: what changed in the books, when, and by what.
     EditLog,
     /// Where the files are, what version this is, and the crash logs.
@@ -139,6 +143,7 @@ struct Books {
     bank: Bank,
     safety: Safety,
     exchange: Exchange,
+    clarify: ClarifyView,
     edit_log: EditLogView,
     settings: Settings,
     show_help: bool,
@@ -182,6 +187,7 @@ impl Books {
             bank: Bank::new(),
             safety: Safety::new(),
             exchange: Exchange::new(),
+            clarify: ClarifyView::new(),
             edit_log: EditLogView::new(),
             settings: Settings::new(),
             show_help: false,
@@ -228,6 +234,7 @@ impl Books {
         self.vouchers.invalidate();
         self.chart.invalidate();
         self.exchange.invalidate();
+        self.clarify.invalidate();
         self.items.invalidate();
         self.documents.invalidate();
         self.shop.invalidate();
@@ -471,6 +478,13 @@ impl Books {
             {
                 self.screen = Screen::Exchange;
                 self.exchange.invalidate();
+            }
+            if ui
+                .selectable_label(self.screen == Screen::Clarify, lang.t(Key::NavClarify))
+                .clicked()
+            {
+                self.screen = Screen::Clarify;
+                self.clarify.invalidate();
             }
             if ui
                 .selectable_label(self.screen == Screen::EditLog, lang.t(Key::NavEditLog))
@@ -1013,6 +1027,17 @@ impl eframe::App for Books {
                         _ => false,
                     };
                     // An import wrote into the books: everything on screen is stale.
+                    if changed {
+                        self.reload();
+                    }
+                }
+                Screen::Clarify => {
+                    let changed = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => {
+                            self.clarify.ui(ui, conn, &company, self.lang)
+                        }
+                        _ => false,
+                    };
                     if changed {
                         self.reload();
                     }

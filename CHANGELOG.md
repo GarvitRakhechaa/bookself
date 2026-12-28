@@ -8,6 +8,26 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Clarification: the mark a bookkeeper puts on a voucher once the paper has been checked.**
+  The bank statement screen could line a CSV up against the books and say which cheques the bank
+  had not seen, and nothing it found could be written down: the next person to open the file
+  started from nothing. A **Clarification** screen now keeps that answer. Pick a period, pick
+  *still to check*, and the worksheet lists one row per money voucher -- date, voucher, what it
+  says, its total -- with a button that marks the row as looked at, a day the paper agreed on
+  (a cheque's clearing day, when there is one) and a free note. The line above the table counts
+  up as the work is done: *38 of 52 vouchers looked at; 14 still to check.* A mark can be taken
+  off again, and a second look replaces the first rather than piling up. Schema **v12** adds one
+  small table, `voucher_clarification` -- and the mark is deliberately *not* part of the books:
+  no report reads it, no figure changes because of it, and the engine's own write is the only
+  thing that ever touches it. A cancelled voucher cannot be marked (it is out of the books,
+  there is nothing left to check), a mark made before a cancellation stops counting, and a day
+  that is not a day is refused rather than guessed at. Every mark and every removal leaves a
+  line in the edit log, so the worksheet is backed by the same audit trail as the rest of the
+  books. Ten engine tests -- the mark round trip, one row per voucher, a mark that moves no
+  money, the cancelled voucher, the period's counts against the filter's rows, the unmark, a
+  complete month, a refused day and a stranger's voucher -- and the screen offers the same three
+  filters in both languages.
+
 - **One screen for everything that leaves the books and everything that comes back.** The
   masters screen's toolbar has been able to write `masters-*.json` and `vouchers-*.json` since
   m66, and to read either of them back in by the `format` the file carries; what was missing was

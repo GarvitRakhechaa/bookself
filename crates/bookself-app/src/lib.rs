@@ -66,6 +66,12 @@ pub mod coaview;
 #[cfg(feature = "gui")]
 pub mod exchange;
 
+/// The clarification worksheet: which vouchers have been looked at, and which are still to
+/// check. The mark itself lives in the engine (`bookself_core::clarify`); this is the table,
+/// the filter and the two buttons.
+#[cfg(feature = "gui")]
+pub mod clarifyview;
+
 /// Backup, restore and "check my books": the safety net behind the books file.
 #[cfg(feature = "gui")]
 pub mod safety;

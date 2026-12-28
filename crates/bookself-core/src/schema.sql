@@ -185,6 +185,17 @@ CREATE TABLE IF NOT EXISTS edit_log (
     detail     TEXT    NOT NULL DEFAULT ''       -- what actually changed
 );
 
+-- The clarification mark (m74): a voucher somebody has looked at. One row per voucher, and
+-- a row is the whole mark -- the day the paper agreed (a cheque's clearing day, usually), the
+-- note the person left, and when they last said so. It is not part of the books: no report
+-- reads it, no figure changes because of it, and deleting a voucher takes its mark with it.
+CREATE TABLE IF NOT EXISTS voucher_clarification (
+    voucher_id INTEGER PRIMARY KEY REFERENCES voucher(id) ON DELETE CASCADE,
+    cleared_on TEXT,                                 -- ISO date the paper agreed; NULL = no day
+    note       TEXT NOT NULL DEFAULT '',             -- what the person left behind
+    marked_at  TEXT NOT NULL                         -- ISO timestamp, UTC, of the last look
+);
+
 CREATE INDEX IF NOT EXISTS idx_voucher_company_date ON voucher (company_id, date);
 CREATE INDEX IF NOT EXISTS idx_voucher_type_number ON voucher (company_id, voucher_type, number);
 CREATE INDEX IF NOT EXISTS idx_entry_voucher ON voucher_entry (voucher_id);

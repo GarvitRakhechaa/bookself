@@ -16,7 +16,7 @@ Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
-Stage H  [#######...]  7 / 13   the shop's own list, in the order it was asked for
+Stage H  [########..]  8 / 13   the shop's own list, in the order it was asked for
 ---------------------------------------------------------------
 OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
@@ -155,7 +155,7 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
 
-## Stage H - the shop's own list, in the order it was asked for (7 / 13)
+## Stage H - the shop's own list, in the order it was asked for (8 / 13)
 
 Three lists were read against the code and put in one place: what has shipped (31 lines), what
 is half-built (7), what is not begun but reachable from here (7), and what needs somebody
@@ -241,7 +241,16 @@ the order they were asked for, not the order they are easy in.
       `exchange.rs`, so the toolbar and the hub are one implementation and the toolbar still
       behaves as it did. Six app tests over the preview, the file-name filter and both languages.
       No schema change and no engine change: the engine's import rules are untouched.
-- [ ] **Voucher clarification** (m74).
+- [x] **Voucher clarification** (m74). The bank statement screen could say which cheques the
+      bank had not seen, and nothing it found could be written down. Now a **Clarification**
+      screen keeps the answer: a period, a filter (*all* / *looked at* / *still to check*), one
+      row per money voucher, and a mark that says somebody checked it -- with the day the paper
+      agreed (a cheque's clearing day) and a note. The line above the table counts up: *38 of 52
+      vouchers looked at; 14 still to check.* A mark can be taken off, a second look replaces the
+      first, and no report reads any of it: the mark is about the paper, not about the money.
+      Schema **v12** adds one table, `voucher_clarification`; a cancelled voucher cannot be
+      marked and its mark stops counting; every mark and removal leaves a line in the edit log.
+      Ten engine tests over the mark, the counts, the filters and the refusals.
 - [ ] **Exception reports** (m75).
 - [ ] **Keyboard flow: go to, F-keys, quick entry** (m76).
 - [ ] **Registers: one per voucher type** (m77).
