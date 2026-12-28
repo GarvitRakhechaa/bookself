@@ -18,14 +18,16 @@
 //! * **The Hindi switch.** The window refuses Hindi when it borrowed no Devanagari font
 //!   (`MsgLanguageNeedsFont`), so testing it here would test the machine, not the app.
 //!
-//! The next four tests, in the order they are worth writing, once the accessibility names of
-//! the *form* widgets are settled (the entry screen's fields are `text_edit_singleline` with
-//! their label beside them in a grid, so they carry no name of their own yet):
+//! The next three tests, in the order they are worth writing:
 //!
-//! 1. a receipt typed into the form is in the books (`voucher::count` on the same file)
-//! 2. an operator is not offered the owner-only buttons
-//! 3. the edit log names who posted
-//! 4. a figure on the trial balance is a door, and Back returns
+//! 1. the edit log names who posted -- seeded through the engine's own `users::sign_in` and
+//!    `voucher::post`, so it needs no typing in the window at all
+//! 2. a figure on the trial balance is a door, and Back returns
+//! 3. a receipt typed into the form is in the books (`voucher::count` on the same file) --
+//!    last, because the form's fields are `text_edit_singleline` with their label beside them
+//!    in a grid: they carry no accessibility name of their own, so a test has to reach them by
+//!    draw order. Naming them is a small window change in its own right, worth doing *before*
+//!    this test rather than after it.
 //!
 //! Run them with `cargo test -p bookself-app --features kittest --test window`.
 
@@ -92,12 +94,25 @@ fn shown(harness: &Harness<'_, Books>, label: &str) -> bool {
     harness.query_all_by_label(label).next().is_some()
 }
 
-/// Type the PIN into the one field on the login screen and press the button.
+/// Pick a person on the login screen and sign in as them.
 ///
-/// The field's role is `PasswordInput`, not `TextInput`: egui tells the accessibility tree
-/// that a masked field is a password. That is the kind of thing a test finds out on its first
-/// run and a person never notices -- and the whole reason the tree is worth asserting on.
-fn sign_in(harness: &mut Harness<'static, Books>, pin: &str) {
+/// The name is a `ComboBox`: it carries the chosen name as its **value** and not as its label,
+/// and the list of people is only in the tree once the box is open. So the box is opened, the
+/// person is pressed, and then the PIN is typed -- in that order, because choosing a person
+/// clears the field.
+fn sign_in_as(harness: &mut Harness<'static, Books>, name: Option<&str>, pin: &str) {
+    if let Some(name) = name {
+        harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+        harness.run();
+        {
+            let person = harness
+                .query_all_by_label(name)
+                .next()
+                .expect("the person on the login list");
+            person.click();
+        }
+        harness.run();
+    }
     {
         let field = harness
             .get_all_by_role(egui::accesskit::Role::PasswordInput)
@@ -110,6 +125,15 @@ fn sign_in(harness: &mut Harness<'static, Books>, pin: &str) {
     harness.run();
     harness.get_by_label(text(Key::LoginSignIn)).click();
     harness.run();
+}
+
+/// Type the PIN into the one field on the login screen and press the button.
+///
+/// The field's role is `PasswordInput`, not `TextInput`: egui tells the accessibility tree
+/// that a masked field is a password. That is the kind of thing a test finds out on its first
+/// run and a person never notices -- and the whole reason the tree is worth asserting on.
+fn sign_in(harness: &mut Harness<'static, Books>, pin: &str) {
+    sign_in_as(harness, None, pin);
 }
 
 #[test]
@@ -233,5 +257,50 @@ fn the_go_to_list_opens_from_the_keyboard_and_says_when_it_knows_no_name() {
     assert!(
         !shown(&harness, text(Key::HeadingGoTo)),
         "Esc must close the list"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Who is offered what.
+// ---------------------------------------------------------------------------------------------
+
+/// The one role-gated *button* in the window is the way into People: everything else that a
+/// role cannot do -- delete, back up, cancel -- is offered and then refused with words, which
+/// is the shop's own choice and not an oversight. So this is the small, exact claim the window
+/// can make, and the claim worth locking down: the owner is offered People, an operator is not.
+#[test]
+fn an_operator_is_not_offered_the_button_only_an_owner_may_press() {
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let path = path_in(&dir);
+    let conn = books_with_an_owner(&path, "Garvit", "1234");
+    users::create(&conn, "Op", Role::Operator, "4321").expect("a second pair of hands");
+
+    let mut harness = window(&path);
+    sign_in_as(&mut harness, Some("Op"), "4321");
+
+    assert!(
+        shown(&harness, text(Key::NavDashboard)),
+        "an operator may still use the window -- refusing People is not refusing the shop"
+    );
+    assert!(
+        !shown(&harness, text(Key::ActionPeople)),
+        "the way into People must not be offered to somebody who may not use it"
+    );
+}
+
+/// The other half of the same claim. Without this the test above would pass just as happily
+/// if the button had been dropped from the window altogether.
+#[test]
+fn the_owner_is_offered_the_button_only_an_owner_may_press() {
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let path = path_in(&dir);
+    books_with_an_owner(&path, "Garvit", "1234");
+
+    let mut harness = window(&path);
+    sign_in_as(&mut harness, None, "1234");
+
+    assert!(
+        shown(&harness, text(Key::ActionPeople)),
+        "the owner must be offered the way into People"
     );
 }
