@@ -19,6 +19,7 @@ use crate::exchange::Exchange;
 use crate::fonts;
 use crate::i18n::{Key, Lang};
 use crate::items::Items;
+use crate::keys::{self, Action};
 use crate::masters::Masters;
 use crate::recurring::Recurring;
 use crate::reportview::ReportView;
@@ -61,7 +62,7 @@ pub fn run() -> Result<(), eframe::Error> {
 
 /// Which of the two screens the middle panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Screen {
+pub(crate) enum Screen {
     /// The dashboard: today's sales, cash and bank, receivables and payables, and the
     /// exceptions the doctor is worried about.
     Dashboard,
@@ -107,6 +108,32 @@ enum Screen {
     Shop,
 }
 
+impl Screen {
+    /// Every screen, in the order the bar draws them -- the voucher form beside the list it
+    /// feeds -- which is the order the "go to" list shows and the order `Ctrl+1` .. counts in.
+    pub(crate) const ALL: [Screen; 19] = [
+        Screen::Dashboard,
+        Screen::Books,
+        Screen::Chart,
+        Screen::Masters,
+        Screen::Items,
+        Screen::Recurring,
+        Screen::Documents,
+        Screen::Shop,
+        Screen::Entry,
+        Screen::Vouchers,
+        Screen::Reports,
+        Screen::Returns,
+        Screen::Bank,
+        Screen::Safety,
+        Screen::Exchange,
+        Screen::Clarify,
+        Screen::Exceptions,
+        Screen::EditLog,
+        Screen::Settings,
+    ];
+}
+
 /// Where the chosen language is remembered, beside the window size.
 const LANG_KEY: &str = "lang";
 
@@ -149,6 +176,9 @@ struct Books {
     exchange: Exchange,
     clarify: ClarifyView,
     exception_view: ExceptionsView,
+    /// The "go to" list, open while `show_goto` is set.
+    goto: keys::Palette,
+    show_goto: bool,
     edit_log: EditLogView,
     settings: Settings,
     show_help: bool,
@@ -194,6 +224,8 @@ impl Books {
             exchange: Exchange::new(),
             clarify: ClarifyView::new(),
             exception_view: ExceptionsView::new(),
+            goto: keys::Palette::new(),
+            show_goto: false,
             edit_log: EditLogView::new(),
             settings: Settings::new(),
             show_help: false,
@@ -526,57 +558,69 @@ impl Books {
         });
     }
 
-    /// Keyboard: F1 for the list, Ctrl+1 to Ctrl+6 for the screens, Ctrl+N to start a
-    /// voucher, Esc to close the list. Nothing here writes to the books.
+    /// Keyboard: the map in `keys` decides what a chord means, and this turns the answer
+    /// into something the window does. Nothing here writes to the books.
+    ///
+    /// The whole of it is one table (`keys::MAP`), which is also what the help window draws --
+    /// so a chord on screen is a chord that is wired.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (help, escape, ctrl, jump, new) = ctx.input(|input| {
-            let ctrl = input.modifiers.command || input.modifiers.ctrl;
-            let jump = [
-                egui::Key::Num1,
-                egui::Key::Num2,
-                egui::Key::Num3,
-                egui::Key::Num4,
-                egui::Key::Num5,
-                egui::Key::Num6,
-                egui::Key::Num7,
-                egui::Key::Num8,
-                egui::Key::Num9,
-            ]
-            .map(|key| input.key_pressed(key));
-            (
-                input.key_pressed(egui::Key::F1),
-                input.key_pressed(egui::Key::Escape),
-                ctrl,
-                jump,
-                input.key_pressed(egui::Key::N),
-            )
-        });
-
-        if help {
-            self.show_help = !self.show_help;
-        }
-        if escape {
-            self.show_help = false;
-        }
-        if ctrl {
-            let screens = [
-                Screen::Dashboard,
-                Screen::Books,
-                Screen::Vouchers,
-                Screen::Reports,
-                Screen::Safety,
-                Screen::Settings,
-                Screen::Bank,
-                Screen::Returns,
-                Screen::Documents,
-            ];
-            for (pressed, screen) in jump.iter().zip(screens) {
-                if *pressed {
-                    self.screen = screen;
+        // Read the frame once: which of the keys the map listens for went down, with what
+        // modifiers, and what the map says that means.
+        let mut actions = Vec::new();
+        ctx.input(|input| {
+            let mods = keys::Mods::of(
+                input.modifiers.command || input.modifiers.ctrl,
+                input.modifiers.alt,
+            );
+            for key in keys::PROBED {
+                if input.key_pressed(key) {
+                    if let Some(action) = keys::action(mods, key) {
+                        actions.push(action);
+                    }
                 }
             }
-            if new {
-                self.screen = Screen::Entry;
+        });
+
+        // While the "go to" list is open it owns the arrows and the Enter, because that is
+        // what a list of screens is for.
+        if self.show_goto {
+            let (up, down, enter) = ctx.input(|input| {
+                (
+                    input.key_pressed(egui::Key::ArrowUp),
+                    input.key_pressed(egui::Key::ArrowDown),
+                    input.key_pressed(egui::Key::Enter),
+                )
+            });
+            if up {
+                self.goto.move_by(-1, self.lang);
+            }
+            if down {
+                self.goto.move_by(1, self.lang);
+            }
+            if enter {
+                if let Some(screen) = self.goto.chosen_screen(self.lang) {
+                    self.screen = screen;
+                    self.show_goto = false;
+                }
+            }
+        }
+
+        for action in actions {
+            match action {
+                Action::ToggleHelp => self.show_help = !self.show_help,
+                Action::Close => {
+                    self.show_help = false;
+                    self.show_goto = false;
+                }
+                Action::OpenGoTo => {
+                    self.show_goto = !self.show_goto;
+                    self.goto.reset();
+                }
+                Action::Screen(screen) => self.screen = screen,
+                Action::NewVoucher => self.screen = Screen::Entry,
+                // The voucher form asks the same table itself: posting needs the form's own
+                // state, which the window does not hold.
+                Action::Post => {}
             }
         }
     }
@@ -624,6 +668,60 @@ impl Books {
 
     /// Keep the window size in `app_meta`, but not on every frame of a drag: one write
     /// at most every couple of seconds, and only when the size actually changed.
+    /// The "go to" list: every screen, narrowed by what has been typed, opened by `Ctrl+K`.
+    ///
+    /// It exists because the bar has nineteen buttons and a keyboard has nine useful digits:
+    /// `Ctrl+1` .. open the nine that were there first, and this opens the rest by name, in
+    /// whatever language the window is in.
+    fn go_to_window(&mut self, ctx: &egui::Context) {
+        if !self.show_goto {
+            return;
+        }
+        let lang = self.lang;
+        let mut open = true;
+        let mut jump: Option<Screen> = None;
+        egui::Window::new(lang.t(Key::HeadingGoTo))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.goto.query)
+                        .hint_text(lang.t(Key::HintGoTo))
+                        .desired_width(280.0),
+                );
+                let hits = self.goto.filtered(lang);
+                let chosen = self.goto.chosen_index(lang);
+                if hits.is_empty() {
+                    ui.label(lang.t(Key::MsgGoToNothing));
+                    return;
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        for (index, screen) in hits.iter().enumerate() {
+                            if ui
+                                .selectable_label(
+                                    chosen == Some(index),
+                                    lang.t(keys::screen_key(*screen)),
+                                )
+                                .clicked()
+                            {
+                                jump = Some(*screen);
+                            }
+                        }
+                    });
+            });
+        if let Some(screen) = jump {
+            self.screen = screen;
+            self.show_goto = false;
+        }
+        if !open {
+            self.show_goto = false;
+        }
+    }
+
     fn remember_window(&mut self, ctx: &egui::Context) {
         let Some(conn) = self.conn.as_ref() else {
             return;
@@ -662,19 +760,15 @@ impl Books {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                // The map draws itself from the table the window reads: a chord on this
+                // list is a chord that is wired, and neither can be forgotten on its own.
                 egui::Grid::new("shortcuts")
                     .num_columns(2)
                     .spacing([16.0, 6.0])
                     .show(ui, |ui| {
-                        for (keys, what) in [
-                            (lang.t(Key::KeysF1), lang.t(Key::ShortcutHelp)),
-                            (lang.t(Key::KeysCtrlDigits), lang.t(Key::ShortcutScreens)),
-                            (lang.t(Key::KeysCtrlN), lang.t(Key::ShortcutNew)),
-                            (lang.t(Key::KeysAltS), lang.t(Key::ShortcutPost)),
-                            (lang.t(Key::KeysEsc), lang.t(Key::ShortcutClose)),
-                        ] {
-                            ui.monospace(keys);
-                            ui.label(what);
+                        for line in keys::MAP.iter() {
+                            ui.monospace(lang.t(line.keys));
+                            ui.label(lang.t(line.what));
                             ui.end_row();
                         }
                     });
@@ -1203,6 +1297,7 @@ impl eframe::App for Books {
             }
         });
         self.help_window(ctx);
+        self.go_to_window(ctx);
         self.remember_window(ctx);
     }
 }

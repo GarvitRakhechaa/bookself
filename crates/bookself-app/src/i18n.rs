@@ -556,6 +556,15 @@ strings! {
     FaultStub => "Voucher with too few lines",
     FaultDuplicate => "Shared voucher number",
     FaultTrialBalance => "Trial balance",
+    NavEntry => "New voucher",
+    KeysCtrlK => "Ctrl+K",
+    ShortcutGoTo => "Go to any screen",
+    KeysTab => "Tab / Shift+Tab",
+    KeysF12 => "F12",
+    ShortcutTab => "Move through the fields",
+    HeadingGoTo => "Go to",
+    HintGoTo => "Type a screen's name",
+    MsgGoToNothing => "No screen by that name.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1019,6 +1028,15 @@ hindi! {
     FaultStub => "बहुत कम पंक्तियों वाला वाउचर",
     FaultDuplicate => "एक ही नंबर के वाउचर",
     FaultTrialBalance => "ट्रायल बैलेंस",
+    NavEntry => "नया वाउचर",
+    KeysCtrlK => "Ctrl+K",
+    ShortcutGoTo => "किसी भी स्क्रीन पर जाएँ",
+    KeysTab => "Tab / Shift+Tab",
+    KeysF12 => "F12",
+    ShortcutTab => "फ़ील्ड के बीच चलें",
+    HeadingGoTo => "कहाँ जाएँ",
+    HintGoTo => "स्क्रीन का नाम लिखिए",
+    MsgGoToNothing => "इस नाम की कोई स्क्रीन नहीं।",
 }
 
 impl Lang {

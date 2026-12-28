@@ -16,7 +16,7 @@ Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
-Stage H  [#########.]  9 / 13   the shop's own list, in the order it was asked for
+Stage H  [##########]  10 / 13   the shop's own list, in the order it was asked for
 ---------------------------------------------------------------
 OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
@@ -155,7 +155,7 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
 
-## Stage H - the shop's own list, in the order it was asked for (9 / 13)
+## Stage H - the shop's own list, in the order it was asked for (10 / 13)
 
 Three lists were read against the code and put in one place: what has shipped (31 lines), what
 is half-built (7), what is not begun but reachable from here (7), and what needs somebody
@@ -260,7 +260,16 @@ the order they were asked for, not the order they are easy in.
       letter -- same names, same sentences, same `DoctorReport` -- because `findings()` builds
       both readings in one run, so the summary and the list can never disagree. Seven engine
       tests. Read-only, no schema change.
-- [ ] **Keyboard flow: go to, F-keys, quick entry** (m76).
+- [x] **Keyboard flow: one table, and a way to reach every screen** (m76). The chords live in
+      `keys::MAP` now -- chord, key, what it does -- and three things read it: the window (what a
+      press meant), the voucher form (whether this is the chord that posts, so `Alt+S` is no
+      longer decided inside the form), and the help window, which *draws the table itself*, so the
+      list on screen and the wiring cannot drift apart (two tests hold them together). `Tab` and
+      `F12` are named on the map but answered elsewhere, and the map says so. New: `Ctrl+K` opens
+      a **go-to list** of every screen, narrowed by typing in either language, `ArrowUp` /
+      `ArrowDown` to choose, `Enter` to go, `Esc` to leave -- and a test proves every screen is on
+      that list exactly once, since reachable-by-keyboard is the whole point. The digits keep
+      their old mapping. Eight app tests.
 - [ ] **Registers: one per voucher type** (m77).
 - [ ] **Statistics: what the shop did, counted** (m78).
 - [ ] **Multi-user: local roles, or a server** (m79 -- and a decision first).

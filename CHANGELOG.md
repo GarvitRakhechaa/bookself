@@ -8,6 +8,23 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **The key map, and a way to reach every screen without a mouse.** The chords were scattered --
+  `F1` and `Esc` read in the window, `Alt+S` read inside the voucher form -- and the help window
+  was a hand-written list of five lines that promised what the code had to remember to implement.
+  The map is now **one table** (`keys::MAP`): the chord, the key, what it does. The window asks
+  that table what a press meant, the voucher form asks it whether this is the chord that posts,
+  and the help window *draws the table itself* -- so a chord on screen is a chord that is wired,
+  and a test holds the two together (`every line of the map is a key the window listens for`,
+  `the map and the reader are the same table`). Two chords are named without being answered here:
+  `Tab`/`Shift+Tab` (egui walks the fields of whatever form has the keyboard) and `F12` (the
+  reports screen reads it, because the column chooser belongs to the table on screen). New:
+  **`Ctrl+K` opens a "go to" list of every screen**, narrowed by typing in either language --
+  `बैंक` finds the bank -- with `↑`/`↓` to choose, `Enter` to go and `Esc` to leave; the list is
+  `Screen::ALL` in the order the bar draws them, and a test asserts every screen is on it exactly
+  once, because "reachable by keyboard" is the whole point. The nine digits keep the mapping they
+  had (`Ctrl+1` .. `Ctrl+9`), the map says where they stop, and `Ctrl+K` takes over from there.
+  Eight app tests over the table, the chords, the palette's narrowing, wrap-around and clamping.
+
 - **Exception reports: the doctor's seven checks, and the rows behind them.** "Check my books"
   has always answered in one sentence per check -- *"12 voucher(s) with fewer than two lines"* --
   which is the right shape for a summary and useless to a shopkeeper with twelve exceptions on

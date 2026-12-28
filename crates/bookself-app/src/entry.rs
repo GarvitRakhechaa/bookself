@@ -19,6 +19,7 @@
 //! the form only decides what to ask for.
 
 use crate::i18n::{Key, Lang};
+use crate::keys;
 use bookself_core::models::{Company, Side, Voucher, VoucherType};
 use bookself_core::voucher::{
     self, Discount, GstQuote, JournalInput, LegQuote, Posted, PurchaseInput, SaleInput,
@@ -356,8 +357,16 @@ impl Entry {
             .unwrap_or_else(|error| error.to_string());
         let mut post_clicked = false;
         let mut clear_clicked = false;
-        // Alt+S posts, so a voucher can be entered without reaching for the mouse.
-        let post_key = ui.input(|input| input.modifiers.alt && input.key_pressed(egui::Key::S));
+        // Alt+S posts, so a voucher can be entered without reaching for the mouse. Which chord
+        // that is, is the key map's business (`keys::MAP`), not this form's: the form only asks
+        // whether the chord it is looking at is the one that posts.
+        let post_key = ui.input(|input| {
+            let mods = keys::Mods::of(
+                input.modifiers.command || input.modifiers.ctrl,
+                input.modifiers.alt,
+            );
+            input.key_pressed(egui::Key::S) && keys::posts(mods, egui::Key::S)
+        });
 
         ui.horizontal(|ui| {
             ui.heading(self.kind.heading(lang));

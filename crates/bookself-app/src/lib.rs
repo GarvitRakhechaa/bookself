@@ -77,6 +77,15 @@ pub mod clarifyview;
 #[cfg(feature = "gui")]
 pub mod exceptionsview;
 
+/// The key map: one table for every chord the window answers to, and the "go to" list that
+/// makes every screen reachable without a mouse. The help window draws the same table, so a
+/// chord on screen is a chord that is wired.
+///
+/// `pub(crate)` throughout: it speaks `Screen`, which is the window's own business, so nothing
+/// here is offered past the crate.
+#[cfg(feature = "gui")]
+pub(crate) mod keys;
+
 /// Backup, restore and "check my books": the safety net behind the books file.
 #[cfg(feature = "gui")]
 pub mod safety;
