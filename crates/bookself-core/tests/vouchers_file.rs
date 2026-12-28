@@ -65,7 +65,10 @@ fn second_install() -> Fixture {
 }
 
 fn exported(f: &Fixture) -> String {
-    Vouchers::read(&f.conn, &f.company).expect("vouchers").to_json().expect("json")
+    Vouchers::read(&f.conn, &f.company)
+        .expect("vouchers")
+        .to_json()
+        .expect("json")
 }
 
 fn imported(target: &Fixture, json: &str) -> vouchers::ImportOutcome {
@@ -87,7 +90,8 @@ fn migrate(source: &Fixture, target: &Fixture) -> vouchers::ImportOutcome {
 /// The vouchers on both sides are the same voucher: header, legs and goods.
 fn same_voucher(source: &Connection, source_company: i64, target: &Fixture, number: &str) {
     let a = voucher::get_by_number(source, source_company, number).expect("source voucher");
-    let b = voucher::get_by_number(&target.conn, target.company.id, number).expect("target voucher");
+    let b =
+        voucher::get_by_number(&target.conn, target.company.id, number).expect("target voucher");
 
     assert_eq!(a.voucher_type, b.voucher_type, "{number}");
     assert_eq!(a.date, b.date, "{number}");
@@ -120,32 +124,30 @@ fn same_voucher(source: &Connection, source_company: i64, target: &Fixture, numb
     right.sort();
     assert_eq!(left, right, "{number}: the legs");
 
-    let mut goods_left: Vec<(String, i64, i64, i64)> =
-        stock::lines_of(source, a.id)
-            .expect("lines")
-            .iter()
-            .map(|line| {
-                (
-                    line.item_name.clone(),
-                    line.quantity,
-                    line.rate,
-                    line.amount,
-                )
-            })
-            .collect();
-    let mut goods_right: Vec<(String, i64, i64, i64)> =
-        stock::lines_of(&target.conn, b.id)
-            .expect("lines")
-            .iter()
-            .map(|line| {
-                (
-                    line.item_name.clone(),
-                    line.quantity,
-                    line.rate,
-                    line.amount,
-                )
-            })
-            .collect();
+    let mut goods_left: Vec<(String, i64, i64, i64)> = stock::lines_of(source, a.id)
+        .expect("lines")
+        .iter()
+        .map(|line| {
+            (
+                line.item_name.clone(),
+                line.quantity,
+                line.rate,
+                line.amount,
+            )
+        })
+        .collect();
+    let mut goods_right: Vec<(String, i64, i64, i64)> = stock::lines_of(&target.conn, b.id)
+        .expect("lines")
+        .iter()
+        .map(|line| {
+            (
+                line.item_name.clone(),
+                line.quantity,
+                line.rate,
+                line.amount,
+            )
+        })
+        .collect();
     goods_left.sort();
     goods_right.sort();
     assert_eq!(goods_left, goods_right, "{number}: the goods");
@@ -158,7 +160,11 @@ fn the_file_carries_every_voucher_by_name_and_carries_no_ids() {
     a_discounted_bill(&f);
 
     let document = Vouchers::read(&f.conn, &f.company).expect("vouchers");
-    assert_eq!(document.vouchers.len(), 8, "seven from the demo, one bill with goods");
+    assert_eq!(
+        document.vouchers.len(),
+        8,
+        "seven from the demo, one bill with goods"
+    );
 
     let json = document.to_json().expect("json");
     assert!(json.contains(FORMAT));
@@ -206,13 +212,19 @@ fn a_bill_keeps_its_discount_and_its_round_off_on_the_way_back() {
     let number = a_discounted_bill(&f);
     let source = voucher::get_by_number(&f.conn, f.company.id, &number).expect("bill");
     let adjust = voucher::adjust_of(&f.conn, source.id).expect("adjust");
-    assert!(adjust.discount > 0 && adjust.round_off != 0, "the bill did both");
+    assert!(
+        adjust.discount > 0 && adjust.round_off != 0,
+        "the bill did both"
+    );
 
     let target = second_install();
     migrate(&f, &target);
 
     let rebuilt = voucher::get_by_number(&target.conn, target.company.id, &number).expect("bill");
-    assert_eq!(voucher::adjust_of(&target.conn, rebuilt.id).expect("adjust"), adjust);
+    assert_eq!(
+        voucher::adjust_of(&target.conn, rebuilt.id).expect("adjust"),
+        adjust
+    );
     // And the round-off leg is on the books once, not twice.
     let legs = rebuilt
         .entries
@@ -274,9 +286,8 @@ fn a_cancelled_voucher_arrives_cancelled_with_its_reason() {
     assert_eq!(outcome.cancelled_imported, 1);
     assert_eq!(outcome.vouchers_imported, 0);
 
-    let rebuilt =
-        voucher::get_by_number(&target.conn, target.company.id, &posted.voucher.number)
-            .expect("journal");
+    let rebuilt = voucher::get_by_number(&target.conn, target.company.id, &posted.voucher.number)
+        .expect("journal");
     assert!(rebuilt.is_cancelled());
     assert_eq!(rebuilt.cancel_reason_text(), "wrong month");
     assert_eq!(
@@ -329,7 +340,10 @@ fn a_masters_file_is_not_a_vouchers_file() {
         .to_json()
         .expect("json");
     let refused = Vouchers::from_json(&masters).expect_err("refused");
-    assert!(refused.to_string().contains("not a vouchers file"), "{refused}");
+    assert!(
+        refused.to_string().contains("not a vouchers file"),
+        "{refused}"
+    );
     // And the window can tell the two apart without guessing.
     assert_eq!(
         vouchers::format_of(&masters).expect("format"),

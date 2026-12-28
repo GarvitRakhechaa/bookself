@@ -200,7 +200,8 @@ impl Vouchers {
             )));
         }
 
-        let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+        let mut seen: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
         for posted in &document.vouchers {
             let kind = VoucherType::parse(&posted.voucher_type).ok_or_else(|| {
                 BookselfError::validation(format!(
@@ -317,11 +318,7 @@ pub struct ImportOutcome {
 ///   hand-edited file cannot post a bill whose detail and whose ledger disagree.
 /// * **All or nothing.** Every write is in one transaction: a refusal half way through leaves
 ///   the books exactly as they were.
-pub fn import(
-    conn: &Connection,
-    company: &Company,
-    document: &Vouchers,
-) -> Result<ImportOutcome> {
+pub fn import(conn: &Connection, company: &Company, document: &Vouchers) -> Result<ImportOutcome> {
     if document.format != FORMAT {
         return Err(BookselfError::validation(format!(
             "not a vouchers file: {}",
@@ -337,8 +334,7 @@ pub fn import(
 
     // Cancelled vouchers count too: their entries are in the database and they hold numbers
     // out of the series, so the books are not empty even when nothing is live.
-    let posted =
-        voucher::count(conn, company.id)? + voucher::count_cancelled(conn, company.id)?;
+    let posted = voucher::count(conn, company.id)? + voucher::count_cancelled(conn, company.id)?;
     if posted > 0 {
         return Err(BookselfError::validation(format!(
             "this company already has {posted} voucher(s); a vouchers file can only be imported \
@@ -525,6 +521,9 @@ mod tests {
         })
         .to_string();
         let refused = Vouchers::from_json(&text).expect_err("refused");
-        assert!(refused.to_string().contains("not a voucher type"), "{refused}");
+        assert!(
+            refused.to_string().contains("not a voucher type"),
+            "{refused}"
+        );
     }
 }

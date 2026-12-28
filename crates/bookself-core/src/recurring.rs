@@ -246,9 +246,13 @@ pub fn post_due(conn: &Connection, company: &Company, date: &str) -> Result<Post
         match post_one(conn, company, &template, &date) {
             Ok(posted) => {
                 advance(conn, &template, &date, &posted.voucher.number)?;
-                outcome.posted.push((template.label.clone(), posted.voucher));
+                outcome
+                    .posted
+                    .push((template.label.clone(), posted.voucher));
             }
-            Err(error) => outcome.refused.push((template.label.clone(), error.to_string())),
+            Err(error) => outcome
+                .refused
+                .push((template.label.clone(), error.to_string())),
         }
     }
     Ok(outcome)
@@ -509,7 +513,10 @@ mod tests {
             .contains("cadence"));
         input.every_days = 30;
         input.next_due = "2026-02-30";
-        assert!(create(&books.conn, &books.company, &input).is_err(), "no 30 February");
+        assert!(
+            create(&books.conn, &books.company, &input).is_err(),
+            "no 30 February"
+        );
     }
 
     #[test]
@@ -531,7 +538,10 @@ mod tests {
                 next_due: "2026-04-05",
             },
         );
-        assert!(refused.unwrap_err().to_string().contains("not a voucher that repeats"));
+        assert!(refused
+            .unwrap_err()
+            .to_string()
+            .contains("not a voucher that repeats"));
     }
 
     #[test]
@@ -550,8 +560,15 @@ mod tests {
     fn posting_it_puts_the_voucher_the_engine_would_have_posted() {
         let books = books();
         // The rent ledger has to exist before the engine will post against it.
-        ledger::ensure(&books.conn, books.company.id, "Rent", "Indirect Expenses", None, None)
-            .expect("ledger");
+        ledger::ensure(
+            &books.conn,
+            books.company.id,
+            "Rent",
+            "Indirect Expenses",
+            None,
+            None,
+        )
+        .expect("ledger");
         let template = rent(&books, 30, "2026-04-05");
         let outcome = post_due(&books.conn, &books.company, "2026-04-05").expect("post");
         assert!(outcome.refused.is_empty(), "{:?}", outcome.refused);
@@ -570,8 +587,15 @@ mod tests {
     #[test]
     fn a_late_month_posts_once_and_lands_in_the_future() {
         let books = books();
-        ledger::ensure(&books.conn, books.company.id, "Rent", "Indirect Expenses", None, None)
-            .expect("ledger");
+        ledger::ensure(
+            &books.conn,
+            books.company.id,
+            "Rent",
+            "Indirect Expenses",
+            None,
+            None,
+        )
+        .expect("ledger");
         let template = rent(&books, 30, "2026-04-05");
         // Three months later: one voucher, and the date is past today, not three behind.
         let outcome = post_due(&books.conn, &books.company, "2026-07-20").expect("post");
@@ -590,8 +614,15 @@ mod tests {
     #[test]
     fn one_template_that_the_engine_refuses_does_not_stop_the_others() {
         let books = books();
-        ledger::ensure(&books.conn, books.company.id, "Rent", "Indirect Expenses", None, None)
-            .expect("ledger");
+        ledger::ensure(
+            &books.conn,
+            books.company.id,
+            "Rent",
+            "Indirect Expenses",
+            None,
+            None,
+        )
+        .expect("ledger");
         rent(&books, 30, "2026-04-05");
         // A second template pointing at a ledger nobody has: the books have no such account.
         create(
@@ -620,8 +651,15 @@ mod tests {
     #[test]
     fn a_paused_template_is_not_due_and_a_deleted_one_leaves_its_vouchers() {
         let books = books();
-        ledger::ensure(&books.conn, books.company.id, "Rent", "Indirect Expenses", None, None)
-            .expect("ledger");
+        ledger::ensure(
+            &books.conn,
+            books.company.id,
+            "Rent",
+            "Indirect Expenses",
+            None,
+            None,
+        )
+        .expect("ledger");
         let template = rent(&books, 30, "2026-04-05");
         set_active(&books.conn, books.company.id, template.id, false).expect("pause");
         assert!(due_on(&books.conn, books.company.id, "2026-04-05")
@@ -631,7 +669,9 @@ mod tests {
         set_active(&books.conn, books.company.id, template.id, true).expect("resume");
         post_due(&books.conn, &books.company, "2026-04-05").expect("post");
         delete(&books.conn, books.company.id, template.id).expect("delete");
-        assert!(list(&books.conn, books.company.id).expect("list").is_empty());
+        assert!(list(&books.conn, books.company.id)
+            .expect("list")
+            .is_empty());
         assert_eq!(
             voucher::count(&books.conn, books.company.id).expect("count"),
             1,

@@ -1221,9 +1221,7 @@ impl Lang {
         };
         if documents_left > 0 {
             text.push_str(&match self {
-                Lang::En => format!(
-                    "; {documents_left} documents left behind (paper in flight)"
-                ),
+                Lang::En => format!("; {documents_left} documents left behind (paper in flight)"),
                 Lang::Hi => format!("; {documents_left} दस्तावेज़ यहीं रह गए (कागज़, पैसा नहीं)"),
             });
         }

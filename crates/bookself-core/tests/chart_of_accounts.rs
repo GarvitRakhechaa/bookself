@@ -4,6 +4,10 @@
 //! group with nothing under it and a ledger with nothing in it. What it must never do is
 //! disagree with the trial balance, and that is what most of this file is about.
 
+// The figures here are written the way a shop says them -- 1_00_000 is one lakh -- so the
+// grouping is 2-2-3, not the three-at-a-time that clippy's rule expects.
+#![allow(clippy::inconsistent_digit_grouping)]
+
 mod common;
 
 use bookself_core::coa::{self, Chart};

@@ -120,10 +120,21 @@ fn an_item_already_here_with_other_figures_is_refused_rather_than_overwritten() 
     let document = Masters::read(&f.conn, &f.company).expect("masters");
 
     let other = fixture();
-    item(&other.conn, other.company.id, "Sugar", "kg", 500, 1000, 4000);
+    item(
+        &other.conn,
+        other.company.id,
+        "Sugar",
+        "kg",
+        500,
+        1000,
+        4000,
+    );
 
     let refused = masters::import(&other.conn, &other.company, &document).expect_err("refused");
-    assert!(refused.to_string().contains("different details"), "{refused}");
+    assert!(
+        refused.to_string().contains("different details"),
+        "{refused}"
+    );
     // And the figure the shop already had is still the figure it has.
     let sugar = items::get(&other.conn, other.company.id, "Sugar").expect("sugar");
     assert_eq!(sugar.opening_qty, 1000);
@@ -191,7 +202,7 @@ fn an_item_with_no_unit_is_not_a_masters_item() {
     let mut value: serde_json::Value =
         serde_json::from_str(&document.to_json().expect("json")).expect("value");
     value["items"][0]["unit"] = serde_json::Value::String("  ".to_string());
-    let refused = Masters::from_json(&serde_json::to_string(&value).expect("json"))
-        .expect_err("refused");
+    let refused =
+        Masters::from_json(&serde_json::to_string(&value).expect("json")).expect_err("refused");
     assert!(refused.to_string().contains("no unit"), "{refused}");
 }

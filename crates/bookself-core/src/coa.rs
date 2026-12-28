@@ -286,6 +286,9 @@ pub fn assemble(groups: &[GroupRow], balances: &[LedgerBalance]) -> Chart {
 }
 
 #[cfg(test)]
+// A balance such as -1_80_000 is written in lakhs here, the way the shop says it, so the
+// grouping is 2-2-3 and not what clippy's three-at-a-time rule expects.
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
 

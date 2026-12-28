@@ -441,6 +441,8 @@ pub fn preview_lines(preview: &Preview, lang: Lang) -> Vec<String> {
 }
 
 #[cfg(test)]
+// The bill in this test is a lakh, written the way the shop says it.
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
     use bookself_core::db;

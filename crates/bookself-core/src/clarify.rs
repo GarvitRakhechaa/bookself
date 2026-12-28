@@ -368,6 +368,9 @@ pub fn sheet(
 }
 
 #[cfg(test)]
+// A figure such as 1_00_000 is written in lakhs here, the way the shop says it, so the
+// grouping is 2-2-3 and not what clippy's three-at-a-time rule expects.
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
     use crate::models::{Company, VoucherType};

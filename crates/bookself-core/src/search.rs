@@ -145,9 +145,8 @@ pub fn find(
             MENTION
         } else if summary.narration.to_lowercase().contains(&needle) {
             MENTION - 20
-        } else if wanted_amount == Some(summary.total) {
-            FIGURE
-        } else if summary.date == needle {
+        } else if wanted_amount == Some(summary.total) || summary.date == needle {
+            // A typed amount or a typed date both mean "the figure is what I am after".
             FIGURE
         } else {
             0

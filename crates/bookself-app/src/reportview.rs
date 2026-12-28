@@ -539,10 +539,10 @@ impl Default for ReportView {
 fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -> Option<Target> {
     match report {
         Report::TrialBalance(trial_balance) => {
-            trial_balance_table(ui, trial_balance, lang, &set(columns, Screen::TrialBalance))
+            trial_balance_table(ui, trial_balance, lang, set(columns, Screen::TrialBalance))
         }
         Report::DayBook(vouchers) => {
-            day_book_table(ui, vouchers, lang, &set(columns, Screen::DayBook))
+            day_book_table(ui, vouchers, lang, set(columns, Screen::DayBook))
         }
         Report::LedgerStatement(statement) => statement_table(ui, statement, lang),
         Report::ProfitAndLoss(pnl) => pnl_table(ui, pnl, lang),
@@ -552,7 +552,7 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::CashFlow(flow) => cash_flow_table(ui, flow, lang),
         Report::FundsFlow(flow) => funds_flow_table(ui, flow, lang),
         Report::StockSummary(summary) => {
-            stock_summary_table(ui, summary, lang, &set(columns, Screen::StockSummary))
+            stock_summary_table(ui, summary, lang, set(columns, Screen::StockSummary))
         }
         Report::ItemLedger(ledger) => item_ledger_table(ui, ledger, lang),
         Report::Outstanding(outstanding) => outstanding_table(ui, outstanding, lang),
@@ -1455,7 +1455,7 @@ fn column_keys(columns: &ColumnSet) -> Vec<&str> {
 }
 
 /// The column choice for one table, from the loaded sets.
-fn set<'a>(columns: &'a [ColumnSet], screen: Screen) -> &'a ColumnSet {
+fn set(columns: &[ColumnSet], screen: Screen) -> &ColumnSet {
     let index = Screen::ALL
         .iter()
         .position(|have| *have == screen)

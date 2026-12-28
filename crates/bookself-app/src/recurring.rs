@@ -256,10 +256,8 @@ impl Recurring {
                 Ok(outcome) => {
                     changed = !outcome.posted.is_empty();
                     self.refusals = outcome.refused.clone();
-                    self.outcome = Some(lang.recurring_posted(
-                        outcome.posted.len(),
-                        outcome.refused.len(),
-                    ));
+                    self.outcome =
+                        Some(lang.recurring_posted(outcome.posted.len(), outcome.refused.len()));
                 }
                 Err(error) => {
                     self.refusals.clear();
@@ -270,10 +268,12 @@ impl Recurring {
         }
 
         if let Some((id, active)) = pause {
-            self.outcome = Some(match core_recurring::set_active(conn, company.id, id, active) {
-                Ok(template) => lang.recurring_paused(&template.label, active),
-                Err(error) => error.to_string(),
-            });
+            self.outcome = Some(
+                match core_recurring::set_active(conn, company.id, id, active) {
+                    Ok(template) => lang.recurring_paused(&template.label, active),
+                    Err(error) => error.to_string(),
+                },
+            );
             self.refresh(conn, company);
             changed = true;
         }

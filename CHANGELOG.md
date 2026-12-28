@@ -7,7 +7,22 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+- **The linter and the desk were using different compilers.** `rust-toolchain.toml` pins
+  **1.89**, and every machine that opens this repository uses it -- but CI asked
+  `dtolnay/rust-toolchain@stable` and ran whatever Rust shipped that week, so a push could
+  fail on the runner with findings the desk never saw -- and the failures came in waves,
+  because a crate that cannot be linted hides the crate behind it. Five CI steps now install
+  the pinned toolchain, which is the whole of the change that matters: the same `cargo fmt` and
+  the same `cargo clippy -D warnings` answer the same way in both places. What that had been
+  hiding: two identical `FIGURE` arms in the search scorer, now one arm with a note saying why
+  a typed amount and a typed date are the same hit; a `&**open` the compiler would have
+  dereferenced anyway; three borrows the compiler would have taken anyway and one lifetime it
+  can elide, in the report viewer; and figures written in **lakhs** (`1_00_000`, `-1_80_000`,
+  `1_18_000`) in four places, which keep their grouping -- a shop says one lakh, not one
+  hundred thousand -- with a documented exception instead of being flattened. Six files are
+  formatted once by the pinned rustfmt. No behaviour changes.
+
 
 ## [0.10.0] - 2026-12-28
 

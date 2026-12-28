@@ -1992,7 +1992,7 @@ pub fn replay(
         None
     };
     let target: &Connection = match &tx {
-        Some(open) => &**open,
+        Some(open) => open,
         None => conn,
     };
 

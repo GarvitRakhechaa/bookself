@@ -1,5 +1,8 @@
 name: CI
 
+# Every job installs the toolchain that `rust-toolchain.toml` pins, not `stable`: the
+# linter and the formatter must answer the same way on a runner as they do on the desk.
+
 on:
   push:
     branches: [main]
@@ -25,8 +28,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.89
           components: rustfmt
       - run: cargo fmt --all -- --check
 
@@ -36,8 +40,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.89
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets --all-features -- -D warnings
@@ -52,7 +57,9 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --workspace --all-targets --all-features
@@ -68,7 +75,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --release --locked
       - name: Check the engine crate has no UI or network dependencies
