@@ -2,6 +2,9 @@
 name = "bookself-core"
 description = "Double-entry accounting engine for Indian businesses — vouchers, ledgers, GST and reports. No UI, no network."
 version.workspace = true
+# Never published: these two crates live and ship together, and the engine is a path
+# dependency of the app.
+publish = false
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

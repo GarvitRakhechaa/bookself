@@ -2,6 +2,9 @@
 name = "bookself-app"
 description = "Bookself desktop app — the text layer today, the egui shell next."
 version.workspace = true
+# Never published: these two crates live and ship together, and the engine is a path
+# dependency of the app.
+publish = false
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

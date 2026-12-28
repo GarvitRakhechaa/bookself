@@ -7,7 +7,20 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+- **The security check is green again, and says why it is green.** `cargo deny` had been red on
+  every push since the window's dependency tree grew, for three different reasons that looked
+  like one. The **licences**: the egui window brings Boost (the Windows clipboard), the SIL Open
+  Font licence and the Ubuntu font licence (the fonts it draws with) -- all permissive, all now
+  allowed with a line each saying which crate and why, because "it compiled" is not a licence
+  decision. The **wildcard**: `bookself-app` depends on `bookself-core` by path, which is one
+  workspace at one version and not the crates.io wildcard the check hunts; both crates now say
+  `publish = false` -- which was true anyway, cargo will not publish a path dependency -- and
+  `allow-wildcard-paths` lets the check agree. And the **advisory**: `ttf-parser`, which egui
+  reaches through `ab_glyph` to draw text, is declared unmaintained (RUSTSEC-2026-0192) with no
+  safe upgrade -- unmaintained, not vulnerable, and Bookself does hand it font files (the
+  Devanagari scan), so it is ignored *with its reason written down* rather than silently. When
+  egui moves to `skrifa` that line goes. No code changes, no schema change.
 
 ## [0.11.0] - 2026-12-28
 

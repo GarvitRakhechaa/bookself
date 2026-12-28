@@ -6,7 +6,16 @@ all-features = true
 
 [advisories]
 # Fail on any known vulnerability in the dependency tree.
-ignore = []
+#
+# One exception, and it is a decision rather than a formality: egui draws text through
+# `ab_glyph`, which reaches `ttf-parser`, which its own author has declared unmaintained
+# (RUSTSEC-2026-0192 -- "no safe upgrade available": every egui release still reaches it).
+# It is unmaintained, not known-vulnerable, and Bookself does hand font files to it -- the
+# Devanagari scan in `fonts.rs` -- so the risk is understood rather than assumed away. The
+# way out is egui moving to `skrifa`; when it does, this line is where we look first.
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained, not vulnerable; reached only through egui's ab_glyph, no safe upgrade exists" },
+]
 
 [licenses]
 # Permissive licences only. Anything copyleft needs a maintainer decision (ADR).
@@ -20,6 +29,15 @@ allow = [
     "Unicode-3.0",
     "Zlib",
     "MPL-2.0",
+    # What the window's own dependencies carry, none of them copyleft:
+    #   BSL-1.0          Boost -- the Windows clipboard through arboard/clipboard-win
+    #   OFL-1.1          SIL Open Font -- the fonts egui draws with
+    #   Ubuntu-font-1.0  the Ubuntu font licence -- those same default fonts
+    # A font licence is not a licence on our code: the fonts are compiled in, which is what
+    # both of those licences exist to allow.
+    "BSL-1.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
 ]
 confidence-threshold = 0.9
 exceptions = []
@@ -27,6 +45,10 @@ exceptions = []
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# `bookself-app` depends on `bookself-core` by path, because they are one workspace and one
+# version. That is not the crates.io wildcard this check exists to catch -- and cargo refuses
+# to publish a path dependency anyway, which is why both crates say `publish = false`.
+allow-wildcard-paths = true
 deny = [
     # No network stack in a tool that promises to work offline.
     # (Uncomment when the app shell lands and we want to keep the engine clean.)
