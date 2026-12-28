@@ -141,6 +141,10 @@ pub struct StatementRow {
     pub date: String,
     pub number: String,
     pub particulars: String,
+    /// The currency the voucher was written in, as a stamp: `USD @ 83.25`. Empty when it was
+    /// written in rupees, which is most of them -- and the figures beside it are rupees
+    /// either way (docs/forex-scope.md, F2). The day book says it the same way.
+    pub currency: String,
     pub debit: i64,
     pub credit: i64,
     pub running: i64,
@@ -183,7 +187,8 @@ pub fn ledger_statement(
     let to = date_to.map(dates::validate).transpose()?;
 
     let mut stmt = conn.prepare(
-        "SELECT v.date, v.number, v.id, e.side, e.amount
+        "SELECT v.date, v.number, v.id, e.side, e.amount,
+                v.currency, COALESCE(v.fx_rate_micro, 0)
          FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
          WHERE v.company_id = ?1 AND e.ledger_id = ?2
            AND v.cancelled_at IS NULL
@@ -198,13 +203,15 @@ pub fn ledger_statement(
             row.get::<_, i64>(2)?,
             row.get::<_, String>(3)?,
             row.get::<_, i64>(4)?,
+            row.get::<_, Option<String>>(5)?,
+            row.get::<_, i64>(6)?,
         ))
     })?;
 
     let mut running = opening;
     let mut out = Vec::new();
     for row in raw {
-        let (date, number, voucher_id, side, amount) = row?;
+        let (date, number, voucher_id, side, amount, currency, rate_micro) = row?;
         let debit = if side == "debit" { amount } else { 0 };
         let credit = if side == "credit" { amount } else { 0 };
         running += debit - credit;
@@ -212,6 +219,7 @@ pub fn ledger_statement(
             date,
             number,
             particulars: contra_particulars(conn, voucher_id, ledger.id)?,
+            currency: crate::fx::stamp(currency.as_deref(), rate_micro).unwrap_or_default(),
             debit,
             credit,
             running,
@@ -440,6 +448,12 @@ pub struct Snapshot {
     pub cash_and_bank: i64,
     pub receivables: i64,
     pub payables: i64,
+    /// What settling bills at other rates has left on the Exchange Difference ledger: the
+    /// gain when it is a credit balance (positive), the loss when it is a debit one
+    /// (negative). `None` means the shop has never settled a bill written in another
+    /// currency -- a zero card on every new shop would only raise a question it cannot
+    /// answer (docs/forex-scope.md, F4).
+    pub exchange_difference: Option<i64>,
 }
 
 pub fn snapshot(conn: &Connection, company: &Company) -> Result<Snapshot> {
@@ -463,6 +477,12 @@ pub fn snapshot(conn: &Connection, company: &Company) -> Result<Snapshot> {
         cash_and_bank: sum_for("Cash-in-Hand") + sum_for("Bank Accounts"),
         receivables: sum_for("Sundry Debtors"),
         payables: -sum_for("Sundry Creditors"),
+        // A gain is income -- a credit balance, which `net` reports as negative -- so the
+        // sign is flipped once, here, and the screen never has to know that.
+        exchange_difference: balances
+            .iter()
+            .find(|b| b.name == crate::fx::EXCHANGE_DIFFERENCE)
+            .map(|b| -b.net()),
     })
 }
 

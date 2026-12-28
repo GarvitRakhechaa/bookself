@@ -101,11 +101,11 @@ earned.
 |---|---|
 | Trial balance, P&L, balance sheet, ratios, cash and funds flow | **none** -- they read base paise (F2) |
 | Day book | one extra column, `USD @ 83.25`, in the window and in the CSV (m64). The *amount* beside it is the rupees that leg posted -- a day-book row is a ledger leg, not a bill |
-| Ledger statement | the same column (m65) |
+| Ledger statement | the same column, in the window and in the CSV (m66) |
 | Bill (A4, roll, text) | foreign amount + rate + rupee equivalent (F3, **m64**) |
 | GSTR-1 / GSTR-3B | **rupees at the invoice's rate**, and nothing to change: the legs were always rupees. m64 added the test that pins it -- 100 dollars of goods and 18 of tax at 83.25 file as 8,325.00 and 1,498.50 |
 | Recurring vouchers | engine-level: a template has no currency yet; the same rules will apply when it does |
-| Exchange Difference | its own ledger, so its own line in the trial balance and the P&L, with no new report |
+| Exchange Difference | its own ledger, so its own line in the trial balance and the P&L, with no new report -- and the dashboard's **forex gain / loss** card, which is that line's balance and appears only once the shop has settled a bill written in another currency (m66) |
 
 ## The three decisions this rests on
 
@@ -130,5 +130,6 @@ currency lives on the voucher, which is where the rate lives too.
 |---|---|---|
 | **m63** | schema v9, the seeded `currency` table, `fx::*`, the four `*_in_currency` posters, Round Off residual, `fx::settle` + Exchange Difference, the vouchers file's three fields. **Engine only**; no report number moves. 20 tests. | this patch |
 | **m64** | The readers: the paper with both figures (A4, roll, text), the day book column, the GSTR-1 pin. 5 tests. | this patch |
-| **m65** | The window: currency + rate on the entry form, the preview converted at that rate, and the books' currency on **My shop**. 3 tests. | this patch |
-| **m66** | The readers left over: the ledger statement's currency column, and a forex gain/loss line on the dashboard from the Exchange Difference balance. | next |
+| **m65** | The window: currency + rate on the entry form, the preview converted at that rate, and the books' currency on **My shop**. 3 tests. | done |
+| **m66** | The readers: the ledger statement's currency column (window + CSV), the dashboard's forex gain/loss card, and **All amounts in INR** on the reports screen and the entry preview. 2 tests. | this patch |
+| **m63b** | Item lines on a foreign bill: `voucher_line.base_rate` / `base_amount`, so the shelf can move on a bill written abroad. Still deferred behind the named refusal. | later, if wanted |

@@ -209,6 +209,12 @@ impl ReportView {
                 }
             });
 
+        // At the foot, where a printed statement says it: every figure on every report is
+        // in rupees, and a voucher written in another currency says so in its own column,
+        // beside the rupees it became (docs/forex-scope.md, F2).
+        ui.add_space(2.0);
+        ui.weak(lang.t(Key::MsgAllAmountsInr));
+
         if let Some(outcome) = self.outcome.as_deref() {
             ui.add_space(6.0);
             ui.label(outcome);
@@ -633,11 +639,12 @@ fn statement_table(ui: &mut egui::Ui, statement: &LedgerStatement, lang: Lang) {
     ui.add_space(4.0);
 
     egui::Grid::new("report-statement")
-        .num_columns(6)
+        .num_columns(7)
         .striped(true)
         .spacing([12.0, 4.0])
         .show(ui, |ui| {
             ui.strong(lang.t(Key::RowOpening));
+            ui.label("");
             ui.label("");
             ui.label("");
             ui.label("");
@@ -649,6 +656,8 @@ fn statement_table(ui: &mut egui::Ui, statement: &LedgerStatement, lang: Lang) {
                 ui.label(row.date.as_str());
                 ui.label(row.number.as_str());
                 ui.label(row.particulars.as_str());
+                // Which currency the voucher was written in, beside the rupees it became.
+                ui.label(row.currency.as_str());
                 ui.monospace(money::format_amount(row.debit));
                 ui.monospace(money::format_amount(row.credit));
                 ui.monospace(money::format_amount(row.running));
@@ -656,6 +665,7 @@ fn statement_table(ui: &mut egui::Ui, statement: &LedgerStatement, lang: Lang) {
             }
 
             ui.strong(lang.t(Key::RowClosing));
+            ui.label("");
             ui.label("");
             ui.label("");
             ui.label("");

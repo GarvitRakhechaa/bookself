@@ -8,6 +8,19 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **The statement says which currency, and the dashboard says what the rate cost.** The party
+  ledger statement grew the same `USD @ 83.25` column the day book has -- in the window and in
+  the CSV, filled from the voucher the row belongs to, with the figures beside it rupees either
+  way -- so a shopkeeper reading an account can see which of its bills were written abroad
+  without adding up anything. The dashboard grew a **forex gain / loss** card, read from the
+  Exchange Difference balance: the gain when it is a credit balance, the loss when it is a debit
+  one, and **no card at all** until the shop has settled a bill written in another currency --
+  a zero on every new shop would only raise a question it cannot answer. And **All amounts in
+  INR**, one quiet line at the foot of the reports screen and at the foot of the entry preview --
+  under the figures, where a printed statement puts it -- so no screen ever leaves a rupee
+  figure looking like a dollar one. Two labels are new in both languages. Two
+  tests, and the statement-CSV and snapshot tests now pin the new column and the empty case.
+
 - **A bill in dollars can be typed in the window.** The entry form grew one row: the **bill's
   currency** (empty is the books' own rupees, and the list is the engine's own seeded list, so a
   currency this build cannot convert is never offered) and, when one is picked, the **rate** --

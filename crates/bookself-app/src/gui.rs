@@ -777,6 +777,20 @@ impl Books {
                         lang.t(Key::FieldTodaySales),
                         &money::format_amount(self.today_sales),
                     );
+                    // What settling bills at other rates has made or cost. Only a shop that
+                    // has settled a bill in another currency has this figure, and only it
+                    // is shown it (docs/forex-scope.md, F4).
+                    if let Some(fx) = snapshot.exchange_difference {
+                        card(
+                            ui,
+                            lang.t(Key::FieldForexGainLoss),
+                            &if fx > 0 {
+                                format!("+{}", money::format_amount(fx))
+                            } else {
+                                money::format_amount(fx)
+                            },
+                        );
+                    }
                 });
                 ui.add_space(6.0);
                 if snapshot.trial_balance_ok {

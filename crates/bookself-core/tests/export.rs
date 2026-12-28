@@ -197,12 +197,22 @@ fn ledger_statement_csv_frames_the_opening_and_closing_balance() {
     let csv = Report::LedgerStatement(statement).to_csv();
     let lines: Vec<&str> = csv.lines().collect();
 
-    assert_eq!(lines[0], "Date,Voucher,Particulars,Debit,Credit,Balance");
+    assert_eq!(
+        lines[0],
+        "Date,Voucher,Particulars,Debit,Credit,Balance,Currency"
+    );
     assert_eq!(lines.len(), rows + 3, "header, opening, rows, closing");
     assert!(lines[1].contains("Opening balance"));
     assert!(lines[1].contains(&opening));
     assert!(lines.last().expect("closing").contains(&closing));
     assert!(lines.last().expect("closing").contains("Closing balance"));
+    // Every row carries the currency column, and a rupee voucher leaves it empty.
+    for line in &lines[2..lines.len() - 1] {
+        assert!(
+            line.ends_with(','),
+            "a rupee row ends in an empty cell: {line}"
+        );
+    }
 }
 
 #[test]

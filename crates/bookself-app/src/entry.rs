@@ -638,6 +638,10 @@ impl Entry {
             }
         }
 
+        // At the foot of the preview, under the legs it describes: whatever the bill says it
+        // is written in, what was posted here is rupees (docs/forex-scope.md, F2).
+        ui.add_space(4.0);
+        ui.weak(lang.t(Key::MsgAllAmountsInr));
         for note in &self.notes {
             ui.label(note.as_str());
         }

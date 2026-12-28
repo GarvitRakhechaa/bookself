@@ -539,6 +539,87 @@ fn the_preview_promises_what_the_post_writes() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// the readers: the statement's currency column, and the dashboard's forex figure
+// ---------------------------------------------------------------------------
+
+/// A party's statement says which of its vouchers were written in another currency, and which
+/// were rupees, without changing a single figure: the rupees are what is owed either way.
+#[test]
+fn the_statement_says_which_currency_the_voucher_was_written_in() {
+    let f = fixture();
+    // A dollar bill and a rupee bill on the same account.
+    dollars(&f, 10_000, "83.25");
+    voucher::sale(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 100_000,
+            gst_rate_bp: 0,
+            narration: "Local sale",
+            ..SaleInput::default()
+        },
+    )
+    .expect("a rupee sale");
+
+    let statement =
+        bookself_core::reports::ledger_statement(&f.conn, f.company.id, "Ram Traders", None, None)
+            .expect("the statement");
+    let currencies: Vec<&str> = statement
+        .rows
+        .iter()
+        .map(|row| row.currency.as_str())
+        .collect();
+
+    assert!(currencies.contains(&"USD @ 83.25"), "{currencies:?}");
+    assert!(
+        currencies.contains(&""),
+        "the rupee bill says nothing: {currencies:?}"
+    );
+    // And the rupees in the statement are the rupees the bill posted: a debtor owes both.
+    assert_eq!(statement.closing, 832_500 + 100_000);
+}
+
+/// The dashboard names the forex figure only once there is one: a shop that has settled a bill
+/// in another currency sees what settling made or cost it, and a shop that has not sees no
+/// zero card at all.
+#[test]
+fn the_dashboard_names_the_forex_figure_once_there_is_one() {
+    let f = fixture();
+    let quiet = bookself_core::reports::snapshot(&f.conn, &f.company).expect("a snapshot");
+    assert_eq!(quiet.exchange_difference, None, "nothing settled yet");
+
+    // The bank paid 8,500.00 for a bill worth 8,325.00: 175.00 made on the rate.
+    let posted = dollars(&f, 10_000, "83.25");
+    settle(&f, &posted.voucher.number, 850_000);
+    let gain = bookself_core::reports::snapshot(&f.conn, &f.company).expect("a snapshot");
+    assert_eq!(gain.exchange_difference, Some(17_500), "a gain is positive");
+
+    // A second bill, settled for less than it was worth: 325.00 lost on the rate.
+    let second = voucher::sale_in_currency(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 10_000,
+            gst_rate_bp: 0,
+            narration: "Second export",
+            ..SaleInput::default()
+        },
+        "USD",
+        fx::parse_rate("83.25").expect("a rate"),
+    )
+    .expect("a second bill");
+    settle(&f, &second.voucher.number, 800_000);
+    let net = bookself_core::reports::snapshot(&f.conn, &f.company).expect("a snapshot");
+    assert_eq!(
+        net.exchange_difference,
+        Some(17_500 - 32_500),
+        "the two settlements net off on one ledger"
+    );
+}
+
 /// The mirror: a purchase previews the same way round, and the round-off figure carries the
 /// sign a purchase's total rounds by.
 #[test]

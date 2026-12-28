@@ -235,6 +235,7 @@ fn ledger_statement_csv(statement: &LedgerStatement) -> String {
         "Debit",
         "Credit",
         "Balance",
+        "Currency",
     ]);
     out.push_str(&row(&[
         "",
@@ -243,8 +244,12 @@ fn ledger_statement_csv(statement: &LedgerStatement) -> String {
         "",
         "",
         &money::format_plain(statement.opening),
+        "",
     ]));
     for line in &statement.rows {
+        // The same column the day book carries, filled the same way: a voucher written in
+        // another currency says so once, and the figures beside it are rupees
+        // (docs/forex-scope.md, F2).
         out.push_str(&row(&[
             &line.date,
             &line.number,
@@ -252,6 +257,7 @@ fn ledger_statement_csv(statement: &LedgerStatement) -> String {
             &money::format_plain(line.debit),
             &money::format_plain(line.credit),
             &money::format_plain(line.running),
+            &line.currency,
         ]));
     }
     out.push_str(&row(&[
@@ -261,6 +267,7 @@ fn ledger_statement_csv(statement: &LedgerStatement) -> String {
         "",
         "",
         &money::format_plain(statement.closing),
+        "",
     ]));
     out
 }

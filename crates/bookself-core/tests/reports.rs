@@ -185,6 +185,8 @@ fn snapshot_figures_for_the_dashboard() {
     assert_eq!(snap.payables, 1_360_000); // 23,600 - 10,000 paid
     assert_eq!(snap.receivables, 2_130_000); // 41,300 - 20,000 received
     assert_eq!(snap.cash_and_bank, 50_200_000); // cash 4,42,000 + bank 60,000
+                                                // A shop that has never settled a bill in another currency has no forex figure to show.
+    assert_eq!(snap.exchange_difference, None);
 }
 
 #[test]
