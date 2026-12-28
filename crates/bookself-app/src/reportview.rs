@@ -362,6 +362,20 @@ impl ReportView {
         self.dirty = true;
     }
 
+    /// Open one day's book from another screen -- the exceptions list, where a row about a
+    /// voucher is a door onto the day it was written on.
+    ///
+    /// The same walk a pressed movement makes on this screen, so the trail keeps the place
+    /// that was left behind and Back returns to it. A blank day opens nothing.
+    pub fn open_day(&mut self, day: &str) {
+        let Some(next) = self.place.drilled(Target::Day(day.to_string())) else {
+            return;
+        };
+        self.trail.walk(&self.place, next.clone());
+        self.place = next;
+        self.dirty = true;
+    }
+
     /// Ask the engine for the report the picker names.
     fn rebuild(&mut self, conn: &Connection, company: &Company) {
         let from = optional(&self.place.from);

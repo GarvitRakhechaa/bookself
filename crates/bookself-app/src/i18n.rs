@@ -545,6 +545,17 @@ strings! {
     ColumnLookedAt => "Checked",
     MsgNotLookedAt => "not yet",
     MsgNoMark => "There was no mark on that voucher.",
+    MsgExceptionsHint => "The doctor reads the books and lists what does not add up. A line opens the day or the account it is about.",
+    MsgNoExceptions => "Nothing to report: every check passed.",
+    HeadingChecks => "The checks",
+    MsgCheckOk => "ok",
+    MsgCheckFailed => "failed",
+    FaultReference => "Broken reference",
+    FaultOrphanEntry => "Entry with nothing above it",
+    FaultUnbalanced => "Unbalanced voucher",
+    FaultStub => "Voucher with too few lines",
+    FaultDuplicate => "Shared voucher number",
+    FaultTrialBalance => "Trial balance",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -997,6 +1008,17 @@ hindi! {
     ColumnLookedAt => "जाँचा",
     MsgNotLookedAt => "अभी नहीं",
     MsgNoMark => "उस वाउचर पर कोई निशान नहीं था।",
+    MsgExceptionsHint => "डॉक्टर बही पढ़ता है और जो नहीं मिलता वह गिनकर दिखाता है। किसी पंक्ति पर दबाने से वह दिन या खाता खुल जाता है जिसकी बात है।",
+    MsgNoExceptions => "कुछ नहीं मिला: सारी जाँच पास।",
+    HeadingChecks => "जाँचें",
+    MsgCheckOk => "ठीक",
+    MsgCheckFailed => "फेल",
+    FaultReference => "टूटा हुआ संदर्भ",
+    FaultOrphanEntry => "बिना सिरे वाली एंट्री",
+    FaultUnbalanced => "असंतुलित वाउचर",
+    FaultStub => "बहुत कम पंक्तियों वाला वाउचर",
+    FaultDuplicate => "एक ही नंबर के वाउचर",
+    FaultTrialBalance => "ट्रायल बैलेंस",
 }
 
 impl Lang {
@@ -1120,6 +1142,29 @@ impl Lang {
             });
         }
         text
+    }
+
+    /// "2 of 7 checks failed", or "All 7 checks passed".
+    ///
+    /// One line above the list, the same sentence the engine's own summary says, in the
+    /// shop's language.
+    pub fn doctor_summary(self, failed: usize, total: usize) -> String {
+        match self {
+            Lang::En => {
+                if failed == 0 {
+                    format!("All {total} checks passed")
+                } else {
+                    format!("{failed} of {total} checks failed")
+                }
+            }
+            Lang::Hi => {
+                if failed == 0 {
+                    format!("सभी {total} जाँच पास")
+                } else {
+                    format!("{total} में से {failed} जाँच फेल")
+                }
+            }
+        }
     }
 
     /// "38 of 52 vouchers looked at; 14 still to check."

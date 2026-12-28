@@ -72,6 +72,11 @@ pub mod exchange;
 #[cfg(feature = "gui")]
 pub mod clarifyview;
 
+/// The exceptions list: what the doctor found, one row per hole, filtered and openable. The
+/// checks live in the engine (`bookself_core::integrity`); this is the reading of them.
+#[cfg(feature = "gui")]
+pub mod exceptionsview;
+
 /// Backup, restore and "check my books": the safety net behind the books file.
 #[cfg(feature = "gui")]
 pub mod safety;

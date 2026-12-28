@@ -8,6 +8,23 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Exception reports: the doctor's seven checks, and the rows behind them.** "Check my books"
+  has always answered in one sentence per check -- *"12 voucher(s) with fewer than two lines"* --
+  which is the right shape for a summary and useless to a shopkeeper with twelve exceptions on
+  the screen: there was nothing to press and nothing to work through. The engine's run now builds
+  two readings of itself. The lines are untouched (`doctor`, same seven checks, same words, same
+  `DoctorReport`), and beside them comes a row per hole: **what** is wrong, **which** voucher,
+  entry or number it is, the day it was written on, the rupees at stake, and which check found it.
+  A new **Exceptions** screen reads that list: the summary line, the seven checks with their own
+  sentences, a filter over the kinds the run actually found -- broken reference, entry with
+  nothing above it, unbalanced voucher, voucher with too few lines, shared number, trial balance --
+  and a row that opens the day or the account it is about, down the same drill path as a pressed
+  figure (a new `ReportView::open_day` mirrors the ledger walk, so Back returns to the list).
+  Seven engine tests over a clean file, a tampered voucher on the day it was written on, a
+  voucher stripped of its lines, a duplicated number, a line whose ledger was deleted from under
+  it, the ordering, and the promise that the lines and the rows are one run. Read-only: nothing
+  here repairs anything, and no schema change.
+
 - **Clarification: the mark a bookkeeper puts on a voucher once the paper has been checked.**
   The bank statement screen could line a CSV up against the books and say which cheques the bank
   had not seen, and nothing it found could be written down: the next person to open the file

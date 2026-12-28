@@ -14,6 +14,7 @@ use crate::documents::{DocRequest, Documents};
 use crate::drill::Target;
 use crate::editlogview::EditLogView;
 use crate::entry::{Entry, Kind};
+use crate::exceptionsview::ExceptionsView;
 use crate::exchange::Exchange;
 use crate::fonts;
 use crate::i18n::{Key, Lang};
@@ -87,6 +88,9 @@ enum Screen {
     /// The clarification worksheet: which vouchers have been looked at against the paper, and
     /// which are still to check. A mark changes no figure.
     Clarify,
+    /// The doctor's findings as a list: one row per hole, filtered by kind, each one a door
+    /// onto the day or the account it is about.
+    Exceptions,
     /// The edit log: what changed in the books, when, and by what.
     EditLog,
     /// Where the files are, what version this is, and the crash logs.
@@ -144,6 +148,7 @@ struct Books {
     safety: Safety,
     exchange: Exchange,
     clarify: ClarifyView,
+    exception_view: ExceptionsView,
     edit_log: EditLogView,
     settings: Settings,
     show_help: bool,
@@ -188,6 +193,7 @@ impl Books {
             safety: Safety::new(),
             exchange: Exchange::new(),
             clarify: ClarifyView::new(),
+            exception_view: ExceptionsView::new(),
             edit_log: EditLogView::new(),
             settings: Settings::new(),
             show_help: false,
@@ -235,6 +241,7 @@ impl Books {
         self.chart.invalidate();
         self.exchange.invalidate();
         self.clarify.invalidate();
+        self.exception_view.invalidate();
         self.items.invalidate();
         self.documents.invalidate();
         self.shop.invalidate();
@@ -485,6 +492,16 @@ impl Books {
             {
                 self.screen = Screen::Clarify;
                 self.clarify.invalidate();
+            }
+            if ui
+                .selectable_label(
+                    self.screen == Screen::Exceptions,
+                    lang.t(Key::HeadingExceptions),
+                )
+                .clicked()
+            {
+                self.screen = Screen::Exceptions;
+                self.exception_view.invalidate();
             }
             if ui
                 .selectable_label(self.screen == Screen::EditLog, lang.t(Key::NavEditLog))
@@ -1040,6 +1057,25 @@ impl eframe::App for Books {
                     };
                     if changed {
                         self.reload();
+                    }
+                }
+                Screen::Exceptions => {
+                    let clicked = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => {
+                            self.exception_view.ui(ui, conn, &company, self.lang)
+                        }
+                        _ => None,
+                    };
+                    // A row in the list is a door, the same door a pressed figure is on the
+                    // reports screen: it opens what the row is about and can walk back.
+                    if let Some(target) = clicked {
+                        match target {
+                            Target::Ledger(ledger) => self.reports.open_ledger(&ledger),
+                            Target::Day(day) => self.reports.open_day(&day),
+                            // An item is not what a fault is ever about.
+                            Target::Item(_) => {}
+                        }
+                        self.screen = Screen::Reports;
                     }
                 }
                 Screen::EditLog => {
