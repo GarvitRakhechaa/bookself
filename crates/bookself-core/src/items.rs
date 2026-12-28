@@ -16,6 +16,7 @@
 //! a paisa per line.
 
 use crate::db;
+use crate::editlog;
 use crate::error::{BookselfError, Result};
 use crate::models::Item;
 use crate::voucher::GST_RATES_BP;
@@ -112,7 +113,24 @@ pub fn create(conn: &Connection, company_id: i64, input: &NewItem<'_>) -> Result
             db::now_iso()
         ],
     )?;
-    get(conn, company_id, name)
+    let item = get(conn, company_id, name)?;
+    // Which unit and which HSN: the two things about an item that a report reads.
+    editlog::record(
+        conn,
+        company_id,
+        editlog::Kind::Item,
+        editlog::Action::Created,
+        &item.name,
+        &format!(
+            "unit {}{}",
+            item.unit,
+            item.hsn
+                .as_deref()
+                .map(|hsn| format!(", HSN {hsn}"))
+                .unwrap_or_default()
+        ),
+    )?;
+    Ok(item)
 }
 
 /// Change an item. A rename keeps everything that points at it, because the stock lines
@@ -170,7 +188,62 @@ pub fn update(conn: &Connection, item_id: i64, input: &ItemUpdate<'_>) -> Result
             item_id
         ],
     )?;
-    get_by_id(conn, item_id)
+    let updated = get_by_id(conn, item_id)?;
+    let mut changes: Vec<String> = Vec::new();
+    if updated.name != current.name {
+        changes.push(format!("name {:?} -> {:?}", current.name, updated.name));
+    }
+    if updated.unit != current.unit {
+        changes.push(format!("unit {:?} -> {:?}", current.unit, updated.unit));
+    }
+    if updated.hsn != current.hsn {
+        changes.push(format!("HSN {:?} -> {:?}", current.hsn, updated.hsn));
+    }
+    if updated.gst_rate_bp != current.gst_rate_bp {
+        changes.push(format!(
+            "rate {}bp -> {}bp",
+            current.gst_rate_bp, updated.gst_rate_bp
+        ));
+    }
+    if updated.opening_qty != current.opening_qty {
+        changes.push(format!(
+            "opening quantity {} -> {}",
+            current.opening_qty, updated.opening_qty
+        ));
+    }
+    if updated.opening_rate != current.opening_rate {
+        changes.push(format!(
+            "opening rate {} -> {}",
+            crate::money::format_plain(current.opening_rate),
+            crate::money::format_plain(updated.opening_rate)
+        ));
+    }
+    if updated.is_active != current.is_active {
+        changes.push(format!(
+            "{} -> {}",
+            if current.is_active {
+                "active"
+            } else {
+                "retired"
+            },
+            if updated.is_active {
+                "active"
+            } else {
+                "retired"
+            }
+        ));
+    }
+    if !changes.is_empty() {
+        editlog::record(
+            conn,
+            current.company_id,
+            editlog::Kind::Item,
+            editlog::Action::Altered,
+            &updated.name,
+            &changes.join("; "),
+        )?;
+    }
+    Ok(updated)
 }
 
 /// Delete an item that no voucher line has ever touched.
@@ -190,6 +263,14 @@ pub fn delete(conn: &Connection, item_id: i64) -> Result<()> {
         )));
     }
     conn.execute("DELETE FROM item WHERE id = ?1", [item_id])?;
+    editlog::record(
+        conn,
+        item.company_id,
+        editlog::Kind::Item,
+        editlog::Action::Deleted,
+        &item.name,
+        &format!("unit {}", item.unit),
+    )?;
     Ok(())
 }
 

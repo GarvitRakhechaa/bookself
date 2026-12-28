@@ -8,6 +8,80 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **The edit log: what changed, when, and by what.** Every write the engine is willing to make
+  now leaves one line in a new table (schema **v11**): a ledger created, altered or deleted --
+  with the fields that actually moved, *name "Ram Traders" -> "Ram Traders & Sons"; opening
+  0.00 -> 75.00* -- an item created, re-rated or retired (*active -> retired*), a voucher posted
+  with its number, day and figure, and a voucher voided with its reason. The line is written
+  **by the write it describes, after that write has succeeded**, so a refused change leaves no
+  trace: a rename the engine rejects, a second cancellation, an alteration that changes nothing
+  -- none of them log anything, which is the half that makes a log worth reading. There is a new
+  **Edit log** screen with its own window (`NavEditLog`, newest first, the year so far by
+  default), and the log is a plain table so it travels with the books file. Fifteen engine tests
+  cover the lines and the silences. This is not a financial report: it explains the books, it is
+  not part of them, and no figure on any report reads it.
+
+- **F12: the table you asked for, not the one this build ships.** Press **F12** -- or the
+  **Configure** button beside *Run* -- and the reports screen opens a chooser for the table in
+  front of you: tick a column to hide or show it, nudge it left or right with the arrows, or
+  **Reset** back to the shipped layout. Three tables carry optional columns today (trial
+  balance, day book, stock summary); the rest show what they show, because every column on them
+  is part of the answer, and the chooser says so rather than pretending. The choice is kept with
+  the books, in `app_meta`, one row per table, so configuring the day book cannot move a column
+  on the trial balance, and it is still your table when the file is opened next month. The rules
+  are the part that can be wrong, so they live in `columns.rs` away from egui with eleven tests:
+  the last visible column cannot be hidden (a table with no columns is not a choice), a column
+  brought back comes back at the end, the arrows stop at the edges, a stored choice survives a
+  build that renamed a column, a value that names no column we know is treated as no choice at
+  all, and one table's choice is not another's. Nothing in the engine changed: the columns are
+  drawn from the same reports as before. Four labels are new in both languages.
+
+- **One box that finds anything.** The reports screen grew **SmartFind**: a shopkeeper types the
+  word he remembers -- a party, an item, an HSN, a voucher number, a narration, an amount, a date
+  -- and gets one list of everything the books call by that name. Every hit says what it is and
+  one line about it (a ledger's group, an item's HSN and unit, a voucher's date, kind and total),
+  and every hit is a door: a ledger opens its account, an item opens its ledger, a voucher opens
+  the day it was written on -- the same doors m68 built, so a search never leads somewhere a
+  report cannot. The ranking is plain and predictable rather than clever: an **exact** name
+  before a **prefix**, a prefix before a **mention**, a voucher's number typed in full before
+  anything else, and an amount or a date only when the whole query is a figure. A cancelled bill
+  is still found and says **cancelled**, because the one thing a shopkeeper looks for by number
+  is often the bill he has just voided. Ties are settled by name, so the list does not shuffle
+  between keystrokes. `search::find` is the engine's -- fourteen tests: exact-before-prefix,
+  capitals, an HSN, a retired item, a number, a narration, an amount, a date, a cancelled bill,
+  an empty box, nothing found, the limit, and the tie. Three labels are new in both languages.
+
+- **A figure is a door.** Every row on the reports screen that stands for something the books
+  know by name can be pressed: a ledger name on the trial balance, profit and loss, balance
+  sheet, GST summary, cash flow or funds flow opens **that ledger's own account**; an item on
+  the stock summary opens **its ledger**; a party on **Outstanding / ageing** opens their
+  account, bill by bill; and a date on a statement or on an item's moves opens **the day book
+  of that day**, where the voucher itself is. The window keeps the dates it was reading over,
+  drops the narrowing the new report cannot use (so a ledger name never leaks into an item
+  ledger), and grows a **breadcrumb with a Back button** -- after two presses the report on
+  screen is rarely the one the picker names, so the line says where the screen actually is.
+  The rule that decides which row opens what lives in `drill.rs`, away from egui, so it is a
+  value that can be tested without a window: eleven tests for the drill itself -- what a ledger
+  opens, what a movement opens, the window surviving the press, a blank name opening nothing,
+  Back returning to the report it came from, and the trail keeping the newest steps and not the
+  afternoon. Two labels are new in both languages. Nothing in the engine changed: a drill is
+  another report, not a second way to read the books.
+
+- **What is owed, and how long it has been owed.** A new report, **Outstanding / ageing**, reads
+  both sides of the books at one date: one grid of debtors and one of creditors, each row a
+  party with its total and then five columns -- `0-30`, `31-60`, `61-90`, `91-180`, `180+` -- and
+  a totals row underneath. The books keep no bill-wise reference for a party -- a receipt is a
+  credit to the ledger, not to an invoice -- so the engine ages **oldest bill first**: every
+  receipt settles the oldest open rupee, a part payment leaves the rest in the bucket it was
+  always in, and an advance shows **below the zero line in the first bucket**, because it is not
+  old, it is simply not ours. A bill dated after the day being read is not outstanding yet, a
+  cancelled bill is never chased, the opening balance is dated the day the books open (so it is
+  as old as the books), and the biggest party is at the top. Both sides come out of one call, so
+  the screen and the file cannot disagree: `outstanding` is the twelfth kind in the export
+  picker, its CSV is `Type,Party,Total,` then the five buckets with an *As on* row and a total
+  per side, and the screen heading says which day the ages are counted from. Eleven engine
+  tests. Rolled-up figures, drill-down from them, and an ageing chart are not this patch.
+
 - **A bill written in dollars carries its item lines.** The refusal that stood here since the
   engine landed -- *a bill in USD carries no item lines* -- is gone, and the line keeps both
   figures: `rate`/`amount` in the money the bill states, exactly as typed, and

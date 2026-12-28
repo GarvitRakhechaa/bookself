@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 10;
+pub const SCHEMA_VERSION: i32 = 11;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -161,6 +161,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
     }
 
+    // v10 -> v11: the edit log (m71). A new table needs no column surgery -- `schema.sql` has
+    // already created it, because every CREATE there is IF NOT EXISTS -- but an older file is
+    // stamped here so it is not asked to run these steps again.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }

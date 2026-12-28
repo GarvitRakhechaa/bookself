@@ -39,6 +39,8 @@ pub mod chart;
 pub mod company;
 pub mod dates;
 pub mod db;
+/// The edit log: what changed, when, and by what -- the audit trail behind m71.
+pub mod editlog;
 pub mod document_html;
 pub mod error;
 pub mod export;
@@ -56,6 +58,8 @@ pub mod models;
 pub mod money;
 pub mod recurring;
 pub mod reports;
+/// SmartFind: one box that finds a ledger, an item or a voucher by name.
+pub mod search;
 pub mod stock;
 pub mod voucher;
 pub mod vouchers;

@@ -11,6 +11,7 @@ use crate::chart;
 use crate::company::fiscal_year_range;
 use crate::dates;
 use crate::db;
+use crate::editlog;
 use crate::error::{BookselfError, Result};
 use crate::fx;
 use crate::ledger;
@@ -631,7 +632,23 @@ fn insert_rows(
         }
     }
 
-    fetch(conn, voucher_id)
+    let voucher = fetch(conn, voucher_id)?;
+    // The books changed, so the log says what was put in them: the number a person knows it
+    // by, its day, and the figure it moved.
+    editlog::record(
+        conn,
+        company.id,
+        editlog::Kind::Voucher,
+        editlog::Action::Created,
+        &voucher.number,
+        &format!(
+            "{} · {} · {}",
+            voucher.voucher_type.as_str(),
+            voucher.date,
+            crate::money::format_amount(voucher.total())
+        ),
+    )?;
+    Ok(voucher)
 }
 
 /// Next number for a voucher type inside the financial year, e.g. `SAL-0007`.
@@ -2190,6 +2207,13 @@ pub fn cancel_at(conn: &Connection, voucher_id: i64, reason: &str, at: &str) -> 
 
     // The WHERE clause makes the write itself the guard, so two windows cancelling
     // the same voucher at once cannot both "succeed".
+    // Who and what, before the row is voided: the log says the number, not the id.
+    let (company_id, number, date): (i64, String, String) = conn.query_row(
+        "SELECT company_id, number, date FROM voucher WHERE id = ?1",
+        [voucher_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+
     let changed = conn.execute(
         "UPDATE voucher SET cancelled_at = ?1, cancel_reason = ?2
          WHERE id = ?3 AND cancelled_at IS NULL",
@@ -2198,6 +2222,14 @@ pub fn cancel_at(conn: &Connection, voucher_id: i64, reason: &str, at: &str) -> 
     if changed == 0 {
         return Err(already_cancelled(voucher_id));
     }
+    editlog::record(
+        conn,
+        company_id,
+        editlog::Kind::Voucher,
+        editlog::Action::Cancelled,
+        &number,
+        &format!("{date} · {reason}"),
+    )?;
     Ok(())
 }
 

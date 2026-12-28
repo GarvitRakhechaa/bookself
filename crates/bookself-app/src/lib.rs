@@ -23,6 +23,11 @@ pub mod returns;
 pub mod bank;
 
 pub mod books;
+/// F12: which columns a table shows, and in what order -- kept with the books.
+pub mod columns;
+/// Where a pressed figure leads: the reports screen's doors, kept away from egui so the
+/// rule can be tested without a window.
+pub mod drill;
 pub mod fonts;
 pub mod i18n;
 pub mod preview;
@@ -45,6 +50,10 @@ pub mod vouchers;
 /// The reports screen: pick a report, read it, export it as CSV or JSON.
 #[cfg(feature = "gui")]
 pub mod reportview;
+
+/// The edit log on screen: what changed, when, and by what. Read-only.
+#[cfg(feature = "gui")]
+pub mod editlogview;
 
 /// Backup, restore and "check my books": the safety net behind the books file.
 #[cfg(feature = "gui")]

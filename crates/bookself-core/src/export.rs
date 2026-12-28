@@ -39,6 +39,7 @@ pub enum Report {
     FundsFlow(FundsFlow),
     StockSummary(StockSummary),
     ItemLedger(ItemLedger),
+    Outstanding(crate::reports::Outstanding),
 }
 
 impl Report {
@@ -57,6 +58,7 @@ impl Report {
             Self::FundsFlow(_) => "funds_flow",
             Self::StockSummary(_) => "stock_summary",
             Self::ItemLedger(_) => "item_ledger",
+            Self::Outstanding(_) => "outstanding",
         }
     }
 
@@ -74,6 +76,7 @@ impl Report {
             Self::FundsFlow(flow) => funds_flow_csv(flow),
             Self::StockSummary(summary) => stock_summary_csv(summary),
             Self::ItemLedger(ledger) => item_ledger_csv(ledger),
+            Self::Outstanding(outstanding) => outstanding_csv(outstanding),
         }
     }
 
@@ -96,6 +99,7 @@ impl Report {
             Self::FundsFlow(flow) => serde_json::to_value(flow),
             Self::StockSummary(summary) => serde_json::to_value(summary),
             Self::ItemLedger(ledger) => serde_json::to_value(ledger),
+            Self::Outstanding(outstanding) => serde_json::to_value(outstanding),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -269,6 +273,43 @@ fn ledger_statement_csv(statement: &LedgerStatement) -> String {
         &money::format_plain(statement.closing),
         "",
     ]));
+    out
+}
+
+/// One row per party per side, then the column totals: the same shape the screen shows,
+/// because a spreadsheet is where a shop chases what is overdue.
+fn outstanding_csv(outstanding: &crate::reports::Outstanding) -> String {
+    let mut out = row(&[
+        "Type", "Party", "Total", "0-30", "31-60", "61-90", "91-180", "180+",
+    ]);
+    out.push_str(&row(&["As on", &outstanding.as_on, "", "", "", "", "", ""]));
+    for (side, ageing) in [
+        ("Receivable", &outstanding.receivable),
+        ("Payable", &outstanding.payable),
+    ] {
+        for line in &ageing.rows {
+            let mut cells = vec![
+                side.to_string(),
+                line.party.clone(),
+                money::format_plain(line.total),
+            ];
+            for value in &line.buckets {
+                cells.push(money::format_plain(*value));
+            }
+            let borrowed: Vec<&str> = cells.iter().map(String::as_str).collect();
+            out.push_str(&row(&borrowed));
+        }
+        let mut cells = vec![
+            side.to_string(),
+            "Total".to_string(),
+            money::format_plain(ageing.total),
+        ];
+        for value in &ageing.totals {
+            cells.push(money::format_plain(*value));
+        }
+        let borrowed: Vec<&str> = cells.iter().map(String::as_str).collect();
+        out.push_str(&row(&borrowed));
+    }
     out
 }
 
@@ -547,11 +588,12 @@ pub enum ReportKind {
     FundsFlow,
     StockSummary,
     ItemLedger,
+    Outstanding,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 11] = [
+    pub const ALL: [ReportKind; 12] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -563,6 +605,7 @@ impl ReportKind {
         ReportKind::FundsFlow,
         ReportKind::StockSummary,
         ReportKind::ItemLedger,
+        ReportKind::Outstanding,
     ];
 
     /// Stable identifier: the same string [`Report::kind`] produces, and the same one
@@ -580,6 +623,7 @@ impl ReportKind {
             Self::FundsFlow => "funds_flow",
             Self::StockSummary => "stock_summary",
             Self::ItemLedger => "item_ledger",
+            Self::Outstanding => "outstanding",
         }
     }
 
@@ -684,6 +728,11 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
         // not: hiding one would hide the stock that is still sitting on the shelf.
         ReportKind::StockSummary => Ok(Report::StockSummary(reports::stock_summary(
             conn, company.id, false,
+        )?)),
+        ReportKind::Outstanding => Ok(Report::Outstanding(reports::outstanding(
+            conn,
+            company,
+            request.date_to,
         )?)),
         ReportKind::ItemLedger => {
             let item = request.item.map(str::trim).filter(|name| !name.is_empty());

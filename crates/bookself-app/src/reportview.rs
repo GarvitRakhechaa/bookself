@@ -5,26 +5,48 @@
 //! read on screen and the same number in the file cannot disagree. Exporting writes the
 //! bytes `Report::to_csv` / `Report::to_json` produced: the engine owns the format, the
 //! window only owns the folder.
+//!
+//! No figure on this screen is a dead end. A ledger opens its own account, an item opens its
+//! ledger, a movement opens the day it was entered on -- the rule that decides that is
+//! [`crate::drill`], and the trail underneath the toolbar is the way back.
+//!
+//! The box at the top is **SmartFind**: one search over the ledgers, the items and the voucher
+//! numbers, because everything a shopkeeper might type here is the name of a report he wants.
+//!
+//! **F12** opens the column chooser: the three tables with optional columns (trial balance, day
+//! book, stock summary) draw whatever [`crate::columns::ColumnSet`] says, in its order, and the
+//! choice is kept with the books.
 
+use crate::columns::{ColumnSet, Screen};
+use crate::drill::{self, Place, Target, Trail};
 use crate::i18n::{Key, Lang};
 use crate::vouchers::type_label;
 use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
-    BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement, ProfitAndLoss,
-    RatioUnit, Ratios, StockSummary, TrialBalance,
+    BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement, Outstanding,
+    ProfitAndLoss, RatioUnit, Ratios, StockSummary, TrialBalance,
 };
+use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
 use eframe::egui;
 use rusqlite::Connection;
 
+/// How many SmartFind hits the box shows: enough to choose from, few enough to read.
+const FIND_LIMIT: usize = 12;
+
 pub struct ReportView {
-    kind: ReportKind,
-    from: String,
-    to: String,
-    ledger: String,
-    /// Only the item ledger uses this.
-    item: String,
+    /// Where the screen stands: the report, the window, and the one thing it is about.
+    place: Place,
+    /// What was typed into SmartFind, and what it found.
+    find: String,
+    hits: Vec<Hit>,
+    /// One column choice per configurable table, in [`Screen::ALL`] order.
+    columns: Vec<ColumnSet>,
+    /// Whether the F12 column chooser is open.
+    configure: bool,
+    /// How it got here, newest last -- what Back walks.
+    trail: Trail,
     /// Only offer cash and bank ledgers: that is the Cash / Bank Book.
     cash_only: bool,
     report: Option<Report>,
@@ -37,11 +59,15 @@ pub struct ReportView {
 impl ReportView {
     pub fn new() -> Self {
         Self {
-            kind: ReportKind::TrialBalance,
-            from: String::new(),
-            to: String::new(),
-            ledger: String::new(),
-            item: String::new(),
+            place: Place::new(ReportKind::TrialBalance),
+            find: String::new(),
+            hits: Vec::new(),
+            columns: Screen::ALL
+                .iter()
+                .map(|screen| ColumnSet::new(*screen))
+                .collect(),
+            configure: false,
+            trail: Trail::default(),
             cash_only: false,
             report: None,
             outcome: None,
@@ -54,45 +80,53 @@ impl ReportView {
     pub fn ui(&mut self, ui: &mut egui::Ui, conn: &Connection, company: &Company, lang: Lang) {
         if self.loaded_for != Some(company.id) {
             self.loaded_for = Some(company.id);
-            self.ledger.clear();
-            self.item.clear();
+            self.place = Place::new(self.place.kind);
+            self.find.clear();
+            self.hits.clear();
+            self.columns = Screen::ALL
+                .iter()
+                .map(|screen| ColumnSet::load(conn, *screen))
+                .collect();
+            self.configure = false;
+            self.trail.clear();
             self.report = None;
             self.outcome = None;
             self.dirty = true;
         }
         // A blank range means "the year so far", which is what someone opening the
         // reports tab almost always wants: the financial year start to today.
-        if self.from.trim().is_empty() {
-            self.from = company.fiscal_year_start.clone();
+        if self.place.from.trim().is_empty() {
+            self.place.from = company.fiscal_year_start.clone();
         }
-        if self.to.trim().is_empty() {
-            self.to = dates::today();
+        if self.place.to.trim().is_empty() {
+            self.place.to = dates::today();
         }
 
         let mut run = false;
         let mut export_csv = false;
         let mut export_json = false;
+        let mut configure_clicked = false;
 
         ui.horizontal(|ui| {
             ui.heading(lang.t(Key::NavReports));
             ui.separator();
-            let mut chosen = self.kind;
+            let mut chosen = self.place.kind;
             egui::ComboBox::from_id_salt("report-picker")
-                .selected_text(lang.report(self.kind.name()))
+                .selected_text(lang.report(self.place.kind.name()))
                 .show_ui(ui, |ui| {
                     for kind in ReportKind::ALL {
                         ui.selectable_value(&mut chosen, kind, lang.report(kind.name()));
                     }
                 });
-            if chosen != self.kind {
-                self.kind = chosen;
+            if chosen != self.place.kind {
+                self.place.kind = chosen;
                 self.dirty = true;
             }
             ui.separator();
             ui.label(lang.t(Key::FieldDateFrom));
             if ui
                 .add(
-                    egui::TextEdit::singleline(&mut self.from)
+                    egui::TextEdit::singleline(&mut self.place.from)
                         .hint_text("2026-04-01")
                         .desired_width(100.0),
                 )
@@ -103,7 +137,7 @@ impl ReportView {
             ui.label(lang.t(Key::FieldDateTo));
             if ui
                 .add(
-                    egui::TextEdit::singleline(&mut self.to)
+                    egui::TextEdit::singleline(&mut self.place.to)
                         .hint_text("2027-03-31")
                         .desired_width(100.0),
                 )
@@ -114,15 +148,74 @@ impl ReportView {
             if ui.button(lang.t(Key::ActionRun)).clicked() {
                 run = true;
             }
+            ui.separator();
+            if ui.button(lang.t(Key::ActionConfigure)).clicked() {
+                configure_clicked = true;
+            }
         });
 
-        if self.kind == ReportKind::LedgerStatement {
+        // F12 is the key Tally taught a whole country to press, so it opens the same thing a
+        // button does: the columns of the table in front of you.
+        if ui.input(|i| i.key_pressed(egui::Key::F12)) {
+            configure_clicked = true;
+        }
+        if configure_clicked {
+            self.configure = !self.configure;
+        }
+        if self.configure {
+            self.column_chooser(ui, conn, lang);
+        }
+
+        // SmartFind: the same box for a ledger, an item and a voucher number, because the
+        // shopkeeper remembers a word and not which screen the word lives on.
+        let mut search_now = false;
+        ui.horizontal(|ui| {
+            ui.label(lang.t(Key::FieldFind));
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.find)
+                        .hint_text(lang.t(Key::HintFind))
+                        .desired_width(280.0),
+                )
+                .changed()
+            {
+                search_now = true;
+            }
+            if !self.find.is_empty() && ui.button(lang.t(Key::ActionClear)).clicked() {
+                self.find.clear();
+                self.hits.clear();
+            }
+        });
+        if search_now {
+            self.hits = search::find(conn, company.id, &self.find, FIND_LIMIT).unwrap_or_default();
+        }
+        let mut found: Option<Target> = None;
+        if !self.find.trim().is_empty() {
+            if self.hits.is_empty() {
+                ui.weak(lang.t(Key::MsgNoHits));
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    for hit in &self.hits {
+                        let text = format!("{} · {}", hit_kind_label(hit.kind, lang), hit.label);
+                        if ui.link(text).on_hover_text(hit.detail.as_str()).clicked() {
+                            found = drill::target_for(hit);
+                        }
+                    }
+                });
+            }
+        }
+        if let Some(target) = found {
+            self.drill(target);
+            self.rebuild(conn, company);
+        }
+
+        if self.place.kind == ReportKind::LedgerStatement {
             let choices = self.ledger_choices(conn, company);
             ui.horizontal(|ui| {
                 ui.label(lang.t(Key::FieldLedger));
                 if ui
                     .add(
-                        egui::TextEdit::singleline(&mut self.ledger)
+                        egui::TextEdit::singleline(&mut self.place.ledger)
                             .hint_text(lang.t(Key::HintLedgerName))
                             .desired_width(240.0),
                     )
@@ -135,7 +228,11 @@ impl ReportView {
                     .show_ui(ui, |ui| {
                         for name in &choices {
                             if ui
-                                .selectable_value(&mut self.ledger, name.clone(), name.as_str())
+                                .selectable_value(
+                                    &mut self.place.ledger,
+                                    name.clone(),
+                                    name.as_str(),
+                                )
                                 .clicked()
                             {
                                 self.dirty = true;
@@ -151,13 +248,13 @@ impl ReportView {
             });
         }
 
-        if self.kind == ReportKind::ItemLedger {
+        if self.place.kind == ReportKind::ItemLedger {
             let choices = self.item_choices(conn, company);
             ui.horizontal(|ui| {
                 ui.label(lang.t(Key::FieldItem));
                 if ui
                     .add(
-                        egui::TextEdit::singleline(&mut self.item)
+                        egui::TextEdit::singleline(&mut self.place.item)
                             .hint_text(lang.t(Key::HintItemName))
                             .desired_width(240.0),
                     )
@@ -170,7 +267,7 @@ impl ReportView {
                     .show_ui(ui, |ui| {
                         for name in &choices {
                             if ui
-                                .selectable_value(&mut self.item, name.clone(), name.as_str())
+                                .selectable_value(&mut self.place.item, name.clone(), name.as_str())
                                 .clicked()
                             {
                                 self.dirty = true;
@@ -178,6 +275,28 @@ impl ReportView {
                         }
                     });
             });
+        }
+
+        // The way back, and where the screen actually is: after two presses the report on
+        // screen is rarely the one the picker says, so the line says both.
+        let mut back = false;
+        if !self.trail.is_empty() || self.place.narrowed_to().is_some() {
+            ui.horizontal(|ui| {
+                if !self.trail.is_empty() {
+                    back = ui.button(lang.t(Key::ActionBack)).clicked();
+                }
+                for step in self.trail.steps() {
+                    ui.weak(lang.report(step.kind.name()));
+                    ui.weak("\u{203a}");
+                }
+                ui.strong(lang.report(self.place.kind.name()));
+                if let Some(narrowed) = self.place.narrowed_to() {
+                    ui.monospace(narrowed);
+                }
+            });
+        }
+        if back {
+            self.back();
         }
 
         if self.dirty || run {
@@ -200,14 +319,22 @@ impl ReportView {
         }
 
         ui.separator();
+        ui.weak(lang.t(Key::MsgDrillHint));
+        // Pressing a row is a request for another report, so it is collected here and taken
+        // after the borrow of `self.report` is over.
+        let mut target: Option<Target> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| match self.report.as_ref() {
-                Some(report) => body(ui, report, lang),
+                Some(report) => target = body(ui, report, lang, &self.columns),
                 None => {
                     ui.label(lang.t(Key::MsgNoRows));
                 }
             });
+        if let Some(target) = target {
+            self.drill(target);
+            self.rebuild(conn, company);
+        }
 
         // At the foot, where a printed statement says it: every figure on every report is
         // in rupees, and a voucher written in another currency says so in its own column,
@@ -223,12 +350,12 @@ impl ReportView {
 
     /// Ask the engine for the report the picker names.
     fn rebuild(&mut self, conn: &Connection, company: &Company) {
-        let from = optional(&self.from);
-        let to = optional(&self.to);
-        let ledger = optional(&self.ledger);
-        let item = optional(&self.item);
+        let from = optional(&self.place.from);
+        let to = optional(&self.place.to);
+        let ledger = optional(&self.place.ledger);
+        let item = optional(&self.place.item);
         let request = ReportRequest {
-            kind: self.kind,
+            kind: self.place.kind,
             date_from: from.as_deref(),
             date_to: to.as_deref(),
             ledger: ledger.as_deref(),
@@ -242,6 +369,82 @@ impl ReportView {
             }
         }
         self.dirty = false;
+    }
+
+    /// F12: the columns of the table on screen, in the order they are drawn. Ticking a box
+    /// hides or shows a column, the arrows move one, and every change is written to the books
+    /// at once -- a table somebody arranged and lost on the next start would be worse than no
+    /// table at all.
+    fn column_chooser(&mut self, ui: &mut egui::Ui, conn: &Connection, lang: Lang) {
+        let Some(screen) = screen_for(self.place.kind) else {
+            ui.label(lang.t(Key::MsgNoColumns));
+            return;
+        };
+        let mut set = self.set(screen).clone();
+        let mut changed = false;
+        ui.group(|ui| {
+            ui.strong(lang.t(Key::ActionConfigure));
+            ui.weak(lang.t(Key::MsgConfigureHint));
+            for key in screen.columns() {
+                ui.horizontal(|ui| {
+                    let mut visible = set.shows(key);
+                    if ui.checkbox(&mut visible, column_label(key, lang)).changed() {
+                        changed |= set.toggle(key);
+                    }
+                    if ui.small_button("\u{2191}").clicked() {
+                        changed |= set.move_up(key);
+                    }
+                    if ui.small_button("\u{2193}").clicked() {
+                        changed |= set.move_down(key);
+                    }
+                });
+            }
+            if ui.button(lang.t(Key::ActionReset)).clicked() {
+                set.reset();
+                changed = true;
+            }
+        });
+        if changed {
+            if let Err(error) = set.save(conn) {
+                self.outcome = Some(error.to_string());
+            }
+            let index = Screen::ALL
+                .iter()
+                .position(|have| *have == screen)
+                .unwrap_or(0);
+            if let Some(slot) = self.columns.get_mut(index) {
+                *slot = set;
+            }
+        }
+    }
+
+    /// The column choice for one table. [`Screen::ALL`] and `columns` are kept in step, so a
+    /// lookup can never fall off the end.
+    fn set(&self, screen: Screen) -> &ColumnSet {
+        let index = Screen::ALL
+            .iter()
+            .position(|have| *have == screen)
+            .unwrap_or(0);
+        self.columns.get(index).unwrap_or(&self.columns[0])
+    }
+
+    /// Press a row: walk to the report behind it, remembering how to come back.
+    fn drill(&mut self, target: Target) {
+        if let Some(next) = self.place.drilled(target) {
+            self.trail.walk(&self.place, next.clone());
+            self.place = next;
+            self.outcome = None;
+            self.dirty = true;
+        }
+    }
+
+    /// One step back along the trail.
+    fn back(&mut self) {
+        if let Some(previous) = self.trail.back() {
+            self.place = previous;
+            self.outcome = None;
+            self.dirty = true;
+        }
     }
 
     /// Write the report as `csv` or `json` into the exports folder beside the books.
@@ -303,10 +506,16 @@ impl Default for ReportView {
     }
 }
 
-fn body(ui: &mut egui::Ui, report: &Report, lang: Lang) {
+/// Draw the report, and say where a pressed row leads. Every table returns at most one
+/// target: the row a person actually pressed this frame.
+fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -> Option<Target> {
     match report {
-        Report::TrialBalance(trial_balance) => trial_balance_table(ui, trial_balance, lang),
-        Report::DayBook(vouchers) => day_book_table(ui, vouchers, lang),
+        Report::TrialBalance(trial_balance) => {
+            trial_balance_table(ui, trial_balance, lang, &set(columns, Screen::TrialBalance))
+        }
+        Report::DayBook(vouchers) => {
+            day_book_table(ui, vouchers, lang, &set(columns, Screen::DayBook))
+        }
         Report::LedgerStatement(statement) => statement_table(ui, statement, lang),
         Report::ProfitAndLoss(pnl) => pnl_table(ui, pnl, lang),
         Report::BalanceSheet(sheet) => balance_sheet_table(ui, sheet, lang),
@@ -314,38 +523,149 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang) {
         Report::Ratios(ratios) => ratios_table(ui, ratios, lang),
         Report::CashFlow(flow) => cash_flow_table(ui, flow, lang),
         Report::FundsFlow(flow) => funds_flow_table(ui, flow, lang),
-        Report::StockSummary(summary) => stock_summary_table(ui, summary, lang),
+        Report::StockSummary(summary) => {
+            stock_summary_table(ui, summary, lang, &set(columns, Screen::StockSummary))
+        }
         Report::ItemLedger(ledger) => item_ledger_table(ui, ledger, lang),
+        Report::Outstanding(outstanding) => outstanding_table(ui, outstanding, lang),
     }
+}
+
+/// What is owed, in both directions: one grid per side, with the age of every rupee and the
+/// column totals underneath. The buckets are numbers, so they read the same in every language.
+fn outstanding_table(ui: &mut egui::Ui, outstanding: &Outstanding, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.t(Key::FieldAsOn));
+        ui.label(outstanding.as_on.as_str());
+    });
+    ui.add_space(4.0);
+
+    if outstanding.is_empty() {
+        ui.label(lang.t(Key::MsgNoOutstanding));
+        return None;
+    }
+
+    let receivable = ageing_grid(
+        ui,
+        "report-outstanding-receivable",
+        lang.t(Key::FieldReceivables),
+        &outstanding.receivable,
+        lang,
+    );
+    ui.add_space(10.0);
+    let payable = ageing_grid(
+        ui,
+        "report-outstanding-payable",
+        lang.t(Key::FieldPayables),
+        &outstanding.payable,
+        lang,
+    );
+    receivable.or(payable)
+}
+
+/// One side's ageing: the party, its total, then a column per bucket.
+fn ageing_grid(
+    ui: &mut egui::Ui,
+    id: &str,
+    heading: &str,
+    ageing: &bookself_core::reports::Ageing,
+    lang: Lang,
+) -> Option<Target> {
+    ui.strong(heading);
+    if ageing.is_empty() {
+        ui.label(lang.t(Key::MsgNoOutstanding));
+        return None;
+    }
+    // A party's name is the way into their account: the bill-by-bill detail lives there.
+    let mut target = None;
+    let columns = 2 + ageing.buckets.len();
+    egui::Grid::new(id)
+        .num_columns(columns)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::FieldParty));
+            ui.strong(lang.t(Key::ColumnAmount));
+            for bucket in &ageing.buckets {
+                ui.strong(bucket.as_str());
+            }
+            ui.end_row();
+
+            for line in &ageing.rows {
+                if ui.link(line.party.as_str()).clicked() {
+                    target = Some(Target::Ledger(line.party.clone()));
+                }
+                ui.monospace(money::format_amount(line.total));
+                for value in &line.buckets {
+                    ui.monospace(money::format_amount(*value));
+                }
+                ui.end_row();
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.strong(money::format_amount(ageing.total));
+            for value in &ageing.totals {
+                ui.strong(money::format_amount(*value));
+            }
+            ui.end_row();
+        });
+    target
 }
 
 /// The shelf in one page: what each item's closing quantity is, at what rate, worth how
 /// much -- and the same total the CSV writes.
-fn stock_summary_table(ui: &mut egui::Ui, summary: &StockSummary, lang: Lang) {
+fn stock_summary_table(
+    ui: &mut egui::Ui,
+    summary: &StockSummary,
+    lang: Lang,
+    columns: &ColumnSet,
+) -> Option<Target> {
     if summary.is_empty() {
         ui.label(lang.t(Key::NoItemYet));
-        return;
+        return None;
     }
+    // The item's name opens its ledger: the summary says what is on the shelf, the ledger
+    // says how it got there.
+    let mut target = None;
+    let keys = column_keys(columns);
     egui::Grid::new("report-stock")
-        .num_columns(6)
+        .num_columns(keys.len())
         .striped(true)
         .spacing([12.0, 4.0])
         .show(ui, |ui| {
-            ui.strong(lang.t(Key::ColumnItem));
-            ui.strong(lang.t(Key::ColumnUnit));
-            ui.strong(lang.t(Key::ColumnHsn));
-            ui.strong(lang.t(Key::ColumnClosing));
-            ui.strong(lang.t(Key::ColumnRate));
-            ui.strong(lang.t(Key::ColumnValue));
+            for key in &keys {
+                ui.strong(column_label(key, lang));
+            }
             ui.end_row();
 
             for row in &summary.rows {
-                ui.label(row.item.as_str());
-                ui.label(row.unit.as_str());
-                ui.label(row.hsn.as_deref().unwrap_or("-"));
-                ui.monospace(items::quantity_text(row.closing_qty));
-                ui.monospace(money::format_amount(row.average_rate));
-                ui.monospace(money::format_amount(row.value));
+                for key in &keys {
+                    match *key {
+                        "item" => {
+                            if ui.link(row.item.as_str()).clicked() {
+                                target = Some(Target::Item(row.item.clone()));
+                            }
+                        }
+                        "unit" => {
+                            ui.label(row.unit.as_str());
+                        }
+                        "hsn" => {
+                            ui.label(row.hsn.as_deref().unwrap_or("-"));
+                        }
+                        "closing" => {
+                            ui.monospace(items::quantity_text(row.closing_qty));
+                        }
+                        "rate" => {
+                            ui.monospace(money::format_amount(row.average_rate));
+                        }
+                        "value" => {
+                            ui.monospace(money::format_amount(row.value));
+                        }
+                        _ => {
+                            ui.label("");
+                        }
+                    }
+                }
                 ui.end_row();
             }
         });
@@ -357,11 +677,14 @@ fn stock_summary_table(ui: &mut egui::Ui, summary: &StockSummary, lang: Lang) {
             ui.label(lang.short_items(summary.short_items));
         }
     });
+    target
 }
 
 /// One item's statement: the opening line, every move with the balance beside it, and the
 /// closing line -- the same sheet the CSV writes.
-fn item_ledger_table(ui: &mut egui::Ui, ledger: &ItemLedger, lang: Lang) {
+fn item_ledger_table(ui: &mut egui::Ui, ledger: &ItemLedger, lang: Lang) -> Option<Target> {
+    // A move opens the day it happened on: the day book has the voucher behind it.
+    let mut target = None;
     let period = format!(
         "{}  ..  {}",
         ledger.period_start.as_deref().unwrap_or("-"),
@@ -397,7 +720,9 @@ fn item_ledger_table(ui: &mut egui::Ui, ledger: &ItemLedger, lang: Lang) {
             ui.end_row();
 
             for movement in &ledger.rows {
-                ui.label(movement.date.as_str());
+                if ui.link(movement.date.as_str()).clicked() {
+                    target = Some(Target::Day(movement.date.clone()));
+                }
                 ui.label(movement.number.as_str());
                 let kind = bookself_core::models::VoucherType::parse(&movement.voucher_type)
                     .unwrap_or(bookself_core::models::VoucherType::Journal);
@@ -417,13 +742,15 @@ fn item_ledger_table(ui: &mut egui::Ui, ledger: &ItemLedger, lang: Lang) {
         ui.monospace(items::quantity_text(ledger.closing_qty));
         ui.monospace(money::format_amount(ledger.closing_value));
     });
+    target
 }
 
 /// The six ratios, each with the two figures behind it so nobody has to trust a
 /// percentage they cannot check. A ratio with no divisor shows a dash, not a zero.
 /// The statement as an accountant reads it: two columns, one for what brought funds in
 /// and one for what took them out, around the working capital they explain.
-fn funds_flow_table(ui: &mut egui::Ui, flow: &FundsFlow, lang: Lang) {
+fn funds_flow_table(ui: &mut egui::Ui, flow: &FundsFlow, lang: Lang) -> Option<Target> {
+    let mut target = None;
     ui.label(format!("{}  ..  {}", flow.period_start, flow.period_end));
     ui.add_space(4.0);
     total(ui, lang.t(Key::FundsOpening), flow.opening_working_capital);
@@ -439,7 +766,9 @@ fn funds_flow_table(ui: &mut egui::Ui, flow: &FundsFlow, lang: Lang) {
             ui.monospace(money::format_amount(flow.profit));
             ui.end_row();
             for item in &flow.sources {
-                ui.label(item.ledger.as_str());
+                if ui.link(item.ledger.as_str()).clicked() {
+                    target = Some(Target::Ledger(item.ledger.clone()));
+                }
                 ui.label(item.group.as_str());
                 ui.monospace(money::format_amount(item.amount));
                 ui.end_row();
@@ -458,7 +787,9 @@ fn funds_flow_table(ui: &mut egui::Ui, flow: &FundsFlow, lang: Lang) {
             .spacing([12.0, 4.0])
             .show(ui, |ui| {
                 for item in &flow.applications {
-                    ui.label(item.ledger.as_str());
+                    if ui.link(item.ledger.as_str()).clicked() {
+                        target = Some(Target::Ledger(item.ledger.clone()));
+                    }
                     ui.label(item.group.as_str());
                     ui.monospace(money::format_amount(item.amount));
                     ui.end_row();
@@ -478,12 +809,14 @@ fn funds_flow_table(ui: &mut egui::Ui, flow: &FundsFlow, lang: Lang) {
         lang.t(Key::FundsClosing),
         money::format_amount(flow.closing_working_capital)
     ));
+    target
 }
 
 /// The statement as an accountant reads it: where the cash started, what each section
 /// moved, and where it ended. The lines inside a section are the vouchers' other sides,
 /// so every rupee on screen can be traced back to a voucher.
-fn cash_flow_table(ui: &mut egui::Ui, flow: &CashFlow, lang: Lang) {
+fn cash_flow_table(ui: &mut egui::Ui, flow: &CashFlow, lang: Lang) -> Option<Target> {
+    let mut target = None;
     ui.label(format!("{}  ..  {}", flow.period_start, flow.period_end));
     ui.add_space(4.0);
     total(ui, lang.t(Key::CashOpening), flow.opening);
@@ -498,7 +831,9 @@ fn cash_flow_table(ui: &mut egui::Ui, flow: &CashFlow, lang: Lang) {
                 .spacing([12.0, 4.0])
                 .show(ui, |ui| {
                     for item in &section.items {
-                        ui.label(item.ledger.as_str());
+                        if ui.link(item.ledger.as_str()).clicked() {
+                            target = Some(Target::Ledger(item.ledger.clone()));
+                        }
                         ui.label(item.group.as_str());
                         ui.monospace(money::format_amount(item.amount));
                         ui.end_row();
@@ -514,12 +849,14 @@ fn cash_flow_table(ui: &mut egui::Ui, flow: &CashFlow, lang: Lang) {
         lang.t(Key::CashClosing),
         money::format_amount(flow.closing)
     ));
+    target
 }
 
-fn ratios_table(ui: &mut egui::Ui, ratios: &Ratios, lang: Lang) {
+/// Six numbers with nothing of their own behind them to open: a ratio is read, not drilled.
+fn ratios_table(ui: &mut egui::Ui, ratios: &Ratios, lang: Lang) -> Option<Target> {
     if ratios.items.is_empty() {
         empty(ui, lang);
-        return;
+        return None;
     }
     egui::Grid::new("report-ratios")
         .num_columns(3)
@@ -549,83 +886,153 @@ fn ratios_table(ui: &mut egui::Ui, ratios: &Ratios, lang: Lang) {
                 ui.end_row();
             }
         });
+    None
 }
 
-fn trial_balance_table(ui: &mut egui::Ui, trial_balance: &TrialBalance, lang: Lang) {
+fn trial_balance_table(
+    ui: &mut egui::Ui,
+    trial_balance: &TrialBalance,
+    lang: Lang,
+    columns: &ColumnSet,
+) -> Option<Target> {
     if trial_balance.rows.is_empty() {
         empty(ui, lang);
-        return;
+        return None;
     }
+    // A ledger's name opens its account -- which is where the vouchers are. Hide the name and
+    // the table stops being a door, which is the shopkeeper's choice to make.
+    let mut target = None;
+    let keys = column_keys(columns);
     egui::Grid::new("report-trial-balance")
-        .num_columns(5)
+        .num_columns(keys.len())
         .striped(true)
         .spacing([12.0, 4.0])
         .show(ui, |ui| {
-            ui.strong(lang.t(Key::ColumnLedger));
-            ui.strong(lang.t(Key::ColumnGroup));
-            ui.strong(lang.t(Key::ColumnNature));
-            ui.strong(lang.t(Key::ColumnDebit));
-            ui.strong(lang.t(Key::ColumnCredit));
+            for key in &keys {
+                ui.strong(column_label(key, lang));
+            }
             ui.end_row();
 
             for row in &trial_balance.rows {
-                ui.label(row.name.as_str());
-                ui.label(row.group_name.as_str());
-                ui.label(row.nature.as_str());
-                ui.monospace(money::format_amount(row.debit_balance()));
-                ui.monospace(money::format_amount(row.credit_balance()));
+                for key in &keys {
+                    match *key {
+                        "ledger" => {
+                            if ui.link(row.name.as_str()).clicked() {
+                                target = Some(Target::Ledger(row.name.clone()));
+                            }
+                        }
+                        "group" => {
+                            ui.label(row.group_name.as_str());
+                        }
+                        "nature" => {
+                            ui.label(row.nature.as_str());
+                        }
+                        "debit" => {
+                            ui.monospace(money::format_amount(row.debit_balance()));
+                        }
+                        "credit" => {
+                            ui.monospace(money::format_amount(row.credit_balance()));
+                        }
+                        _ => {
+                            ui.label("");
+                        }
+                    }
+                }
                 ui.end_row();
             }
 
-            ui.strong(lang.t(Key::RowTotal));
-            ui.label("");
-            ui.label("");
-            ui.monospace(money::format_amount(trial_balance.total_debit));
-            ui.monospace(money::format_amount(trial_balance.total_credit));
+            for key in &keys {
+                match *key {
+                    "ledger" => {
+                        ui.strong(lang.t(Key::RowTotal));
+                    }
+                    "debit" => {
+                        ui.monospace(money::format_amount(trial_balance.total_debit));
+                    }
+                    "credit" => {
+                        ui.monospace(money::format_amount(trial_balance.total_credit));
+                    }
+                    _ => {
+                        ui.label("");
+                    }
+                }
+            }
             ui.end_row();
         });
 
     if !trial_balance.balanced() {
         verdict(ui, false, lang.t(Key::MsgOutOfBalance).to_string());
     }
+    target
 }
 
-fn day_book_table(ui: &mut egui::Ui, vouchers: &[bookself_core::Voucher], lang: Lang) {
+/// The day book is the bottom of the trail: a voucher is the last thing these books hold,
+/// so a row here opens nothing.
+fn day_book_table(
+    ui: &mut egui::Ui,
+    vouchers: &[bookself_core::Voucher],
+    lang: Lang,
+    columns: &ColumnSet,
+) -> Option<Target> {
     if vouchers.is_empty() {
         empty(ui, lang);
-        return;
+        return None;
     }
+    let keys = column_keys(columns);
     egui::Grid::new("report-day-book")
-        .num_columns(6)
+        .num_columns(keys.len())
         .striped(true)
         .spacing([12.0, 4.0])
         .show(ui, |ui| {
-            ui.strong(lang.t(Key::ColumnDate));
-            ui.strong(lang.t(Key::ColumnVoucher));
-            ui.strong(lang.t(Key::ColumnType));
-            ui.strong(lang.t(Key::ColumnNarration));
-            ui.strong(lang.t(Key::ColumnAmount));
-            ui.strong(lang.t(Key::ColumnCurrency));
+            for key in &keys {
+                ui.strong(column_label(key, lang));
+            }
             ui.end_row();
 
             for voucher in vouchers {
-                ui.label(voucher.date.as_str());
-                ui.label(voucher.number.as_str());
-                ui.label(type_label(voucher.voucher_type, lang));
-                ui.label(voucher.narration.as_str());
-                ui.monospace(money::format_amount(voucher.total()));
-                // A bill written in another currency says which and at what rate; the amount
-                // beside it is the rupees it posted. A rupee voucher leaves the cell empty.
-                ui.label(
-                    bookself_core::fx::stamp(voucher.currency.as_deref(), voucher.fx_rate_micro)
-                        .unwrap_or_default(),
-                );
+                for key in &keys {
+                    match *key {
+                        "date" => {
+                            ui.label(voucher.date.as_str());
+                        }
+                        "voucher" => {
+                            ui.label(voucher.number.as_str());
+                        }
+                        "type" => {
+                            ui.label(type_label(voucher.voucher_type, lang));
+                        }
+                        "narration" => {
+                            ui.label(voucher.narration.as_str());
+                        }
+                        "amount" => {
+                            ui.monospace(money::format_amount(voucher.total()));
+                        }
+                        // A bill written in another currency says which and at what rate; the
+                        // amount beside it is the rupees it posted. A rupee voucher leaves the
+                        // cell empty.
+                        "currency" => {
+                            ui.label(
+                                bookself_core::fx::stamp(
+                                    voucher.currency.as_deref(),
+                                    voucher.fx_rate_micro,
+                                )
+                                .unwrap_or_default(),
+                            );
+                        }
+                        _ => {
+                            ui.label("");
+                        }
+                    }
+                }
                 ui.end_row();
             }
         });
+    None
 }
 
-fn statement_table(ui: &mut egui::Ui, statement: &LedgerStatement, lang: Lang) {
+fn statement_table(ui: &mut egui::Ui, statement: &LedgerStatement, lang: Lang) -> Option<Target> {
+    // A movement opens the day it was entered on: that is the last door there is.
+    let mut target = None;
     ui.strong(statement.ledger_name.as_str());
     ui.horizontal(|ui| {
         if let Some(start) = statement.period_start.as_deref() {
@@ -653,7 +1060,9 @@ fn statement_table(ui: &mut egui::Ui, statement: &LedgerStatement, lang: Lang) {
             ui.end_row();
 
             for row in &statement.rows {
-                ui.label(row.date.as_str());
+                if ui.link(row.date.as_str()).clicked() {
+                    target = Some(Target::Day(row.date.clone()));
+                }
                 ui.label(row.number.as_str());
                 ui.label(row.particulars.as_str());
                 // Which currency the voucher was written in, beside the rupees it became.
@@ -673,12 +1082,13 @@ fn statement_table(ui: &mut egui::Ui, statement: &LedgerStatement, lang: Lang) {
             ui.strong(money::format_amount(statement.closing));
             ui.end_row();
         });
+    target
 }
 
-fn pnl_table(ui: &mut egui::Ui, pnl: &ProfitAndLoss, lang: Lang) {
+fn pnl_table(ui: &mut egui::Ui, pnl: &ProfitAndLoss, lang: Lang) -> Option<Target> {
     ui.label(format!("{}  ..  {}", pnl.period_start, pnl.period_end));
     ui.add_space(4.0);
-    section(
+    let income = section(
         ui,
         "report-pnl-income",
         lang.t(Key::SectionIncome),
@@ -687,7 +1097,7 @@ fn pnl_table(ui: &mut egui::Ui, pnl: &ProfitAndLoss, lang: Lang) {
         lang,
     );
     total(ui, lang.t(Key::RowTotalIncome), pnl.total_income);
-    section(
+    let expense = section(
         ui,
         "report-pnl-expense",
         lang.t(Key::SectionExpense),
@@ -710,12 +1120,13 @@ fn pnl_table(ui: &mut egui::Ui, pnl: &ProfitAndLoss, lang: Lang) {
             money::format_amount(-pnl.profit())
         ));
     }
+    income.or(expense)
 }
 
-fn balance_sheet_table(ui: &mut egui::Ui, sheet: &BalanceSheet, lang: Lang) {
+fn balance_sheet_table(ui: &mut egui::Ui, sheet: &BalanceSheet, lang: Lang) -> Option<Target> {
     ui.label(format!("{} {}", lang.t(Key::ColumnDate), sheet.as_of));
     ui.add_space(4.0);
-    section(
+    let assets = section(
         ui,
         "report-bs-assets",
         lang.t(Key::SectionAssets),
@@ -724,7 +1135,7 @@ fn balance_sheet_table(ui: &mut egui::Ui, sheet: &BalanceSheet, lang: Lang) {
         lang,
     );
     total(ui, lang.t(Key::RowTotalAssets), sheet.total_assets);
-    section(
+    let liabilities = section(
         ui,
         "report-bs-liabilities",
         lang.t(Key::SectionLiabilities),
@@ -743,12 +1154,13 @@ fn balance_sheet_table(ui: &mut egui::Ui, sheet: &BalanceSheet, lang: Lang) {
     } else {
         verdict(ui, false, lang.t(Key::MsgOutOfBalance).to_string());
     }
+    assets.or(liabilities)
 }
 
-fn gst_table(ui: &mut egui::Ui, gst: &GstSummary, lang: Lang) {
+fn gst_table(ui: &mut egui::Ui, gst: &GstSummary, lang: Lang) -> Option<Target> {
     ui.label(format!("{}  ..  {}", gst.period_start, gst.period_end));
     ui.add_space(4.0);
-    section(
+    let output = section(
         ui,
         "report-gst-output",
         lang.t(Key::SectionOutput),
@@ -757,7 +1169,7 @@ fn gst_table(ui: &mut egui::Ui, gst: &GstSummary, lang: Lang) {
         lang,
     );
     total(ui, lang.t(Key::RowTotalOutput), gst.total_output);
-    section(
+    let input = section(
         ui,
         "report-gst-input",
         lang.t(Key::SectionInput),
@@ -780,6 +1192,7 @@ fn gst_table(ui: &mut egui::Ui, gst: &GstSummary, lang: Lang) {
             money::format_amount(-gst.net_payable())
         ));
     }
+    output.or(input)
 }
 
 /// Which figure a section presents, matching what the CSV writes for the same row.
@@ -806,7 +1219,7 @@ impl Amount {
     }
 }
 
-/// A titled list of ledger balances.
+/// A titled list of ledger balances, each name a door into that ledger's account.
 fn section(
     ui: &mut egui::Ui,
     id: &str,
@@ -814,25 +1227,29 @@ fn section(
     rows: &[LedgerBalance],
     amount: Amount,
     lang: Lang,
-) {
+) -> Option<Target> {
     ui.strong(title);
     if rows.is_empty() {
         ui.label(lang.t(Key::MsgNoRows));
-        return;
+        return None;
     }
+    let mut target = None;
     egui::Grid::new(id)
         .num_columns(3)
         .striped(true)
         .spacing([12.0, 4.0])
         .show(ui, |ui| {
             for row in rows {
-                ui.label(row.name.as_str());
+                if ui.link(row.name.as_str()).clicked() {
+                    target = Some(Target::Ledger(row.name.clone()));
+                }
                 ui.label(row.group_name.as_str());
                 ui.monospace(money::format_amount(amount.of(row)));
                 ui.end_row();
             }
         });
     ui.add_space(4.0);
+    target
 }
 
 fn total(ui: &mut egui::Ui, label: &str, amount: i64) {
@@ -853,6 +1270,63 @@ fn verdict(ui: &mut egui::Ui, fine: bool, text: String) {
 
 fn empty(ui: &mut egui::Ui, lang: Lang) {
     ui.label(lang.t(Key::MsgNoRows));
+}
+
+/// The columns one table draws, left to right, as the keys the cells are matched on.
+fn column_keys(columns: &ColumnSet) -> Vec<&str> {
+    columns.visible().iter().map(String::as_str).collect()
+}
+
+/// The column choice for one table, from the loaded sets.
+fn set<'a>(columns: &'a [ColumnSet], screen: Screen) -> &'a ColumnSet {
+    let index = Screen::ALL
+        .iter()
+        .position(|have| *have == screen)
+        .unwrap_or(0);
+    columns.get(index).unwrap_or(&columns[0])
+}
+
+/// Which table a report is drawn with, if it is one the columns of which can be chosen.
+fn screen_for(kind: ReportKind) -> Option<Screen> {
+    match kind {
+        ReportKind::TrialBalance => Some(Screen::TrialBalance),
+        ReportKind::DayBook => Some(Screen::DayBook),
+        ReportKind::StockSummary => Some(Screen::StockSummary),
+        _ => None,
+    }
+}
+
+/// A column's heading, in the shopkeeper's language.
+fn column_label(key: &str, lang: Lang) -> &'static str {
+    match key {
+        "ledger" => lang.t(Key::ColumnLedger),
+        "group" => lang.t(Key::ColumnGroup),
+        "nature" => lang.t(Key::ColumnNature),
+        "debit" => lang.t(Key::ColumnDebit),
+        "credit" => lang.t(Key::ColumnCredit),
+        "date" => lang.t(Key::ColumnDate),
+        "voucher" => lang.t(Key::ColumnVoucher),
+        "type" => lang.t(Key::ColumnType),
+        "narration" => lang.t(Key::ColumnNarration),
+        "amount" => lang.t(Key::ColumnAmount),
+        "currency" => lang.t(Key::ColumnCurrency),
+        "item" => lang.t(Key::ColumnItem),
+        "unit" => lang.t(Key::ColumnUnit),
+        "hsn" => lang.t(Key::ColumnHsn),
+        "closing" => lang.t(Key::ColumnClosing),
+        "rate" => lang.t(Key::ColumnRate),
+        "value" => lang.t(Key::ColumnValue),
+        _ => "",
+    }
+}
+
+/// What a SmartFind hit is, in the shopkeeper's words: a ledger, an item or a voucher.
+fn hit_kind_label(kind: HitKind, lang: Lang) -> &'static str {
+    match kind {
+        HitKind::Ledger => lang.t(Key::FieldLedger),
+        HitKind::Item => lang.t(Key::FieldItem),
+        HitKind::Voucher => lang.t(Key::ColumnVoucher),
+    }
 }
 
 /// A trimmed optional field: blank means "not set", not `Some("")`.

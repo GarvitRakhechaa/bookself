@@ -169,6 +169,22 @@ CREATE TABLE IF NOT EXISTS app_meta (
     updated_at TEXT NOT NULL
 );
 
+-- What changed, when, and by what: the audit trail behind m71. One line per write the
+-- engine was willing to make -- a ledger created, renamed or deleted, an item retired, a
+-- voucher posted or voided -- written by the write itself, after it succeeded, so nothing is
+-- logged that was refused. Not a financial report: it explains the books, it is not part of
+-- them.
+CREATE TABLE IF NOT EXISTS edit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id INTEGER NOT NULL REFERENCES company(id),
+    at         TEXT    NOT NULL,                 -- ISO timestamp, UTC
+    day        TEXT    NOT NULL,                 -- the business day the window is asked in
+    kind       TEXT    NOT NULL,                 -- ledger | item | voucher | company
+    action     TEXT    NOT NULL,                 -- created | altered | deleted | cancelled
+    label      TEXT    NOT NULL,                 -- the name a person knows it by
+    detail     TEXT    NOT NULL DEFAULT ''       -- what actually changed
+);
+
 CREATE INDEX IF NOT EXISTS idx_voucher_company_date ON voucher (company_id, date);
 CREATE INDEX IF NOT EXISTS idx_voucher_type_number ON voucher (company_id, voucher_type, number);
 CREATE INDEX IF NOT EXISTS idx_entry_voucher ON voucher_entry (voucher_id);
@@ -178,3 +194,4 @@ CREATE INDEX IF NOT EXISTS idx_item_company ON item (company_id);
 CREATE INDEX IF NOT EXISTS idx_line_voucher ON voucher_line (voucher_id);
 CREATE INDEX IF NOT EXISTS idx_line_item ON voucher_line (item_id);
 CREATE INDEX IF NOT EXISTS idx_recurring_company ON recurring (company_id, is_active, next_due);
+CREATE INDEX IF NOT EXISTS idx_edit_log_company ON edit_log (company_id, at DESC);

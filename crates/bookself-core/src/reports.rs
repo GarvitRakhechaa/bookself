@@ -486,6 +486,282 @@ pub fn snapshot(conn: &Connection, company: &Company) -> Result<Snapshot> {
     })
 }
 
+// ---------------------------------------------------------------------------
+// outstanding: what is still owed, and how long it has been owed
+// ---------------------------------------------------------------------------
+
+/// The buckets an outstanding rupee falls into, by how long it has been outstanding.
+///
+/// Five, because that is what a shop chases by: a month, two, a quarter, half a year, and
+/// anything older than that is a conversation. The labels are numbers, so they read the same
+/// in every language.
+pub const AGEING_BUCKETS: [(&str, i64, i64); 5] = [
+    ("0-30", 0, 30),
+    ("31-60", 31, 60),
+    ("61-90", 61, 90),
+    ("91-180", 91, 180),
+    ("180+", 181, i64::MAX),
+];
+
+/// Which side of the books is being aged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AgeingSide {
+    /// What customers still owe the shop.
+    Receivable,
+    /// What the shop still owes its suppliers.
+    Payable,
+}
+
+impl AgeingSide {
+    /// The group of ledgers this side ages.
+    pub fn group(self) -> &'static str {
+        match self {
+            Self::Receivable => crate::chart::GROUP_DEBTORS,
+            Self::Payable => crate::chart::GROUP_CREDITORS,
+        }
+    }
+
+    /// The side that increases the balance: a customer's invoice is a debit, a supplier's bill
+    /// is a credit.
+    pub fn charge(self) -> Side {
+        match self {
+            Self::Receivable => Side::Debit,
+            Self::Payable => Side::Credit,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Receivable => "receivable",
+            Self::Payable => "payable",
+        }
+    }
+}
+
+/// One party's outstanding, split by how old each open rupee is.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgeingRow {
+    pub party: String,
+    /// The party's outstanding on this side: the sum of the buckets. A negative figure is
+    /// money the party has paid in advance -- it is owed back, and it sits in the first
+    /// bucket because it is not old, it is simply not ours.
+    pub total: i64,
+    /// One figure per [`AGEING_BUCKETS`] entry, in the same order.
+    pub buckets: Vec<i64>,
+}
+
+impl AgeingRow {
+    /// The bucket a figure belongs in, by the age in days.
+    fn bucket_for(days: i64) -> usize {
+        AGEING_BUCKETS
+            .iter()
+            .position(|(_, from, to)| days >= *from && days <= *to)
+            .unwrap_or(AGEING_BUCKETS.len() - 1)
+    }
+}
+
+/// What one side of the books owes or is owed, aged as at a date.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ageing {
+    /// The day the ages are counted from. A bill after this day is not outstanding yet.
+    pub as_on: String,
+    pub side: AgeingSide,
+    pub buckets: Vec<String>,
+    /// One row per party with something outstanding, biggest first.
+    pub rows: Vec<AgeingRow>,
+    /// The column totals, in the same order as [`Ageing::buckets`].
+    pub totals: Vec<i64>,
+    /// The sum of the rows, which is the sum of the totals.
+    pub total: i64,
+}
+
+impl Ageing {
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// What is outstanding on one side of the books, aged by FIFO from the oldest open item.
+///
+/// The books hold no bill-wise reference for a party -- a receipt is a credit to the ledger,
+/// not to an invoice -- so the oldest bill is settled first, which is what a shopkeeper means
+/// by "which of his bills is still open" and what every ageing report in the world does. A
+/// party in advance shows a negative figure in the first bucket: nothing is outstanding, and
+/// the money is owed back to them.
+pub fn ageing(
+    conn: &Connection,
+    company: &Company,
+    side: AgeingSide,
+    as_on: Option<&str>,
+) -> Result<Ageing> {
+    let as_on = match as_on {
+        Some(value) if !value.trim().is_empty() => dates::validate(value)?,
+        _ => dates::today(),
+    };
+
+    // The opening balance is dated the day the books open: it is as old as the books.
+    let (opened, _) = fiscal_year_range(company)?;
+
+    let mut parties = conn.prepare(
+        "SELECT l.id, l.name, l.opening_balance
+         FROM ledger l JOIN account_group g ON g.id = l.group_id
+         WHERE l.company_id = ?1 AND g.name = ?2
+         ORDER BY l.name",
+    )?;
+    let rows = parties.query_map(params![company.id, side.group()], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        let (ledger_id, party, opening) = row?;
+        let mut open: Vec<(String, i64)> = Vec::new();
+        // A positive opening balance is a debit, so on the payable side it is money already
+        // paid in advance -- it opens below the zero line, exactly like an advance does.
+        let opened_amount = if side == AgeingSide::Receivable {
+            opening
+        } else {
+            -opening
+        };
+        if opened_amount != 0 {
+            open.push((opened.clone(), opened_amount));
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT v.date, e.side, e.amount
+             FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
+             WHERE v.company_id = ?1 AND e.ledger_id = ?2
+               AND v.cancelled_at IS NULL AND v.date <= ?3
+             ORDER BY v.date, v.id, e.id",
+        )?;
+        let entries = stmt.query_map(params![company.id, ledger_id, as_on], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+
+        for entry in entries {
+            let (date, entry_side, amount) = entry?;
+            let charging = if entry_side == side.charge().as_str() {
+                amount
+            } else {
+                -amount
+            };
+            if charging >= 0 {
+                if charging > 0 {
+                    open.push((date, charging));
+                }
+                continue;
+            }
+            // A payment: it settles the oldest open item first, and the rest of it carries on
+            // to the next one -- which is what "oldest bill first" means when a party pays a
+            // round figure against three bills.
+            let mut left = -charging;
+            while left > 0 && !open.is_empty() {
+                let (_, oldest) = &mut open[0];
+                if *oldest > left {
+                    *oldest -= left;
+                    left = 0;
+                } else {
+                    left -= *oldest;
+                    open.remove(0);
+                }
+            }
+            // Money still left over is an advance, and it is not old: it sits in the first
+            // bucket, below the zero line.
+            if left > 0 {
+                open.push((as_on.clone(), -left));
+            }
+        }
+
+        let mut buckets = vec![0i64; AGEING_BUCKETS.len()];
+        for (date, amount) in &open {
+            let days = dates::days_between(date, &as_on)?;
+            let index = if *amount < 0 {
+                0
+            } else {
+                AgeingRow::bucket_for(days.max(0))
+            };
+            buckets[index] += amount;
+        }
+        let total: i64 = buckets.iter().sum();
+        if buckets.iter().any(|value| *value != 0) {
+            out.push(AgeingRow {
+                party,
+                total,
+                buckets,
+            });
+        }
+    }
+
+    // Biggest first: the party a shop should ring first is at the top of the list.
+    out.sort_by(|left, right| {
+        right
+            .total
+            .cmp(&left.total)
+            .then_with(|| left.party.cmp(&right.party))
+    });
+
+    let mut totals = vec![0i64; AGEING_BUCKETS.len()];
+    for row in &out {
+        for (index, value) in row.buckets.iter().enumerate() {
+            totals[index] += value;
+        }
+    }
+    let total = totals.iter().sum();
+
+    Ok(Ageing {
+        as_on,
+        side,
+        buckets: AGEING_BUCKETS
+            .iter()
+            .map(|(label, _, _)| (*label).to_string())
+            .collect(),
+        rows: out,
+        totals,
+        total,
+    })
+}
+
+/// What is outstanding on both sides of the books, aged as at one day.
+///
+/// One screen and one file, because the question a shopkeeper asks is one question: who owes
+/// me, and whom do I owe, and how long has each been sitting there.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Outstanding {
+    pub as_on: String,
+    pub receivable: Ageing,
+    pub payable: Ageing,
+}
+
+impl Outstanding {
+    pub fn is_empty(&self) -> bool {
+        self.receivable.is_empty() && self.payable.is_empty()
+    }
+}
+
+/// Both sides at once -- [`ageing`], run twice.
+pub fn outstanding(
+    conn: &Connection,
+    company: &Company,
+    as_on: Option<&str>,
+) -> Result<Outstanding> {
+    let receivable = ageing(conn, company, AgeingSide::Receivable, as_on)?;
+    let as_on = receivable.as_on.clone();
+    let payable = ageing(conn, company, AgeingSide::Payable, Some(as_on.as_str()))?;
+    Ok(Outstanding {
+        as_on,
+        receivable,
+        payable,
+    })
+}
+
 /// Convenience: which side a ledger balance sits on for display ("Dr"/"Cr").
 pub fn side_label(net: i64) -> (&'static str, i64) {
     if net >= 0 {

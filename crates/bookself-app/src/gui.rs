@@ -9,6 +9,7 @@ use crate::bank::Bank;
 use crate::books;
 use crate::diagnostics;
 use crate::documents::{DocRequest, Documents};
+use crate::editlogview::EditLogView;
 use crate::entry::{Entry, Kind};
 use crate::fonts;
 use crate::i18n::{Key, Lang};
@@ -73,6 +74,8 @@ enum Screen {
     Bank,
     /// Backups, restore and "check my books".
     Safety,
+    /// The edit log: what changed in the books, when, and by what.
+    EditLog,
     /// Where the files are, what version this is, and the crash logs.
     Settings,
     /// The ledger masters: create, edit and delete a ledger.
@@ -125,6 +128,7 @@ struct Books {
     returns: Returns,
     bank: Bank,
     safety: Safety,
+    edit_log: EditLogView,
     settings: Settings,
     show_help: bool,
     /// The window remembers its size in the books file, like everything else.
@@ -165,6 +169,7 @@ impl Books {
             returns: Returns::new(),
             bank: Bank::new(),
             safety: Safety::new(),
+            edit_log: EditLogView::new(),
             settings: Settings::new(),
             show_help: false,
             window: WindowSize::default(),
@@ -437,6 +442,12 @@ impl Books {
                 .clicked()
             {
                 self.screen = Screen::Safety;
+            }
+            if ui
+                .selectable_label(self.screen == Screen::EditLog, lang.t(Key::NavEditLog))
+                .clicked()
+            {
+                self.screen = Screen::EditLog;
             }
             if ui
                 .selectable_label(self.screen == Screen::Settings, lang.t(Key::NavSettings))
@@ -963,6 +974,12 @@ impl eframe::App for Books {
                     };
                     if let Some(action) = action {
                         self.handle_safety(action);
+                    }
+                }
+                Screen::EditLog => {
+                    if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
+                    {
+                        self.edit_log.ui(ui, conn, &company, self.lang);
                     }
                 }
                 Screen::Masters => {

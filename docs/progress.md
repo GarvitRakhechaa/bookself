@@ -4,7 +4,7 @@ A scoreboard, not a promise. Every line is one patch; a patch is done when it ap
 clean, the tests are green, and the thing is visible in the window.
 
 **Last updated:** 2026-12-29 · **tag:** `v0.9.0` · **tests:** 402 in the engine and 1 doc
-test after m64 (`cargo test` decides; m65 three, m66 two, m63b three)
+test after m64 (`cargo test` decides; m65 three, m66 two, m63b three, m67 eleven, m68 eleven, m69 fourteen, m70 eleven, m71 fifteen)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -16,6 +16,7 @@ Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
+Stage H  [#####.....]  5 / 13   the shop's own list, in the order it was asked for
 ---------------------------------------------------------------
 OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
@@ -153,6 +154,76 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
       only way into the books.
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
+
+## Stage H - the shop's own list, in the order it was asked for (5 / 13)
+
+Three lists were read against the code and put in one place: what has shipped (31 lines), what
+is half-built (7), what is not begun but reachable from here (7), and what needs somebody
+else's service and a decision about where a shop's papers may be sent (7). The order below is
+the order they were asked for, not the order they are easy in.
+
+- [x] **Outstanding / ageing** (m67). What is owed in both directions, and how old each rupee
+      is: `reports::ageing` walks a party's entries oldest-first and settles the oldest bill
+      with every receipt -- the books hold no bill-wise reference, so FIFO is what a shopkeeper
+      means by *which bill is still open* -- and an advance sits below the zero line in the
+      first bucket, because it is not old, it is simply not ours. Five buckets (0-30, 31-60,
+      61-90, 91-180, 180+), one row per party biggest first, the opening balance dated the day
+      the books open. Both sides come out of one call, so one screen and one file (`Type,Party,
+      Total,` then the five buckets, an *As on* row and a total per side) cannot disagree, and
+      the report is the twelfth kind in the export picker and the twelfth label in both
+      languages. Eleven engine tests: a fresh bill, each bucket, FIFO on a receipt, a part
+      payment, an advance, a bill after the date, a cancelled bill, the payable side, the
+      opening balance, both sides through the export seam, and the sort.
+- [x] **Drill-down from a figure to the vouchers behind it** (m68). No figure on the reports
+      screen is a dead end. A ledger name -- on the trial balance, profit and loss, balance
+      sheet, GST summary, cash flow or funds flow -- opens that ledger's statement; an item on
+      the stock summary opens its item ledger; a party on outstanding / ageing opens their
+      account; and a date on a statement or an item's moves opens the day book of that day,
+      where the voucher is. The window the report was read over survives the press, the
+      narrowing the new report cannot use is dropped, and a breadcrumb with **Back** says where
+      the screen actually is once the picker and the report disagree. The rule lives in
+      `drill.rs`, away from egui, so it is a value: eleven tests cover what each row opens, a
+      blank name opening nothing, the window, Back, and a trail that keeps the newest steps.
+      **The engine did not change** -- a drill is another report, not a second way to read the
+      books.
+- [x] **SmartFind: one box that finds anything** (m69). One box on the reports screen searches
+      the ledgers, the items and the vouchers at once -- by name, HSN, voucher number, narration,
+      amount or date -- and every hit is a door: a ledger to its account, an item to its ledger,
+      a voucher to the day it was written on, through the same `drill::Target` m68 built, so a
+      search can never lead somewhere a report cannot. The ranking is explainable, not clever:
+      exact before prefix before mention, a number typed in full first of all, an amount or a
+      date only when the whole query is a figure, ties settled by name so the list does not
+      shuffle. `search::find` lives in the engine with **fourteen tests**, and a cancelled bill
+      is found and says so. Groups are not searched yet: they arrive with the chart of accounts
+      (m72).
+- [x] **F12 configure: the columns and the order, per screen** (m70). F12 (or the Configure
+      button) opens a chooser for the table on screen: hide a column, move it left or right,
+      reset the layout. Three tables have optional columns (trial balance, day book, stock
+      summary); the others say they have none rather than pretending. The choice is kept in
+      `app_meta`, one row per table, and comes back when the file is opened again. The rules --
+      the last column cannot be hidden, a column brought back returns at the end, an unknown
+      stored key is dropped, a value naming nothing we know is no choice at all -- live in
+      `columns.rs` with **eleven tests**, away from egui. No engine change.
+- [x] **The edit log, on screen** (m71). Schema **v11** adds `edit_log`, and every write the
+      engine is willing to make leaves one line on it: a ledger created, altered (with the fields
+      that moved) or deleted, an item created, re-rated or retired, a voucher posted with its
+      number and figure, a voucher voided with its reason. The line is written after the write
+      succeeds, so a refused rename, a second cancellation or an alteration that changed nothing
+      leaves no trace -- that silence is the point. A new **Edit log** screen reads it over a
+      window, newest first. Fifteen engine tests. It is not a financial report and no figure on
+      any report reads it.
+- [ ] **Chart of Accounts: the groups and the tree** (m72).
+- [ ] **One Import / Export hub** (m73).
+- [ ] **Voucher clarification** (m74).
+- [ ] **Exception reports** (m75).
+- [ ] **Keyboard flow: go to, F-keys, quick entry** (m76).
+- [ ] **Registers: one per voucher type** (m77).
+- [ ] **Statistics: what the shop did, counted** (m78).
+- [ ] **Multi-user: local roles, or a server** (m79 -- and a decision first).
+
+Then, last, because they leave the machine: **Docs by Ira** (an AI reading a bill) and the
+seven external APIs (bank feeds, e-invoice, e-way bill, GST fetch). Neither is a patch that can
+be written here; both wait on the answer to where a shop's data may be sent.
 
 ## Then -- the shop's own list, read against the code
 

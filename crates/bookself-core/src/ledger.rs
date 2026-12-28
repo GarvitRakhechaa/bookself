@@ -1,8 +1,10 @@
 //! Ledger master data: create, find, list.
 
 use crate::db;
+use crate::editlog;
 use crate::error::{BookselfError, Result};
 use crate::models::{Group, Ledger};
+use crate::money;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 const LEDGER_SELECT: &str = "
@@ -92,7 +94,18 @@ pub fn create(conn: &Connection, company_id: i64, input: &NewLedger<'_>) -> Resu
             db::now_iso()
         ],
     )?;
-    get(conn, company_id, name)
+    let ledger = get(conn, company_id, name)?;
+    // The file changed, so the log says so -- with the group, because that is the thing about
+    // a ledger that decides which report it lands in.
+    editlog::record(
+        conn,
+        company_id,
+        editlog::Kind::Ledger,
+        editlog::Action::Created,
+        &ledger.name,
+        &format!("group {}", ledger.group_name),
+    )?;
+    Ok(ledger)
 }
 
 fn clean(value: Option<&str>) -> Option<String> {
@@ -288,7 +301,48 @@ pub fn update(conn: &Connection, ledger_id: i64, input: &LedgerUpdate<'_>) -> Re
             ledger_id
         ],
     )?;
-    get_by_id(conn, ledger_id)
+    let updated = get_by_id(conn, ledger_id)?;
+    // What actually changed, field by field: "altered" on its own would make the log a rumour.
+    let mut changes: Vec<String> = Vec::new();
+    if updated.name != current.name {
+        changes.push(format!("name {:?} -> {:?}", current.name, updated.name));
+    }
+    if updated.group_name != current.group_name {
+        changes.push(format!(
+            "group {:?} -> {:?}",
+            current.group_name, updated.group_name
+        ));
+    }
+    if updated.opening_balance != current.opening_balance {
+        changes.push(format!(
+            "opening {} -> {}",
+            money::format_plain(current.opening_balance),
+            money::format_plain(updated.opening_balance)
+        ));
+    }
+    if updated.gstin != current.gstin {
+        changes.push(format!("gstin {:?} -> {:?}", current.gstin, updated.gstin));
+    }
+    if updated.state_code != current.state_code {
+        changes.push(format!(
+            "state code {:?} -> {:?}",
+            current.state_code, updated.state_code
+        ));
+    }
+    if updated.is_bank != current.is_bank {
+        changes.push(format!("bank {} -> {}", current.is_bank, updated.is_bank));
+    }
+    if !changes.is_empty() {
+        editlog::record(
+            conn,
+            current.company_id,
+            editlog::Kind::Ledger,
+            editlog::Action::Altered,
+            &updated.name,
+            &changes.join("; "),
+        )?;
+    }
+    Ok(updated)
 }
 
 /// Delete a ledger that has never been used in a voucher.
@@ -309,5 +363,13 @@ pub fn delete(conn: &Connection, ledger_id: i64) -> Result<()> {
         )));
     }
     conn.execute("DELETE FROM ledger WHERE id = ?1", [ledger_id])?;
+    editlog::record(
+        conn,
+        ledger.company_id,
+        editlog::Kind::Ledger,
+        editlog::Action::Deleted,
+        &ledger.name,
+        &format!("group {}", ledger.group_name),
+    )?;
     Ok(())
 }
