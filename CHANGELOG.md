@@ -8,6 +8,28 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Statistics: what the shop did, counted.** A shopkeeper asks *how much did I write this
+  month* as often as *what is my profit*, and until now that answer was a hunt through six
+  reports adding up rows by hand. There is a **Statistics** report now -- the thirteenth name in
+  the picker, `statistics` in a file -- and it is built the way the registers were: **a report
+  kind, not a screen of its own**, so the date window, the F12 column chooser, the breadcrumb and
+  Back, the CSV / JSON export and the file naming all come from the path m68-m70 built. One walk
+  of the vouchers answers everything it shows, so the counts cannot disagree with each other the
+  way two queries would: **one row per kind that did something** (in the order the voucher screens
+  list them, nothing for a kind nobody used), with its live count, its cancelled count and the
+  rupees it moved; the **masters** counted beside it -- ledgers, groups, items, and how many of
+  those items are retired -- because a ledger is on the chart whether it was used this month or
+  not, so **the window does not move them**; the **ledger lines** the live vouchers actually
+  wrote; **how many days** the shop posted on and the first and last of them; and the **busiest
+  day**, which is also a door -- pressing it opens that day's day book, since a month that looks
+  wrong is usually a day that looks wrong. A cancelled voucher is counted once, as cancelled, and
+  nowhere else: not on the days, not in the lines, not in the rupees -- the rule the register
+  reads out loud. A document is counted (the paper was pushed) and moves no rupees. Seven engine
+  tests: a seeded shop counted by hand, a cancelled sale, the window that moves the counts and not
+  the masters, empty books that still have a chart, an order that is counted and worth nothing,
+  a tie for the busiest day, and one that walks it through the export seam to the CSV and JSON.
+  No schema change.
+
 - **Registers: one per voucher type, and a report like any other.** The voucher list could
   already filter itself to one kind (Stage A), which answers *what is in the sale book* while the
   shopkeeper is posting; it does not answer *show me the sale register for Diwali week, and let me

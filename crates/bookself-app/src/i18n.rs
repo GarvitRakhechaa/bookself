@@ -565,6 +565,10 @@ strings! {
     HeadingGoTo => "Go to",
     HintGoTo => "Type a screen's name",
     MsgGoToNothing => "No screen by that name.",
+    ReportStatistics => "Statistics",
+    StatMasters => "Masters",
+    StatBusiest => "Busiest day",
+    ColumnCount => "Count",
     ReportRegisterSale => "Sales register",
     ReportRegisterPurchase => "Purchase register",
     ReportRegisterPayment => "Payment register",
@@ -1043,6 +1047,10 @@ hindi! {
     KeysTab => "Tab / Shift+Tab",
     KeysF12 => "F12",
     ShortcutTab => "फ़ील्ड के बीच चलें",
+    ReportStatistics => "आँकड़े",
+    StatMasters => "मास्टर",
+    StatBusiest => "सबसे व्यस्त दिन",
+    ColumnCount => "संख्या",
     HeadingGoTo => "कहाँ जाएँ",
     HintGoTo => "स्क्रीन का नाम लिखिए",
     MsgGoToNothing => "इस नाम की कोई स्क्रीन नहीं।",
@@ -1084,6 +1092,7 @@ pub const REPORT_KINDS: &[&str] = &[
     "stock_summary",
     "item_ledger",
     "outstanding",
+    "statistics",
     // The eight registers (m77).
     "sale_register",
     "purchase_register",
@@ -1212,7 +1221,7 @@ impl Lang {
         }
     }
 
-    /// \"3 vouchers; 1 cancelled and out of the total\".
+    /// "3 vouchers; 1 cancelled and out of the total".
     pub fn register_line(self, lines: usize, cancelled: usize) -> String {
         match self {
             Lang::En => {
@@ -1229,6 +1238,58 @@ impl Lang {
                     format!("{lines} वाउचर; {cancelled} रद्द और जोड़ से बाहर")
                 }
             }
+        }
+    }
+
+    /// "12 ledgers, 24 groups, 7 items (1 retired)": what the shop's masters are.
+    pub fn stat_masters(
+        self,
+        ledgers: usize,
+        groups: usize,
+        items: usize,
+        retired: usize,
+    ) -> String {
+        let body = match self {
+            Lang::En => format!("{ledgers} ledgers, {groups} groups, {items} items"),
+            Lang::Hi => format!("{ledgers} खाते, {groups} समूह, {items} वस्तुएँ"),
+        };
+        if retired == 0 {
+            body
+        } else {
+            match self {
+                Lang::En => format!("{body} ({retired} retired)"),
+                Lang::Hi => format!("{body} ({retired} हटाई गईं)"),
+            }
+        }
+    }
+
+    /// "14 ledger lines on 4 days": how much was written, and over how long.
+    pub fn stat_work(self, lines: usize, days: usize) -> String {
+        match self {
+            Lang::En => format!("{lines} ledger lines on {days} days"),
+            Lang::Hi => format!("{days} दिनों में {lines} खाता पंक्तियाँ"),
+        }
+    }
+
+    /// "2 vouchers, 1,180.00" beside a pressed busiest day.
+    pub fn stat_busiest(self, vouchers: usize, amount: &str) -> String {
+        match self {
+            Lang::En => format!("{vouchers} vouchers, {amount}"),
+            Lang::Hi => format!("{vouchers} वाउचर, {amount}"),
+        }
+    }
+
+    /// "First voucher 2026-04-01, last 2026-12-15": the span the window actually held.
+    pub fn stat_span(self, first: &str, last: &str) -> String {
+        let first = if first.trim().is_empty() {
+            "..."
+        } else {
+            first
+        };
+        let last = if last.trim().is_empty() { "..." } else { last };
+        match self {
+            Lang::En => format!("First voucher {first}, last {last}"),
+            Lang::Hi => format!("पहला वाउचर {first}, आखिरी {last}"),
         }
     }
 
@@ -1390,6 +1451,7 @@ impl Lang {
             "stock_summary" => self.t(Key::ReportStockSummary),
             "item_ledger" => self.t(Key::ReportItemLedger),
             "outstanding" => self.t(Key::ReportOutstanding),
+            "statistics" => self.t(Key::ReportStatistics),
             "sale_register" => self.t(Key::ReportRegisterSale),
             "purchase_register" => self.t(Key::ReportRegisterPurchase),
             "payment_register" => self.t(Key::ReportRegisterPayment),

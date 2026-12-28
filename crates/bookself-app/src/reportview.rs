@@ -25,7 +25,7 @@ use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
     BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement, Outstanding,
-    ProfitAndLoss, RatioUnit, Ratios, Register, StockSummary, TrialBalance,
+    ProfitAndLoss, RatioUnit, Ratios, Register, Statistics, StockSummary, TrialBalance,
 };
 use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
@@ -557,7 +557,82 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::ItemLedger(ledger) => item_ledger_table(ui, ledger, lang),
         Report::Outstanding(outstanding) => outstanding_table(ui, outstanding, lang),
         Report::Register(register) => register_table(ui, register, lang),
+        Report::Statistics(statistics) => statistics_table(ui, statistics, lang),
     }
+}
+
+/// The shop, counted: what the masters are, what each kind of voucher did, and the days
+/// underneath it all.
+///
+/// Not one figure here is new arithmetic -- every count is of something the other reports
+/// already add up -- and the busiest day is a door, because a month that looks wrong is
+/// usually a day that looks wrong, and the day book is where that is read.
+fn statistics_table(ui: &mut egui::Ui, statistics: &Statistics, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.t(Key::StatMasters));
+        ui.separator();
+        ui.weak(lang.stat_masters(
+            statistics.ledgers,
+            statistics.groups,
+            statistics.items,
+            statistics.retired_items,
+        ));
+    });
+    ui.add_space(4.0);
+
+    if statistics.is_empty() {
+        ui.label(lang.t(Key::MsgNoVouchers));
+        return None;
+    }
+
+    egui::Grid::new("report-statistics")
+        .num_columns(4)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnType));
+            ui.strong(lang.t(Key::ColumnCount));
+            ui.strong(lang.t(Key::BadgeCancelled));
+            ui.strong(lang.t(Key::ColumnAmount));
+            ui.end_row();
+
+            for tally in &statistics.kinds {
+                ui.label(type_label(tally.kind, lang));
+                ui.monospace(tally.live.to_string());
+                if tally.cancelled > 0 {
+                    ui.monospace(tally.cancelled.to_string());
+                } else {
+                    ui.label("");
+                }
+                ui.monospace(money::format_amount(tally.amount));
+                ui.end_row();
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.monospace(statistics.live.to_string());
+            ui.monospace(statistics.cancelled.to_string());
+            ui.strong(money::format_amount(statistics.amount()));
+            ui.end_row();
+        });
+
+    ui.add_space(2.0);
+    ui.weak(lang.stat_work(statistics.entries, statistics.days_worked));
+    ui.weak(lang.stat_span(
+        statistics.first_day.as_deref().unwrap_or(""),
+        statistics.last_day.as_deref().unwrap_or(""),
+    ));
+
+    let mut target = None;
+    if let Some(day) = &statistics.busiest {
+        ui.horizontal(|ui| {
+            ui.strong(lang.t(Key::StatBusiest));
+            if ui.selectable_label(false, day.date.as_str()).clicked() {
+                target = Some(Target::Day(day.date.clone()));
+            }
+            ui.weak(lang.stat_busiest(day.vouchers, &money::format_amount(day.amount)));
+        });
+    }
+    target
 }
 
 /// One register: every voucher of one kind in the window, with the total at the foot.

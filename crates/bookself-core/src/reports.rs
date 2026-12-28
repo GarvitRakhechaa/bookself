@@ -19,6 +19,7 @@ use crate::stock::{self, Stepper};
 use crate::voucher::{self, VoucherFilter};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// A ledger with its opening balance and movement for a period.
 pub fn ledger_balances(
@@ -1814,4 +1815,194 @@ fn particulars_of(conn: &Connection, voucher: &Voucher) -> Result<String> {
         return Ok(String::new());
     }
     Ok(format!("{} / {}", debits.join(", "), credits.join(", ")))
+}
+
+// ---------------------------------------------------------------------------
+// statistics: what the shop did, counted
+// ---------------------------------------------------------------------------
+
+/// One kind's share of the shop's activity: how many vouchers, how many of those were
+/// cancelled, and the rupees the live ones moved.
+///
+/// A document moves no money, so its amount is `0` -- the count is still the truth about
+/// the paper a shop pushed on that day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KindTally {
+    pub kind: VoucherType,
+    /// Vouchers that still stand.
+    pub live: usize,
+    /// Vouchers that were voided: on the list, out of the total, same rule as a register.
+    pub cancelled: usize,
+    /// The rupees the live vouchers moved. Always `0` for a document.
+    pub amount: i64,
+}
+
+/// The busiest day in the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusyDay {
+    pub date: String,
+    pub vouchers: usize,
+    pub amount: i64,
+}
+
+/// The shop, counted: masters, vouchers by kind, and the days they landed on.
+///
+/// Nothing here is a new reading of the books -- every figure is a count of what the other
+/// reports already add up. That is the point of the screen: a shopkeeper asks *how much did I
+/// write this month* as often as *what is my profit*, and the answer should not be a hunt
+/// through six reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Statistics {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Ledgers on the chart of accounts.
+    pub ledgers: usize,
+    /// Groups a ledger can hang under.
+    pub groups: usize,
+    /// Items on the stock master, retired ones included.
+    pub items: usize,
+    /// How many of those are retired.
+    pub retired_items: usize,
+    /// One row per kind that did something in the window, in the voucher screens' order.
+    pub kinds: Vec<KindTally>,
+    /// Vouchers that still stand, every kind.
+    pub live: usize,
+    /// Vouchers that were voided in the window.
+    pub cancelled: usize,
+    /// Ledger lines the live vouchers wrote: what the books actually hold.
+    pub entries: usize,
+    /// How many different days the shop posted on.
+    pub days_worked: usize,
+    pub first_day: Option<String>,
+    pub last_day: Option<String>,
+    /// The day with the most vouchers on it, the earliest such day on a tie.
+    pub busiest: Option<BusyDay>,
+}
+
+impl Statistics {
+    /// Nothing was posted in the window. The masters are still counted -- they are there
+    /// whether or not the shop sold anything.
+    pub fn is_empty(&self) -> bool {
+        self.live == 0 && self.cancelled == 0
+    }
+
+    /// Everything that was written, cancelled ones included.
+    pub fn total(&self) -> usize {
+        self.live + self.cancelled
+    }
+
+    /// The rupees every live voucher moved, whatever kind it was.
+    pub fn amount(&self) -> i64 {
+        self.kinds.iter().map(|tally| tally.amount).sum()
+    }
+}
+
+/// Every kind the books can hold, money first: the order a tally list reads in.
+fn every_kind() -> impl Iterator<Item = VoucherType> {
+    VoucherType::ALL.into_iter().chain(VoucherType::DOCUMENTS)
+}
+
+/// The shop, counted, over one window.
+///
+/// One walk of the vouchers answers everything the screen asks: the tally per kind, the
+/// total, the ledger lines, and the days -- so the counts cannot disagree with each other
+/// the way two queries would. A cancelled voucher is counted as cancelled and nothing else:
+/// it is not work that stands, so it is not on the days, not in the lines and not in the
+/// rupees. A blank date is no window, as everywhere else in the engine.
+pub fn statistics(
+    conn: &Connection,
+    company_id: i64,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<Statistics> {
+    let from = given_date(from)?;
+    let to = given_date(to)?;
+
+    let vouchers = voucher::list(
+        conn,
+        company_id,
+        &VoucherFilter {
+            kind: None,
+            date_from: from.as_deref(),
+            date_to: to.as_deref(),
+            limit: None,
+            include_cancelled: true,
+        },
+    )?;
+
+    // Masters are not dated: a ledger is on the chart whether it was used this month or not.
+    let all_items = items::list(conn, company_id, false)?;
+    let active_items = items::list(conn, company_id, true)?;
+
+    let mut tallies: Vec<KindTally> = every_kind()
+        .map(|kind| KindTally {
+            kind,
+            live: 0,
+            cancelled: 0,
+            amount: 0,
+        })
+        .collect();
+
+    let mut statistics = Statistics {
+        from,
+        to,
+        ledgers: ledger::list(conn, company_id, None)?.len(),
+        groups: ledger::list_groups(conn, company_id)?.len(),
+        items: all_items.len(),
+        retired_items: all_items.len().saturating_sub(active_items.len()),
+        kinds: Vec::new(),
+        live: 0,
+        cancelled: 0,
+        entries: 0,
+        days_worked: 0,
+        first_day: None,
+        last_day: None,
+        busiest: None,
+    };
+
+    // One entry per day that had work on it: how many vouchers, and what they moved.
+    let mut days: BTreeMap<String, (usize, i64)> = BTreeMap::new();
+
+    for voucher in &vouchers {
+        let Some(tally) = tallies
+            .iter_mut()
+            .find(|tally| tally.kind == voucher.voucher_type)
+        else {
+            continue;
+        };
+        if voucher.is_cancelled() {
+            tally.cancelled += 1;
+            statistics.cancelled += 1;
+            continue;
+        }
+        let amount = voucher.total();
+        tally.live += 1;
+        tally.amount += amount;
+        statistics.live += 1;
+        statistics.entries += voucher.entries.len();
+        let day = days.entry(voucher.date.clone()).or_insert((0, 0));
+        day.0 += 1;
+        day.1 += amount;
+    }
+
+    statistics.kinds = tallies
+        .into_iter()
+        .filter(|tally| tally.live > 0 || tally.cancelled > 0)
+        .collect();
+    statistics.days_worked = days.len();
+    // A `BTreeMap` walks its keys in order, so the first and last day are its ends.
+    statistics.first_day = days.keys().next().cloned();
+    statistics.last_day = days.keys().next_back().cloned();
+    // The busiest day, and on a tie the earlier one: two shops with the same numbers should
+    // read the same line.
+    statistics.busiest = days
+        .into_iter()
+        .max_by(|a, b| a.1 .0.cmp(&b.1 .0).then_with(|| b.0.cmp(&a.0)))
+        .map(|(date, (vouchers, amount))| BusyDay {
+            date,
+            vouchers,
+            amount,
+        });
+
+    Ok(statistics)
 }

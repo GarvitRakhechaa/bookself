@@ -16,7 +16,7 @@ Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
-Stage H  [###########] 11 / 13   the shop's own list, in the order it was asked for
+Stage H  [###########] 12 / 13   the shop's own list, in the order it was asked for
 ---------------------------------------------------------------
 OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
@@ -155,7 +155,7 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
 
-## Stage H - the shop's own list, in the order it was asked for (11 / 13)
+## Stage H - the shop's own list, in the order it was asked for (12 / 13)
 
 Three lists were read against the code and put in one place: what has shipped (31 lines), what
 is half-built (7), what is not begun but reachable from here (7), and what needs somebody
@@ -282,7 +282,18 @@ the order they were asked for, not the order they are easy in.
       bill's party where there is one and the two legs (`Bank / Ram Traders`) where there is not;
       a blank date is no window. Orders and challans are refused by name -- their register is the
       documents screen. Eight engine tests, eight new labels in both languages, no schema change.
-- [ ] **Statistics: what the shop did, counted** (m78).
+- [x] **Statistics: what the shop did, counted** (m78). How much was written this month, and
+      over how many days -- the question a shopkeeper asks as often as *what is my profit*, which
+      until now meant adding up six reports by hand. It is a **report kind** (`statistics`), so
+      the window, F12, the breadcrumb, the drill and the CSV / JSON export come from the path
+      m68-m70 built. One walk of the vouchers answers the whole screen: a row per kind that did
+      something (live, cancelled, rupees), the masters counted beside it (ledgers, groups, items,
+      retired items -- and a window does not move those, because a ledger is on the chart whether
+      it was used or not), the ledger lines the live vouchers wrote, the days worked with the
+      first and the last, and the **busiest day**, which opens that day's day book because a month
+      that looks wrong is usually a day that looks wrong. A cancelled voucher is counted once, as
+      cancelled, and out of the days, the lines and the rupees; a document is counted and moves no
+      money. Seven engine tests, four new labels in both languages, no schema change.
 - [ ] **Multi-user: local roles, or a server** (m79 -- and a decision first).
 
 Then, last, because they leave the machine: **Docs by Ira** (an AI reading a bill) and the

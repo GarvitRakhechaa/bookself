@@ -42,6 +42,8 @@ pub enum Report {
     Outstanding(crate::reports::Outstanding),
     /// One of the eight registers: the same shape for all of them, named by the kind it holds.
     Register(crate::reports::Register),
+    /// The shop, counted: masters, vouchers by kind, and the days they landed on.
+    Statistics(crate::reports::Statistics),
 }
 
 impl Report {
@@ -62,6 +64,7 @@ impl Report {
             Self::ItemLedger(_) => "item_ledger",
             Self::Outstanding(_) => "outstanding",
             Self::Register(register) => register.name(),
+            Self::Statistics(_) => "statistics",
         }
     }
 
@@ -81,6 +84,7 @@ impl Report {
             Self::ItemLedger(ledger) => item_ledger_csv(ledger),
             Self::Outstanding(outstanding) => outstanding_csv(outstanding),
             Self::Register(register) => register_csv(register),
+            Self::Statistics(statistics) => statistics_csv(statistics),
         }
     }
 
@@ -105,6 +109,7 @@ impl Report {
             Self::ItemLedger(ledger) => serde_json::to_value(ledger),
             Self::Outstanding(outstanding) => serde_json::to_value(outstanding),
             Self::Register(register) => serde_json::to_value(register),
+            Self::Statistics(statistics) => serde_json::to_value(statistics),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -600,6 +605,78 @@ fn register_csv(register: &crate::reports::Register) -> String {
     out
 }
 
+/// The shop counted, as CSV: what the masters are, what the vouchers did, and the days
+/// underneath -- one line per measure, so a spreadsheet can read any single figure without
+/// knowing the shape of the screen.
+///
+/// A cancelled voucher is counted once, in the `Cancelled` column, and out of the rupees --
+/// the same rule the register reads out loud.
+fn statistics_csv(statistics: &crate::reports::Statistics) -> String {
+    let mut out = row(&["Section", "Name", "On", "Live", "Cancelled", "Amount"]);
+    // The masters are not dated and hold no rupees: they are counted for the shop, not the month.
+    let masters = [
+        ("Ledgers", statistics.ledgers),
+        ("Groups", statistics.groups),
+        ("Items", statistics.items),
+        ("Retired items", statistics.retired_items),
+    ];
+    for (name, count) in masters {
+        out.push_str(&row(&["Masters", name, "", &count.to_string(), "", ""]));
+    }
+    for tally in &statistics.kinds {
+        let amount = money::format_plain(tally.amount);
+        out.push_str(&row(&[
+            "Vouchers",
+            tally.kind.as_str(),
+            "",
+            &tally.live.to_string(),
+            &tally.cancelled.to_string(),
+            &amount,
+        ]));
+    }
+    let live = statistics.live.to_string();
+    let cancelled = statistics.cancelled.to_string();
+    let entries = statistics.entries.to_string();
+    let days = statistics.days_worked.to_string();
+    out.push_str(&row(&["Totals", "Live", "", &live, "", ""]));
+    out.push_str(&row(&["Totals", "Cancelled", "", &cancelled, "", ""]));
+    out.push_str(&row(&["Totals", "Ledger lines", "", &entries, "", ""]));
+    out.push_str(&row(&["Totals", "Days worked", "", &days, "", ""]));
+    let (busiest_on, busiest_count, busiest_amount) = match &statistics.busiest {
+        Some(day) => (
+            day.date.as_str(),
+            day.vouchers.to_string(),
+            money::format_plain(day.amount),
+        ),
+        None => ("", String::new(), String::new()),
+    };
+    out.push_str(&row(&[
+        "Totals",
+        "Busiest day",
+        busiest_on,
+        &busiest_count,
+        "",
+        &busiest_amount,
+    ]));
+    out.push_str(&row(&[
+        "Totals",
+        "First day",
+        statistics.first_day.as_deref().unwrap_or(""),
+        "",
+        "",
+        "",
+    ]));
+    out.push_str(&row(&[
+        "Totals",
+        "Last day",
+        statistics.last_day.as_deref().unwrap_or(""),
+        "",
+        "",
+        "",
+    ]));
+    out
+}
+
 /// A ledger balance as `(Dr|Cr, amount)`, for callers that want the same convention
 /// the on-screen reports use.
 pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
@@ -634,11 +711,13 @@ pub enum ReportKind {
     RegisterJournal,
     RegisterCreditNote,
     RegisterDebitNote,
+    /// The shop, counted (m78): masters, vouchers by kind, and the days underneath.
+    Statistics,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 20] = [
+    pub const ALL: [ReportKind; 21] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -651,6 +730,7 @@ impl ReportKind {
         ReportKind::StockSummary,
         ReportKind::ItemLedger,
         ReportKind::Outstanding,
+        ReportKind::Statistics,
         ReportKind::RegisterSale,
         ReportKind::RegisterPurchase,
         ReportKind::RegisterPayment,
@@ -712,6 +792,7 @@ impl ReportKind {
             Self::RegisterJournal => "journal_register",
             Self::RegisterCreditNote => "credit_note_register",
             Self::RegisterDebitNote => "debit_note_register",
+            Self::Statistics => "statistics",
         }
     }
 
@@ -837,6 +918,12 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
                 request.date_to,
             )?))
         }
+        ReportKind::Statistics => Ok(Report::Statistics(reports::statistics(
+            conn,
+            company.id,
+            request.date_from,
+            request.date_to,
+        )?)),
         // The eight registers are one report with eight names, so they are one arm here: ask
         // the kind which voucher it holds instead of writing eight arms that differ in a word.
         // Every kind that is not a register is named above, which is why this is the last arm.
