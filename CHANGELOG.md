@@ -8,6 +8,28 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **The chart of accounts: the whole tree, and what each group stands at.** The trial balance is
+  the books read ledger by ledger; this is the same books read the way Tally Prime draws them --
+  `Current Assets` with `Cash-in-Hand`, `Bank Accounts` and `Sundry Debtors` folded under it,
+  each group carrying the total of everything below it -- and it is the one screen that shows a
+  group nobody has filed anything under and a ledger with nothing in it, because a chart of
+  accounts is about the shape of the books and not the money in them. `coa::chart` reads the
+  tree from the database's own `account_group.parent_id` (a group the shop added sits where the
+  shop put it) and the figures from `reports::ledger_balances` -- the same call the trial
+  balance makes -- so the foot of the chart and the foot of the trial balance are one figure;
+  there is a test that holds that equality with a taxed sale, a credit sale and a receipt in the
+  books. Groups come out depth-first, parents before children, siblings in seed order; the
+  screen indents by depth, folds a group with `+` / `-`, keeps the folded group's figure
+  visible, and every ledger row is a door: pressing it opens that account's statement on the
+  reports screen, with the chart in the trail so **Back** returns to it. A ledger with no
+  balance is on the chart and not on the trial balance, which is the difference between the two
+  screens in one line. Twenty-one tests: six on the tree itself (a group whose parent is gone
+  drawn at the top, a ledger whose group is gone left out, a parent chain that loops not running
+  away), nine on the engine against real vouchers (`as on` leaving a later bill out, a cancelled
+  bill out, alphabetical ledgers, one shop's chart not another's), and six on the screen's lines
+  (folding hides the ledgers and the child groups and keeps the figure). No engine figure
+  changed: the chart is another way of reading, not another way of counting.
+
 - **The edit log: what changed, when, and by what.** Every write the engine is willing to make
   now leaves one line in a new table (schema **v11**): a ledger created, altered or deleted --
   with the fields that actually moved, *name "Ram Traders" -> "Ram Traders & Sons"; opening

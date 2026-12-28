@@ -348,6 +348,20 @@ impl ReportView {
         }
     }
 
+    /// Open one ledger's account from another screen -- the chart of accounts, where a
+    /// ledger row is a door.
+    ///
+    /// It is the same walk a pressed figure makes on this screen, so the trail has the place
+    /// that was left behind in it and Back returns to it. A blank name opens nothing.
+    pub fn open_ledger(&mut self, ledger: &str) {
+        let Some(next) = self.place.drilled(Target::Ledger(ledger.to_string())) else {
+            return;
+        };
+        self.trail.walk(&self.place, next.clone());
+        self.place = next;
+        self.dirty = true;
+    }
+
     /// Ask the engine for the report the picker names.
     fn rebuild(&mut self, conn: &Connection, company: &Company) {
         let from = optional(&self.place.from);

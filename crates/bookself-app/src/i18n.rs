@@ -523,6 +523,10 @@ strings! {
     MsgNothingDue => "Nothing is due today",
     MsgNoRecurring => "No templates yet. Add one below: the rent, the milk bill, the cheque you write every month.",
     MsgRecurringDeleted => "Template deleted. The vouchers it posted stay in the books.",
+    NavChart => "Chart of accounts",
+    FieldChartAsOn => "As on",
+    MsgChartHint => "Every group the books are kept in, with the ledgers filed under it. Press a ledger to open its account.",
+    MsgChartEmpty => "No groups yet: a company is born with the standard chart, so this is a books file that lost its masters.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -953,6 +957,10 @@ hindi! {
     MsgNothingDue => "आज कुछ देय नहीं है",
     MsgNoRecurring => "अभी कोई टेम्पलेट नहीं। नीचे से जोड़ें: किराया, दूध का बिल, हर महीने का चेक।",
     MsgRecurringDeleted => "टेम्पलेट हट गया। इससे बने वाउचर बही में बने रहते हैं।",
+    NavChart => "खाता-शीर्षक चार्ट",
+    FieldChartAsOn => "इस तारीख़ तक",
+    MsgChartHint => "बही के सारे समूह, और उनके नीचे दर्ज खाते। किसी खाते पर दबाएँ तो उसका विवरण खुलता है।",
+    MsgChartEmpty => "अभी कोई समूह नहीं: हर कंपनी मानक चार्ट के साथ बनती है, तो यह ऐसी बही है जिसके मास्टर खो गए।",
 }
 
 impl Lang {

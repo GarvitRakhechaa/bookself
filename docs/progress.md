@@ -16,7 +16,7 @@ Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
-Stage H  [#####.....]  5 / 13   the shop's own list, in the order it was asked for
+Stage H  [######....]  6 / 13   the shop's own list, in the order it was asked for
 ---------------------------------------------------------------
 OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
@@ -155,7 +155,7 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
 
-## Stage H - the shop's own list, in the order it was asked for (5 / 13)
+## Stage H - the shop's own list, in the order it was asked for (6 / 13)
 
 Three lists were read against the code and put in one place: what has shipped (31 lines), what
 is half-built (7), what is not begun but reachable from here (7), and what needs somebody
@@ -194,8 +194,8 @@ the order they were asked for, not the order they are easy in.
       exact before prefix before mention, a number typed in full first of all, an amount or a
       date only when the whole query is a figure, ties settled by name so the list does not
       shuffle. `search::find` lives in the engine with **fourteen tests**, and a cancelled bill
-      is found and says so. Groups are not searched yet: they arrive with the chart of accounts
-      (m72).
+      is found and says so. Groups are not searched: a group is a heading, and the chart of
+      accounts (m72) is where the headings are read.
 - [x] **F12 configure: the columns and the order, per screen** (m70). F12 (or the Configure
       button) opens a chooser for the table on screen: hide a column, move it left or right,
       reset the layout. Three tables have optional columns (trial balance, day book, stock
@@ -212,7 +212,24 @@ the order they were asked for, not the order they are easy in.
       leaves no trace -- that silence is the point. A new **Edit log** screen reads it over a
       window, newest first. Fifteen engine tests. It is not a financial report and no figure on
       any report reads it.
-- [ ] **Chart of Accounts: the groups and the tree** (m72).
+- [x] **Chart of accounts: the groups and the tree** (m72). The books read the way Tally Prime
+      draws them: `Current Assets` with `Cash-in-Hand`, `Bank Accounts` and `Sundry Debtors` under
+      it, each group carrying everything below it, and the one screen that shows a group nobody
+      filed anything under and a ledger with nothing in it -- a chart of accounts is the shape of
+      the books, not the money in them. The tree is the database's own (`account_group.parent_id`),
+      so a group the shop added sits where the shop put it, and the figures are
+      `reports::ledger_balances`, the same call the trial balance makes, which is why the foot of
+      the chart and the foot of the trial balance are one figure (a test holds that with a taxed
+      sale, a credit sale and a receipt in the books). Six engine unit tests on the tree itself
+      (`coa.rs`: a parent whose parent is gone drawn at the top, a ledger whose group is gone left
+      out, a looping parent chain not running away, own figures kept apart from rolled-up ones),
+      nine engine tests against real vouchers (`tests/chart_of_accounts.rs`: the standard
+      twenty-one groups on a new company, roll-up, the trial-balance equality, `as on`, a cancelled
+      bill, alphabetical ledgers, per-company isolation, a child group the shop made), and six on
+      the screen's lines (`coaview.rs`). The screen folds a group with `+` / `-`, keeps the folded
+      group's figure visible, indents by depth, and every ledger row is a door: it opens that
+      account's statement on the reports screen through the same `drill::Target` m68 built, with the
+      chart left in the trail so **Back** returns. No engine figure changed, and no schema change.
 - [ ] **One Import / Export hub** (m73).
 - [ ] **Voucher clarification** (m74).
 - [ ] **Exception reports** (m75).

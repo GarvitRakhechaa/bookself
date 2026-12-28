@@ -55,6 +55,11 @@ pub mod reportview;
 #[cfg(feature = "gui")]
 pub mod editlogview;
 
+/// The chart of accounts on screen: the tree of groups, the ledgers under them, and one
+/// figure each. A ledger row opens its statement on the reports screen.
+#[cfg(feature = "gui")]
+pub mod coaview;
+
 /// Backup, restore and "check my books": the safety net behind the books file.
 #[cfg(feature = "gui")]
 pub mod safety;

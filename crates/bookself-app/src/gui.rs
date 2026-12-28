@@ -7,8 +7,10 @@
 
 use crate::bank::Bank;
 use crate::books;
+use crate::coaview::ChartView;
 use crate::diagnostics;
 use crate::documents::{DocRequest, Documents};
+use crate::drill::Target;
 use crate::editlogview::EditLogView;
 use crate::entry::{Entry, Kind};
 use crate::fonts;
@@ -62,6 +64,9 @@ enum Screen {
     Dashboard,
     /// The trial balance and the ledger list: what the books say.
     Books,
+    /// The chart of accounts: the tree of groups with their ledgers, which is where a
+    /// shopkeeper checks what is filed under what.
+    Chart,
     /// The voucher form: what you are about to put in them.
     Entry,
     /// The voucher list: what is already in them, and the cancel box.
@@ -125,6 +130,7 @@ struct Books {
     entry: Entry,
     vouchers: Vouchers,
     reports: ReportView,
+    chart: ChartView,
     returns: Returns,
     bank: Bank,
     safety: Safety,
@@ -166,6 +172,7 @@ impl Books {
             entry: Entry::new(),
             vouchers: Vouchers::new(),
             reports: ReportView::new(),
+            chart: ChartView::new(),
             returns: Returns::new(),
             bank: Bank::new(),
             safety: Safety::new(),
@@ -213,6 +220,7 @@ impl Books {
         };
         self.entry.sync_date(&company);
         self.vouchers.invalidate();
+        self.chart.invalidate();
         self.items.invalidate();
         self.documents.invalidate();
         self.shop.invalidate();
@@ -377,6 +385,13 @@ impl Books {
                 .clicked()
             {
                 self.screen = Screen::Books;
+            }
+            if ui
+                .selectable_label(self.screen == Screen::Chart, lang.t(Key::NavChart))
+                .clicked()
+            {
+                self.screen = Screen::Chart;
+                self.chart.invalidate();
             }
             if ui
                 .selectable_label(self.screen == Screen::Masters, lang.t(Key::NavLedgers))
@@ -1084,6 +1099,19 @@ impl eframe::App for Books {
                     }
                     ui.add_space(8.0);
                     self.add_ledger_form(ui);
+                }
+                Screen::Chart => {
+                    let clicked = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => self.chart.ui(ui, conn, &company, self.lang),
+                        _ => None,
+                    };
+                    // A ledger on the chart is a door: it opens its own account on the
+                    // reports screen, which keeps the window it is read over and can walk
+                    // back from there.
+                    if let Some(Target::Ledger(ledger)) = clicked {
+                        self.reports.open_ledger(&ledger);
+                        self.screen = Screen::Reports;
+                    }
                 }
             }
         });

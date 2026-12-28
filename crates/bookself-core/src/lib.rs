@@ -36,12 +36,14 @@ pub mod bill;
 /// dependency -- see `docs/bill-scope.md`).
 pub mod bill_html;
 pub mod chart;
+/// The chart of accounts: the group tree with each group's balance -- the screen behind m72.
+pub mod coa;
 pub mod company;
 pub mod dates;
 pub mod db;
+pub mod document_html;
 /// The edit log: what changed, when, and by what -- the audit trail behind m71.
 pub mod editlog;
-pub mod document_html;
 pub mod error;
 pub mod export;
 pub mod fx;
