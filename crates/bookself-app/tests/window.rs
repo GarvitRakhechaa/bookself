@@ -18,18 +18,21 @@
 //! * **The Hindi switch.** The window refuses Hindi when it borrowed no Devanagari font
 //!   (`MsgLanguageNeedsFont`), so testing it here would test the machine, not the app.
 //!
-//! The next test, and why it is last:
+//! What is deliberately not tested yet, and why:
 //!
-//! a receipt typed into the form is in the books (`voucher::count` on the same file). It waits
-//! because the form's fields are `text_edit_singleline` with their label beside them in a grid:
-//! they carry no accessibility name of their own, so a test has to reach them by draw order.
-//! Naming them is a small window change in its own right, worth doing *before* this test rather
-//! than after it.
+//! * **Any field of a form is reached by draw order** (`type_into` below), not by name, because
+//!   these fields are `text_edit_singleline` with their label beside them in a grid: the label
+//!   is a separate widget, so the field itself has no accessibility name. That is a real defect
+//!   for anybody using a screen reader -- "text field", three times, with nothing to tell them
+//!   apart -- and naming them (`Response::labelled_by`) is the next patch. Once they have names
+//!   the tests here can ask for a field by what it is instead of by where it is.
 //!
 //! Run them with `cargo test -p bookself-app --features kittest --test window`.
 
 use bookself_app::gui::Books;
 use bookself_app::i18n::{Key, Lang};
+use bookself_core::chart::GROUP_DEBTORS;
+use bookself_core::ledger::{self, NewLedger};
 use bookself_core::users::{self, Role};
 use bookself_core::voucher::{self, JournalInput};
 use bookself_core::{company, db, CompanyOptions};
@@ -74,8 +77,18 @@ fn books_with_an_owner(path: &Path, name: &str, pin: &str) -> Connection {
 }
 
 /// The window on that file, its first frame drawn.
+///
+/// It is opened at a shop's size rather than the harness's default 800x600, for two reasons
+/// that are both the app's own: the nav bar draws every screen *and* every voucher kind in one
+/// row, so on a small window the last tabs -- Receipt among them -- are laid out past the right
+/// edge. A widget out there still has a node in the accessibility tree, so a query finds it,
+/// but the press lands on nothing, and the test fails somewhere else entirely with a message
+/// about a screen that never opened. Wide enough for the bar is enough: 2560 is past the
+/// longest row this window draws, and a shop's own screen (1366 and up) is past it too.
 fn window(path: &Path) -> Harness<'static, Books> {
-    let mut harness = Harness::new_eframe(|_cc| Books::open(path.to_path_buf(), None));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(2560.0, 1440.0))
+        .build_eframe(|_cc| Books::open(path.to_path_buf(), None));
     harness.run();
     harness
 }
@@ -121,6 +134,27 @@ fn open_by_name(harness: &mut Harness<'static, Books>, name: &str) {
     harness.event(egui::Event::Text(name.to_string()));
     harness.run();
     harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
+/// Type into the `index`-th text field of the screen, counting in the order the form draws
+/// them.
+///
+/// A field that already holds something -- the date, filled in from the company -- is replaced
+/// rather than appended to, which is why every field is selected first: the same three steps
+/// work whether it was empty or not.
+fn type_into(harness: &mut Harness<'static, Books>, index: usize, typed: &str) {
+    {
+        let field = harness
+            .get_all_by_role(egui::accesskit::Role::TextInput)
+            .nth(index)
+            .unwrap_or_else(|| panic!("the screen draws no text field {index}"));
+        field.click();
+    }
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness.event(egui::Event::Text(typed.to_string()));
     harness.run();
 }
 
@@ -473,5 +507,77 @@ fn a_ledger_on_the_trial_balance_opens_its_account_and_back_returns() {
     assert!(
         !shown(&harness, text(Key::ActionBack)),
         "the trail is empty again, so there is no second way back"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The work of the shop.
+// ---------------------------------------------------------------------------------------------
+
+/// A receipt typed into the form is in the books.
+///
+/// The claim is deliberately made on the file, not on the screen: what a shopkeeper needs is
+/// that the money he entered is in his books, and the window saying "posted" is only how he
+/// finds out. So this reads `voucher::count` on the same file the window wrote, through a
+/// second connection, and checks that the window *also* said so.
+///
+/// The date is typed rather than left as the form fills it in. The form fills it with today,
+/// and a test that depends on today would start failing on the first day of the next financial
+/// year -- a test that quietly rots is worse than no test.
+#[test]
+fn a_receipt_typed_into_the_form_is_in_the_books() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = path_in(&dir);
+    let conn = books_with_an_owner(&path, "Garvit", "1234");
+    let books = company::get_single(&conn).expect("the company");
+
+    // A receipt is money that came from a debtor, so the form's first picker only offers
+    // Sundry Debtors -- the ledger has to exist before the form can be filled in at all.
+    ledger::create(
+        &conn,
+        books.id,
+        &NewLedger::new("Ram Traders", GROUP_DEBTORS),
+    )
+    .expect("a debtor to receive from");
+
+    let mut harness = window(&path);
+    sign_in(&mut harness, "1234");
+
+    // The Receipt tab is a pressable label in the nav bar: pressing it opens the entry screen
+    // and sets the kind in one go, which is what a shopkeeper does.
+    harness.get_by_label(text(Key::NavReceipt)).click();
+    harness.run();
+    // The preview heading is drawn by the entry screen and by nothing else, so it says the
+    // press did open it -- and if it did not, the message says which screen is still showing.
+    assert!(
+        shown(&harness, text(Key::HeadingPreview)),
+        "pressing the Receipt tab must open the entry screen (still on the dashboard: {}; \
+         Received from on screen: {}; Narration on screen: {})",
+        shown(&harness, text(Key::NavDashboard)),
+        shown(&harness, text(Key::FieldFrom)),
+        shown(&harness, text(Key::FieldNarration)),
+    );
+
+    // In the order the form draws them: the date, the two ledgers, the amount. The narration
+    // is left alone: a receipt is understood without one.
+    type_into(&mut harness, 0, "2026-04-15");
+    type_into(&mut harness, 1, "Ram Traders");
+    type_into(&mut harness, 2, "Cash");
+    type_into(&mut harness, 3, "5000");
+
+    harness.get_by_label(text(Key::ActionPost)).click();
+    harness.run();
+
+    assert!(
+        harness
+            .query_all_by_label_contains(text(Key::MsgVoucherPosted))
+            .next()
+            .is_some(),
+        "the form must say that it posted, and which voucher it posted"
+    );
+    assert_eq!(
+        voucher::count(&conn, books.id).expect("count the vouchers"),
+        1,
+        "one receipt, in the file, put there by pressing a button in the window"
     );
 }
