@@ -152,9 +152,11 @@ impl Shop {
             save = true;
         }
 
-        if save && !role.may(Need::Settings) {
+        let blocked = save && !role.may(Need::Settings);
+        if blocked {
             self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
-        } else if save {
+        }
+        if save && !blocked {
             match company::update_bill_details(conn, firm.id, &self.details()) {
                 Ok(saved) => {
                     // The engine trims and may blank a field: show what it kept, so the

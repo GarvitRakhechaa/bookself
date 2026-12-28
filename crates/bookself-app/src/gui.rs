@@ -1578,15 +1578,15 @@ impl Books {
             ui.weak(self.path.display().to_string());
         }
 
-        if signing_in {
-            if let Some(user) = self.session.clone() {
-                self.status = format!(
-                    "{} {} ({})",
-                    lang.t(Key::MsgSignedIn),
-                    user.name,
-                    lang.role(user.role)
-                );
-            }
+        // The session is read back rather than trusted to the button, so the status line
+        // names the person the engine actually signed in.
+        if let Some(user) = self.session.clone().filter(|_| signing_in) {
+            self.status = format!(
+                "{} {} ({})",
+                lang.t(Key::MsgSignedIn),
+                user.name,
+                lang.role(user.role)
+            );
             self.login.pin.clear();
             self.login.confirm.clear();
             self.login.outcome = None;
@@ -1635,11 +1635,13 @@ impl Books {
                 }
                 if self.people.rows.is_empty() {
                     self.people.rows = users::list(conn).unwrap_or_default();
-                    if self.people.selected.trim().is_empty() {
-                        if let Some(first) = self.people.rows.first() {
-                            self.people.selected = first.name.clone();
-                        }
-                    }
+                }
+                // The chooser opens on somebody: the first person on the list, unless one is
+                // already chosen.
+                let nobody_chosen = self.people.selected.trim().is_empty();
+                let first = self.people.rows.first().map(|person| person.name.clone());
+                if nobody_chosen {
+                    self.people.selected = first.unwrap_or_default();
                 }
                 let rows = self.people.rows.clone();
                 let selected = rows

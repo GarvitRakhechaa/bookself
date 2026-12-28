@@ -392,22 +392,25 @@ impl Exchange {
             }
         }
 
-        if import && !role.may(Need::Import) {
+        // A refusal is said where a failed import would be, and the work below is skipped.
+        let blocked = import && !role.may(Need::Import);
+        if blocked {
             self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
-        } else if import {
-            if let Some((path, _)) = self.checked.clone() {
-                self.outcome = Some(match import_path(conn, company, &path, lang) {
-                    Ok(text) => {
-                        changed = true;
-                        text
-                    }
-                    Err(error) => error,
-                });
-                // That file has been read into the books: the check is spent, and the list
-                // may well have grown.
-                self.checked = None;
-                self.files = files();
-            }
+        }
+        // The file is read only when the button was pressed and the person may import it.
+        let wanted = self.checked.clone().filter(|_| import && !blocked);
+        if let Some((path, _)) = wanted {
+            self.outcome = Some(match import_path(conn, company, &path, lang) {
+                Ok(text) => {
+                    changed = true;
+                    text
+                }
+                Err(error) => error,
+            });
+            // That file has been read into the books: the check is spent, and the list
+            // may well have grown.
+            self.checked = None;
+            self.files = files();
         }
 
         if let Some(outcome) = self.outcome.as_deref() {

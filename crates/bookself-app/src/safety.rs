@@ -178,11 +178,9 @@ impl Safety {
         // Taking a copy is harmless; putting one back over the books is the owner's call, and
         // so is taking one: the button that copies the file is the same button a restore
         // starts from, and a person who may not restore has no business copying either.
-        if back_up || restore {
-            if !role.may(Need::Backup) {
-                self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
-                return None;
-            }
+        if (back_up || restore) && !role.may(Need::Backup) {
+            self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
+            return None;
         }
         if back_up {
             let keep = self.keep_count();
