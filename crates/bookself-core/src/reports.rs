@@ -14,7 +14,7 @@ use crate::dates;
 use crate::error::{BookselfError, Result};
 use crate::items;
 use crate::ledger;
-use crate::models::{Company, Item, LedgerBalance, Side, Voucher};
+use crate::models::{Company, Item, LedgerBalance, Side, Voucher, VoucherType};
 use crate::stock::{self, Stepper};
 use crate::voucher::{self, VoucherFilter};
 use rusqlite::{params, Connection};
@@ -1598,4 +1598,220 @@ fn before_start(date: &str, start: Option<&str>) -> bool {
 /// True when `date` is after a period that ends on `end`.
 fn after_end(date: &str, end: Option<&str>) -> bool {
     end.is_some_and(|end| date > end)
+}
+
+// ---------------------------------------------------------------------------
+// the registers: one kind of voucher, one list, one total (m77)
+// ---------------------------------------------------------------------------
+//
+// A register is the day book narrowed to one kind of paper: every sale in the month, every
+// payment, every journal. It is the first thing a shop prints when the accountant asks "what
+// did you sell in November", and until now the answer was the vouchers screen with a filter
+// set by hand and no total at the foot.
+//
+// So: one function, one shape, eight registers -- the eight money vouchers. The three
+// documents are not among them: an order is not money and has its own screen.
+
+/// One line of a register: one voucher, as the register writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegisterRow {
+    pub date: String,
+    pub number: String,
+    /// Who or what the paper is about. A bill's party where the voucher has one (the debtor
+    /// for a sale, the creditor for a purchase, the addressed party for a document), and
+    /// otherwise the two sides of an account-to-account voucher: `Rent / Cash`.
+    pub particulars: String,
+    pub narration: String,
+    /// Rupees: the voucher's own total, which is the sum of its debits.
+    pub amount: i64,
+    /// A cancelled voucher stays on the register -- on paper it is struck through, not torn
+    /// out -- and its money is out of the total.
+    pub cancelled: bool,
+}
+
+/// One register: a window, and every voucher of one kind in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Register {
+    pub voucher_type: VoucherType,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub rows: Vec<RegisterRow>,
+    /// The total of the vouchers that still stand.
+    pub total: i64,
+    /// How many rows are cancelled: `rows.len() - live` without counting twice.
+    pub cancelled_count: usize,
+}
+
+impl Register {
+    /// How many lines the register has, cancelled ones included.
+    pub fn count(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Is there nothing in the window?
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// How many lines still stand.
+    pub fn live(&self) -> usize {
+        self.rows.len() - self.cancelled_count
+    }
+
+    /// The name a file and a heading both use: `sale_register`.
+    pub fn name(&self) -> &'static str {
+        register_name(self.voucher_type)
+    }
+}
+
+/// The register's own name, keyed by the kind of voucher it holds.
+///
+/// It is the voucher kind with `_register` on the end (`sale` -> `sale_register`), written out
+/// in full rather than formatted so the value is `&'static str`: a file name, a JSON `kind` and
+/// an i18n key all need the same string without allocating it every frame.
+pub fn register_name(kind: VoucherType) -> &'static str {
+    match kind {
+        VoucherType::Sale => "sale_register",
+        VoucherType::Purchase => "purchase_register",
+        VoucherType::Payment => "payment_register",
+        VoucherType::Receipt => "receipt_register",
+        VoucherType::Contra => "contra_register",
+        VoucherType::Journal => "journal_register",
+        VoucherType::CreditNote => "credit_note_register",
+        VoucherType::DebitNote => "debit_note_register",
+        // The documents are not money and have no register: the callers that ask are told so
+        // by `register` itself, and this name is what a caller that did not ask gets.
+        VoucherType::PurchaseOrder | VoucherType::SalesOrder | VoucherType::DeliveryChallan => {
+            "document_register"
+        }
+    }
+}
+
+/// Every voucher kind that has a register, in the order the voucher screens list them.
+pub const REGISTER_KINDS: [VoucherType; 8] = [
+    VoucherType::Sale,
+    VoucherType::Purchase,
+    VoucherType::Payment,
+    VoucherType::Receipt,
+    VoucherType::Contra,
+    VoucherType::Journal,
+    VoucherType::CreditNote,
+    VoucherType::DebitNote,
+];
+
+/// One register, over one window.
+///
+/// A blank date is "not given", the engine's habit everywhere: a register with no window is
+/// every voucher of its kind. Only the eight money vouchers have a register -- a document is
+/// asked for by name and refused rather than answered with an empty list.
+pub fn register(
+    conn: &Connection,
+    company_id: i64,
+    kind: VoucherType,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<Register> {
+    if !kind.posts_ledger() {
+        return Err(BookselfError::validation(format!(
+            "{} is a document, not a money voucher: it has a register of its own on the documents screen",
+            kind.as_str().replace('_', " ")
+        )));
+    }
+    let from = given_date(from)?;
+    let to = given_date(to)?;
+    let vouchers = voucher::list(
+        conn,
+        company_id,
+        &VoucherFilter {
+            kind: Some(kind),
+            date_from: from.as_deref(),
+            date_to: to.as_deref(),
+            limit: None,
+            // The register is where a cancelled voucher is still visible: struck through, and
+            // out of the total.
+            include_cancelled: true,
+        },
+    )?;
+
+    let mut register = Register {
+        voucher_type: kind,
+        from,
+        to,
+        rows: Vec::new(),
+        total: 0,
+        cancelled_count: 0,
+    };
+    for voucher in &vouchers {
+        let cancelled = voucher.is_cancelled();
+        let amount = voucher.total();
+        if cancelled {
+            register.cancelled_count += 1;
+        } else {
+            register.total += amount;
+        }
+        register.rows.push(RegisterRow {
+            date: voucher.date.clone(),
+            number: voucher.number.clone(),
+            particulars: particulars_of(conn, voucher)?,
+            narration: voucher.narration.clone(),
+            amount,
+            cancelled,
+        });
+    }
+    Ok(register)
+}
+
+/// A date the caller gave, or `None` when it gave nothing: a blank box is not the year zero.
+fn given_date(value: Option<&str>) -> Result<Option<String>> {
+    match value {
+        Some(text) if !text.trim().is_empty() => Ok(Some(dates::validate(text)?)),
+        _ => Ok(None),
+    }
+}
+
+/// Who or what a voucher is about, in the words a register line can carry.
+fn particulars_of(conn: &Connection, voucher: &Voucher) -> Result<String> {
+    // A document carries the party it is addressed to.
+    if let Some(party) = voucher
+        .party
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        return Ok(party.to_string());
+    }
+
+    // A bill's party: the debtor it was billed to, or the creditor it was billed by.
+    let kind = voucher.voucher_type;
+    if matches!(
+        kind,
+        VoucherType::Sale
+            | VoucherType::Purchase
+            | VoucherType::CreditNote
+            | VoucherType::DebitNote
+    ) {
+        let group = if matches!(kind, VoucherType::Sale | VoucherType::CreditNote) {
+            crate::chart::GROUP_DEBTORS
+        } else {
+            crate::chart::GROUP_CREDITORS
+        };
+        if let Ok(party) = crate::bill::party_of(conn, voucher, group) {
+            return Ok(party.name);
+        }
+    }
+
+    // Account to account: the two sides, in the order the voucher wrote them.
+    let mut debits: Vec<&str> = Vec::new();
+    let mut credits: Vec<&str> = Vec::new();
+    for entry in &voucher.entries {
+        if entry.side == Side::Debit {
+            debits.push(entry.ledger_name.as_str());
+        } else {
+            credits.push(entry.ledger_name.as_str());
+        }
+    }
+    if debits.is_empty() && credits.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!("{} / {}", debits.join(", "), credits.join(", ")))
 }

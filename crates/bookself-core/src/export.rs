@@ -12,7 +12,7 @@
 
 use crate::error::{BookselfError, Result};
 use crate::items;
-use crate::models::{Company, LedgerBalance, Side, Voucher};
+use crate::models::{Company, LedgerBalance, Side, Voucher, VoucherType};
 use crate::money;
 use crate::reports::{
     self, side_label, BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement,
@@ -40,6 +40,8 @@ pub enum Report {
     StockSummary(StockSummary),
     ItemLedger(ItemLedger),
     Outstanding(crate::reports::Outstanding),
+    /// One of the eight registers: the same shape for all of them, named by the kind it holds.
+    Register(crate::reports::Register),
 }
 
 impl Report {
@@ -59,6 +61,7 @@ impl Report {
             Self::StockSummary(_) => "stock_summary",
             Self::ItemLedger(_) => "item_ledger",
             Self::Outstanding(_) => "outstanding",
+            Self::Register(register) => register.name(),
         }
     }
 
@@ -77,6 +80,7 @@ impl Report {
             Self::StockSummary(summary) => stock_summary_csv(summary),
             Self::ItemLedger(ledger) => item_ledger_csv(ledger),
             Self::Outstanding(outstanding) => outstanding_csv(outstanding),
+            Self::Register(register) => register_csv(register),
         }
     }
 
@@ -100,6 +104,7 @@ impl Report {
             Self::StockSummary(summary) => serde_json::to_value(summary),
             Self::ItemLedger(ledger) => serde_json::to_value(ledger),
             Self::Outstanding(outstanding) => serde_json::to_value(outstanding),
+            Self::Register(register) => serde_json::to_value(register),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -564,6 +569,37 @@ fn funds_flow_csv(flow: &FundsFlow) -> String {
     out
 }
 
+/// One register as CSV: a header, then a line per voucher, then the total.
+///
+/// The cancelled rows are here, marked, and they are not in the total -- the same rule the
+/// screen reads out.
+fn register_csv(register: &crate::reports::Register) -> String {
+    let mut out = row(&[
+        "Date",
+        "Voucher",
+        "Particulars",
+        "Narration",
+        "Amount",
+        "Status",
+    ]);
+    for line in &register.rows {
+        let amount = money::format_plain(line.amount);
+        out.push_str(&row(&[
+            &line.date,
+            &line.number,
+            &line.particulars,
+            &line.narration,
+            &amount,
+            if line.cancelled { "cancelled" } else { "live" },
+        ]));
+    }
+    // The foot: the same figure the screen shows, and how many lines made it.
+    let total = money::format_plain(register.total);
+    let counted = format!("{} live of {}", register.live(), register.count());
+    out.push_str(&row(&["Total", "", &counted, "", &total, ""]));
+    out
+}
+
 /// A ledger balance as `(Dr|Cr, amount)`, for callers that want the same convention
 /// the on-screen reports use.
 pub fn net_side(balance: &LedgerBalance) -> (&'static str, i64) {
@@ -589,11 +625,20 @@ pub enum ReportKind {
     StockSummary,
     ItemLedger,
     Outstanding,
+    // The eight registers (m77): one kind of voucher, one list, one total.
+    RegisterSale,
+    RegisterPurchase,
+    RegisterPayment,
+    RegisterReceipt,
+    RegisterContra,
+    RegisterJournal,
+    RegisterCreditNote,
+    RegisterDebitNote,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 12] = [
+    pub const ALL: [ReportKind; 20] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -606,7 +651,42 @@ impl ReportKind {
         ReportKind::StockSummary,
         ReportKind::ItemLedger,
         ReportKind::Outstanding,
+        ReportKind::RegisterSale,
+        ReportKind::RegisterPurchase,
+        ReportKind::RegisterPayment,
+        ReportKind::RegisterReceipt,
+        ReportKind::RegisterContra,
+        ReportKind::RegisterJournal,
+        ReportKind::RegisterCreditNote,
+        ReportKind::RegisterDebitNote,
     ];
+
+    /// The eight registers, on their own: what a register screen or a menu wants.
+    pub const REGISTERS: [ReportKind; 8] = [
+        ReportKind::RegisterSale,
+        ReportKind::RegisterPurchase,
+        ReportKind::RegisterPayment,
+        ReportKind::RegisterReceipt,
+        ReportKind::RegisterContra,
+        ReportKind::RegisterJournal,
+        ReportKind::RegisterCreditNote,
+        ReportKind::RegisterDebitNote,
+    ];
+
+    /// The kind of voucher this report is a register of, or `None` when it is not a register.
+    pub fn register(self) -> Option<VoucherType> {
+        match self {
+            Self::RegisterSale => Some(VoucherType::Sale),
+            Self::RegisterPurchase => Some(VoucherType::Purchase),
+            Self::RegisterPayment => Some(VoucherType::Payment),
+            Self::RegisterReceipt => Some(VoucherType::Receipt),
+            Self::RegisterContra => Some(VoucherType::Contra),
+            Self::RegisterJournal => Some(VoucherType::Journal),
+            Self::RegisterCreditNote => Some(VoucherType::CreditNote),
+            Self::RegisterDebitNote => Some(VoucherType::DebitNote),
+            _ => None,
+        }
+    }
 
     /// Stable identifier: the same string [`Report::kind`] produces, and the same one
     /// the i18n table labels.
@@ -624,6 +704,14 @@ impl ReportKind {
             Self::StockSummary => "stock_summary",
             Self::ItemLedger => "item_ledger",
             Self::Outstanding => "outstanding",
+            Self::RegisterSale => "sale_register",
+            Self::RegisterPurchase => "purchase_register",
+            Self::RegisterPayment => "payment_register",
+            Self::RegisterReceipt => "receipt_register",
+            Self::RegisterContra => "contra_register",
+            Self::RegisterJournal => "journal_register",
+            Self::RegisterCreditNote => "credit_note_register",
+            Self::RegisterDebitNote => "debit_note_register",
         }
     }
 
@@ -745,6 +833,24 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
                 conn,
                 company.id,
                 item,
+                request.date_from,
+                request.date_to,
+            )?))
+        }
+        // The eight registers are one report with eight names, so they are one arm here: ask
+        // the kind which voucher it holds instead of writing eight arms that differ in a word.
+        // Every kind that is not a register is named above, which is why this is the last arm.
+        report_kind => {
+            let Some(kind) = report_kind.register() else {
+                return Err(BookselfError::validation(format!(
+                    "{} has no report of its own",
+                    report_kind.name()
+                )));
+            };
+            Ok(Report::Register(reports::register(
+                conn,
+                company.id,
+                kind,
                 request.date_from,
                 request.date_to,
             )?))

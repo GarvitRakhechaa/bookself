@@ -565,6 +565,15 @@ strings! {
     HeadingGoTo => "Go to",
     HintGoTo => "Type a screen's name",
     MsgGoToNothing => "No screen by that name.",
+    ReportRegisterSale => "Sales register",
+    ReportRegisterPurchase => "Purchase register",
+    ReportRegisterPayment => "Payment register",
+    ReportRegisterReceipt => "Receipt register",
+    ReportRegisterContra => "Contra register",
+    ReportRegisterJournal => "Journal register",
+    ReportRegisterCreditNote => "Credit note register",
+    ReportRegisterDebitNote => "Debit note register",
+    ColumnParticulars => "Particulars",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1037,6 +1046,15 @@ hindi! {
     HeadingGoTo => "कहाँ जाएँ",
     HintGoTo => "स्क्रीन का नाम लिखिए",
     MsgGoToNothing => "इस नाम की कोई स्क्रीन नहीं।",
+    ReportRegisterSale => "बिक्री रजिस्टर",
+    ReportRegisterPurchase => "खरीद रजिस्टर",
+    ReportRegisterPayment => "भुगतान रजिस्टर",
+    ReportRegisterReceipt => "प्राप्ति रजिस्टर",
+    ReportRegisterContra => "कॉन्ट्रा रजिस्टर",
+    ReportRegisterJournal => "जर्नल रजिस्टर",
+    ReportRegisterCreditNote => "क्रेडिट नोट रजिस्टर",
+    ReportRegisterDebitNote => "डेबिट नोट रजिस्टर",
+    ColumnParticulars => "विवरण",
 }
 
 impl Lang {
@@ -1066,6 +1084,15 @@ pub const REPORT_KINDS: &[&str] = &[
     "stock_summary",
     "item_ledger",
     "outstanding",
+    // The eight registers (m77).
+    "sale_register",
+    "purchase_register",
+    "payment_register",
+    "receipt_register",
+    "contra_register",
+    "journal_register",
+    "credit_note_register",
+    "debit_note_register",
 ];
 
 impl Lang {
@@ -1182,6 +1209,36 @@ impl Lang {
                     format!("{total} में से {failed} जाँच फेल")
                 }
             }
+        }
+    }
+
+    /// \"3 vouchers; 1 cancelled and out of the total\".
+    pub fn register_line(self, lines: usize, cancelled: usize) -> String {
+        match self {
+            Lang::En => {
+                if cancelled == 0 {
+                    format!("{lines} voucher(s), all of them in the total")
+                } else {
+                    format!("{lines} voucher(s); {cancelled} cancelled and out of the total")
+                }
+            }
+            Lang::Hi => {
+                if cancelled == 0 {
+                    format!("{lines} वाउचर, सब जोड़ में")
+                } else {
+                    format!("{lines} वाउचर; {cancelled} रद्द और जोड़ से बाहर")
+                }
+            }
+        }
+    }
+
+    /// The window a register was read over, as it goes above the table.
+    pub fn register_window(self, from: &str, to: &str) -> String {
+        let from = if from.trim().is_empty() { "..." } else { from };
+        let to = if to.trim().is_empty() { "..." } else { to };
+        match self {
+            Lang::En => format!("{from} to {to}"),
+            Lang::Hi => format!("{from} से {to} तक"),
         }
     }
 
@@ -1333,6 +1390,14 @@ impl Lang {
             "stock_summary" => self.t(Key::ReportStockSummary),
             "item_ledger" => self.t(Key::ReportItemLedger),
             "outstanding" => self.t(Key::ReportOutstanding),
+            "sale_register" => self.t(Key::ReportRegisterSale),
+            "purchase_register" => self.t(Key::ReportRegisterPurchase),
+            "payment_register" => self.t(Key::ReportRegisterPayment),
+            "receipt_register" => self.t(Key::ReportRegisterReceipt),
+            "contra_register" => self.t(Key::ReportRegisterContra),
+            "journal_register" => self.t(Key::ReportRegisterJournal),
+            "credit_note_register" => self.t(Key::ReportRegisterCreditNote),
+            "debit_note_register" => self.t(Key::ReportRegisterDebitNote),
             _ => self.t(Key::ReportUnknown),
         }
     }

@@ -8,6 +8,29 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Registers: one per voucher type, and a report like any other.** The voucher list could
+  already filter itself to one kind (Stage A), which answers *what is in the sale book* while the
+  shopkeeper is posting; it does not answer *show me the sale register for Diwali week, and let me
+  write it out*, because a voucher-list filter is not a report: it has no window, no columns, no
+  file, and no way back to a figure. So the eight registers (sale, purchase, payment, receipt,
+  contra, journal, credit note, debit note) are now **report kinds** -- `sale_register` ..
+  `debit_note_register`, the thirteenth to twentieth entries in the picker -- rather than a new
+  screen. Everything the reports screen already does then comes free and cannot drift: the date
+  window, the F12 column chooser, the breadcrumb and **Back**, a press on a line opening the day
+  the voucher was written on, and CSV / JSON with the file named after the register. The engine
+  owns the rules (`reports::register`): **one kind only, oldest first**; the total is the total of
+  the vouchers that still stand, with a **cancelled voucher on the list, struck through and out of
+  the total** -- the register is the one place a void stays visible, and the foot says *"1 live of
+  2"* in words because a struck-through line nobody explains is a line somebody adds up by hand;
+  the **particulars** column is the bill's party where there is a party (the debtor on a sale, the
+  creditor on a purchase) and the two legs where there is not (`Bank / Ram Traders` on a receipt),
+  so no line is an empty column beside a figure; and a blank date box is *no window*, not the year
+  zero. The three documents -- order and challan -- are refused by name rather than answered with
+  an empty list, since their register lives on the documents screen. No schema change. Eight
+  engine tests over one kind at a time, the party and the legs, a cancelled line, the window,
+  empty books, a refused document, a blank and a wrong date, and one that walks the register
+  through the export seam to the CSV and the JSON envelope.
+
 - **The key map, and a way to reach every screen without a mouse.** The chords were scattered --
   `F1` and `Esc` read in the window, `Alt+S` read inside the voucher form -- and the help window
   was a hand-written list of five lines that promised what the code had to remember to implement.

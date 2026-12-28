@@ -25,7 +25,7 @@ use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
     BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement, Outstanding,
-    ProfitAndLoss, RatioUnit, Ratios, StockSummary, TrialBalance,
+    ProfitAndLoss, RatioUnit, Ratios, Register, StockSummary, TrialBalance,
 };
 use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
@@ -556,7 +556,81 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         }
         Report::ItemLedger(ledger) => item_ledger_table(ui, ledger, lang),
         Report::Outstanding(outstanding) => outstanding_table(ui, outstanding, lang),
+        Report::Register(register) => register_table(ui, register, lang),
     }
+}
+
+/// One register: every voucher of one kind in the window, with the total at the foot.
+///
+/// The line is a door onto the day the voucher was written on -- the same press a day book
+/// line makes -- so a figure in a register can always be followed back to the paper.
+///
+/// Cancelled vouchers are on the list and out of the total, and the foot says so in words:
+/// a struck-through line that nobody explains is a line somebody will add up by hand.
+fn register_table(ui: &mut egui::Ui, register: &Register, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report(register.name()));
+        ui.separator();
+        ui.weak(lang.register_window(
+            register.from.as_deref().unwrap_or(""),
+            register.to.as_deref().unwrap_or(""),
+        ));
+    });
+    ui.add_space(4.0);
+
+    if register.is_empty() {
+        ui.label(lang.t(Key::MsgNoVouchers));
+        return None;
+    }
+
+    let mut target = None;
+    egui::Grid::new("report-register")
+        .num_columns(6)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            for heading in [
+                Key::ColumnDate,
+                Key::ColumnVoucher,
+                Key::ColumnParticulars,
+                Key::ColumnNarration,
+                Key::ColumnAmount,
+                Key::ColumnStatus,
+            ] {
+                ui.strong(lang.t(heading));
+            }
+            ui.end_row();
+
+            for row in &register.rows {
+                ui.monospace(row.date.as_str());
+                if ui.selectable_label(false, row.number.as_str()).clicked() {
+                    target = Some(Target::Day(row.date.clone()));
+                }
+                ui.label(row.particulars.as_str());
+                ui.weak(row.narration.as_str());
+                ui.monospace(money::format_amount(row.amount));
+                if row.cancelled {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(176, 42, 24),
+                        lang.t(Key::BadgeCancelled),
+                    );
+                } else {
+                    ui.label("");
+                }
+                ui.end_row();
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.label("");
+            ui.label("");
+            ui.label("");
+            ui.strong(money::format_amount(register.total));
+            ui.label("");
+            ui.end_row();
+        });
+    ui.add_space(2.0);
+    ui.weak(lang.register_line(register.count(), register.cancelled_count));
+    target
 }
 
 /// What is owed, in both directions: one grid per side, with the age of every rupee and the

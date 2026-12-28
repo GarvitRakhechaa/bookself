@@ -16,7 +16,7 @@ Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
-Stage H  [##########]  10 / 13   the shop's own list, in the order it was asked for
+Stage H  [###########] 11 / 13   the shop's own list, in the order it was asked for
 ---------------------------------------------------------------
 OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
@@ -155,7 +155,7 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
 
-## Stage H - the shop's own list, in the order it was asked for (10 / 13)
+## Stage H - the shop's own list, in the order it was asked for (11 / 13)
 
 Three lists were read against the code and put in one place: what has shipped (31 lines), what
 is half-built (7), what is not begun but reachable from here (7), and what needs somebody
@@ -270,7 +270,18 @@ the order they were asked for, not the order they are easy in.
       `ArrowDown` to choose, `Enter` to go, `Esc` to leave -- and a test proves every screen is on
       that list exactly once, since reachable-by-keyboard is the whole point. The digits keep
       their old mapping. Eight app tests.
-- [ ] **Registers: one per voucher type** (m77).
+- [x] **Registers: one per voucher type** (m77). The eight money vouchers get a register each --
+      sale, purchase, payment, receipt, contra, journal, credit note, debit note -- and they are
+      **report kinds**, not a new screen: `sale_register` .. `debit_note_register` are the
+      thirteenth to twentieth entries in the report picker, so the date window, the F12 column
+      chooser, the breadcrumb and Back, a pressed line opening the day the voucher was written on,
+      and CSV / JSON all come from the path m68-m70 built instead of being re-implemented. The
+      engine owns the rules in `reports::register`: one kind only, oldest first; the total is the
+      total of the vouchers that still stand; a **cancelled voucher is on the list, struck through
+      and out of the total**, with the foot saying *"1 live of 2"* in words; **particulars** is the
+      bill's party where there is one and the two legs (`Bank / Ram Traders`) where there is not;
+      a blank date is no window. Orders and challans are refused by name -- their register is the
+      documents screen. Eight engine tests, eight new labels in both languages, no schema change.
 - [ ] **Statistics: what the shop did, counted** (m78).
 - [ ] **Multi-user: local roles, or a server** (m79 -- and a decision first).
 
