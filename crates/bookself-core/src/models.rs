@@ -219,6 +219,13 @@ pub struct Voucher {
     /// The number of the bill that billed this delivery challan, once one has. `None` while the
     /// challan is the document that moves the goods. See [`VoucherType::is_challan`].
     pub billed_as: Option<String>,
+    /// The voucher this one takes back (m81): set on a reversal, and on nothing else.
+    ///
+    /// The pair points one way on purpose -- the reversal knows what it reverses, and the entry
+    /// it takes back is found by asking for it -- so a books file cannot hold a reversal that is
+    /// half linked to two different entries.
+    #[serde(default)]
+    pub reversal_of: Option<i64>,
     /// The currency the bill was **written** in, if it was not written in rupees: `USD`. `None`
     /// on a rupee voucher, which is every voucher unless the shop says otherwise.
     ///
@@ -260,6 +267,11 @@ impl Voucher {
     /// Reason text, or an empty string for a live voucher.
     pub fn cancel_reason_text(&self) -> &str {
         self.cancel_reason.as_deref().unwrap_or("")
+    }
+
+    /// Is this the entry that takes another one back?
+    pub fn is_reversal(&self) -> bool {
+        self.reversal_of.is_some()
     }
 }
 

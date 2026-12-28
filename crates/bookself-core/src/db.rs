@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 13;
+pub const SCHEMA_VERSION: i32 = 14;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -190,6 +190,15 @@ fn migrate(conn: &Connection) -> Result<()> {
             table_exists(conn, "app_user").unwrap_or(false),
             "schema.sql must create `app_user` before migrate runs"
         );
+    }
+
+    // v13 -> v14: the reversing journal (m81). The reversal names the entry it takes back, so
+    // the pair is a link the books hold rather than a sentence somebody has to read twice. A
+    // column cannot arrive from schema.sql on a table that already exists, so it is added here;
+    // every voucher written before this version reads NULL, which is the honest reading --
+    // nothing was reversing anything.
+    if version < 14 {
+        add_column_if_missing(conn, "voucher", "reversal_of", "INTEGER")?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

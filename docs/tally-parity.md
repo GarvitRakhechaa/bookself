@@ -48,7 +48,7 @@ Status key: **have** (works today) · **cheap** (a view over data we already hav
 | Sales Order, Purchase Order, Delivery Challan | **have** (0.9.0) | a document carries goods and a party and **no money**: its own number series (`SO-`,`PO-`,`DC-`), a challan takes the goods off the shelf, one button turns it into the bill, and it prints on the same three papers a bill does |
 | Receipt Note, Rejections In/Out, Stock Journal, Physical Stock, Material In/Out, Job Work In/Out | none | **medium** — the purchase side of the document story, and the stock journal; `docs/order-scope.md` decided not to take them in the first cut |
 | Memorandum | **out of scope** | non-accounting memo entries |
-| Reversing Journal | none | **medium** — a journal with a reversal date |
+| Reversing Journal | none | the **reversing journal**: the entry and its own opposite, the reversal dated the day it is taken back, numbered in its own `RJ-` series, and neither half cancellable on its own | **have** (0.11.0) |
 | GST Purchase / GST Sales | **have** | that is what Sale and Purchase do with a GST rate |
 
 ## Import / Export (your last screenshots)
@@ -77,10 +77,10 @@ can be read against the result. The result, as of **0.9.0**:
   into empty books of the same shop (`docs/vouchers-file-scope.md`).
 - **One Stage F item is still open and stays open until you decide**: AI invoice import
   costs money per page and asks where a shop's bills may be sent (`docs/progress.md`).
-- **One cheap row is still open**: the **reversing journal** (m81). Group vouchers landed in
-  m80 as the `group_vouchers` **report** -- the group and every group under it -- because a
-  "list of things" is a report in this build and not a screen. Everything else in the tables
-  above is built.
+- **Both cheap rows are built.** Group vouchers landed in m80 as the `group_vouchers`
+  **report** -- the group and every group under it -- because a "list of things" is a report in
+  this build and not a screen; the reversing journal landed in m81 as two vouchers with a link
+  between them. Everything else in the tables above is built.
 
 ## What I would build, in this order
 

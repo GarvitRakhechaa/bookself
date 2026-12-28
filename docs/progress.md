@@ -3,9 +3,9 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-28 · **tag:** `v0.10.0`, with `0.11.0` after m81 · **tests:** 602 with
-the window and 563 without (`cargo test` decides: engine 401, core unit 114, app 76 + 10, 1 doc
-test)
+**Last updated:** 2026-12-28 · **tag:** `v0.10.0`, with `0.11.0` after the reversing journal's
+window · **schema:** v14 · **tests:** 611 with the window and 572 without (`cargo test` decides:
+engine 410, core unit 114, app 76 + 10, 1 doc test)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -18,9 +18,9 @@ Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
 Stage H  [#############] 13 / 13   the shop's own list, in the order it was asked for
-Stage I  [#.........]  1 / 2    the last two rows of the Tally list
+Stage I  [##........]  2 / 2    the last two rows of the Tally list
 ---------------------------------------------------------------
-OVERALL  33 / 34 milestones   97%      then F3b (orders and challans): complete
+OVERALL  34 / 34 milestones  100%      then F3b (orders and challans): complete
 ```
 
 ## Phase 0 - the MVP (11 / 11)
@@ -328,10 +328,18 @@ needed a query the engine did not have, the other a rule about dates.
       came from the path m77-m78 built; the cancelled stay on the list and out of the total; a
       document posts no legs and is on no group; and the trial balance's group column is now a
       door. Nine engine tests in `tests/group_vouchers.rs`, three in `drill.rs`. No schema change.
-- [ ] **Reversing journal** (m81). A journal that carries the date it reverses on, its own number
-      series, and the two-legs rule untouched -- then the two open questions: whether the reversal
-      posts itself on its date or is posted by hand, and whether it wants a reason the way a
-      cancel does.
+- [x] **Reversing journal** (m81). An entry that carries the day it is to be taken back on, and
+      the pair is written **at once**: the entry, and its own opposite dated on that day, both live
+      the moment the call returns -- nothing posts itself later, behind the shopkeeper's back. The
+      reversal is numbered in its **own series** (`RJ-0001`), names the entry it takes back
+      (`reversal_of`, schema **v14**, one column), needs a **reason** (kept in its own narration,
+      where every voucher keeps its words), cannot be dated before the entry or outside the
+      financial year, and the two-legs rule is asked of it exactly as it is asked of a journal. The
+      pair is one transaction: a half-written reversal would be worse than a refused one. A reversed
+      entry **cannot be cancelled on its own** -- the pair is the record; cancel the reversal first
+      and the entry stands again. Nine engine tests in `tests/reversing_journal.rs`. The window
+      (a reversal date on the journal form, and "reversal of / reversed by" on the voucher list) is
+      the next patch; the engine is complete without it.
 
 ## Then -- the shop's own list, read against the code
 

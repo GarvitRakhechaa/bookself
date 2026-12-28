@@ -67,6 +67,11 @@ CREATE TABLE IF NOT EXISTS voucher (
     -- The bill that billed this delivery challan. Once it is set, the challan is no longer
     -- the document that moves the goods -- the bill is (docs/order-scope.md, decision 4).
     billed_as       TEXT,
+    -- The voucher this one takes back (m81). A reversing journal writes two entries -- the
+    -- entry, and its own opposite on the day it is to be taken back -- and the pair points one
+    -- way: the reversal names what it reverses. NULL on every voucher that is not a reversal,
+    -- which is every voucher posted before this column existed.
+    reversal_of     INTEGER REFERENCES voucher(id),
     -- A bill written in another currency (docs/forex-scope.md). NULL is a rupee voucher, which
     -- is every voucher unless the shop says otherwise. When it is set, fx_rate_micro is the
     -- rupees one unit was worth, in millionths (83.25 -> 83250000), and fx_total is the bill's

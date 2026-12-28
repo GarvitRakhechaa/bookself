@@ -8,6 +8,29 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Reversing journal: an entry and its own opposite, dated the day it is taken back.** Every other
+  way a wrong entry leaves the books in this app erases it -- a cancellation takes the voucher out
+  of the figures and keeps the row, the notes put a *new* voucher against the old one -- and neither
+  is what an accountant means by a **reversing entry**: the entry stands, the opposite stands beside
+  it, and the books read the pair. `voucher::reversing_journal` posts **both at once, in one
+  transaction** (`RJ-` series, its own numbering), so nothing posts itself later behind the
+  shopkeeper's back when the app happens to be open on some future date -- that was the one open
+  question and this is the answer: the reversal is written when you say so, dated when you say so.
+  The pair is a link the books hold, not a sentence somebody has to read twice: schema **v14** adds
+  `voucher.reversal_of`, and `voucher::reversed_by` reads the pair from the other end. Four rules it
+  reads out loud: the reversal **needs a reason** (kept in its own narration, where every voucher
+  keeps its words -- a cancel reason has a column because a cancellation empties the voucher, while
+  a reversal is a voucher and speaks for itself); it **cannot be dated before the entry**, and like
+  any other voucher it must sit inside the financial year; the **two-legs rule is untouched** (two
+  different ledgers, an amount above zero, both sides equal) and a refusal writes **nothing at all**;
+  and a reversed entry **cannot be cancelled on its own** -- the pair is the record, so the refusal
+  names the way back (*"voucher JRN-0001 is reversed by RJ-0001; cancel that reversal first and the
+  entry stands again"*), and cancelling the reversal frees the entry again. A books file from before
+  opens, gains the column, and reads its old vouchers as "not a reversal". Nine engine tests: the
+  pair and its swapped legs, the two series climbing independently, the trial balance back where it
+  started on the reversal date, the reason, the two date refusals, the three two-legs refusals, the
+  cancel guard both ways, the pair read off the journal register, and the carried-forward file. The
+  window is the next patch; the engine is complete without it.
 - **Group vouchers: every voucher that touched a branch of the chart.** A register answers *what
   is in the sale book*; this answers the other half of the question a shopkeeper asks while he is
   reading the chart -- *what has been written against this group* -- and a group is not an

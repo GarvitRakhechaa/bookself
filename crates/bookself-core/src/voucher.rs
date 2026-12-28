@@ -692,7 +692,7 @@ fn map_entry_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
 fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
     let mut voucher = conn.query_row(
         "SELECT id, voucher_type, number, date, narration, cancelled_at, cancel_reason,
-                party, billed_as, currency, fx_rate_micro, fx_total
+                party, billed_as, reversal_of, currency, fx_rate_micro, fx_total
          FROM voucher WHERE id = ?1",
         [voucher_id],
         |row| {
@@ -707,6 +707,7 @@ fn fetch(conn: &Connection, voucher_id: i64) -> Result<Voucher> {
                 cancel_reason: row.get("cancel_reason")?,
                 party: row.get("party")?,
                 billed_as: row.get("billed_as")?,
+                reversal_of: row.get("reversal_of")?,
                 currency: row.get("currency")?,
                 fx_rate_micro: row.get("fx_rate_micro")?,
                 fx_total: row.get("fx_total")?,
@@ -1827,6 +1828,238 @@ pub fn contra(conn: &Connection, company: &Company, input: &TransferInput<'_>) -
     transfer_with_kind(conn, company, VoucherType::Contra, input)
 }
 
+// ---------------------------------------------------------------------------
+// the reversing journal (m81)
+// ---------------------------------------------------------------------------
+
+/// The series a reversal's number is drawn from: `RJ-0001`.
+///
+/// Its own, so a reversal never takes a journal's number and a journal never takes a reversal's
+/// -- the two are counted in the same table, and one series eating the other's numbers is the
+/// kind of thing a shopkeeper notices a year later, on a printout.
+pub const REVERSAL_PREFIX: &str = "RJ";
+
+/// Input for [`reversing_journal`].
+///
+/// The two legs are the entry's, exactly as [`JournalInput`] takes them; what it adds is the day
+/// the entry is to be taken back on, and why.
+#[derive(Debug, Clone, Default)]
+pub struct ReversingInput<'a> {
+    pub debit: &'a str,
+    pub credit: &'a str,
+    pub amount: i64,
+    pub date: Option<&'a str>,
+    pub narration: &'a str,
+    /// The day the entry is taken back on: the day it was written, or a later one. It is a
+    /// voucher date like any other, so it has to sit inside the financial year.
+    pub reversal_date: &'a str,
+    /// Why it is being taken back. Kept in the reversal's own narration, where every other
+    /// voucher keeps its words: a cancel reason has a column of its own because cancelling
+    /// empties the voucher, while a reversal is a voucher and speaks for itself.
+    pub reason: &'a str,
+    pub number: Option<&'a str>,
+}
+
+/// What [`reversing_journal`] wrote: the entry, and the entry that takes it back.
+///
+/// Two vouchers, not one with a flag, because that is what the books are: a wrong entry is a
+/// voucher somebody can read, and so is the correction. Nothing is deleted and nothing is edited
+/// -- an accountant's habit, and the reason a cancellation keeps its row too.
+#[derive(Debug, Clone)]
+pub struct Reversed {
+    pub original: Voucher,
+    pub reversal: Voucher,
+    pub notes: Vec<String>,
+}
+
+/// Post an entry and its own opposite, dated the day it is to be taken back.
+///
+/// The pair is written in **one transaction**: a half-written reversal would be worse than a
+/// refused one, because the books would then hold a debit with nothing on the other side of the
+/// story. Both vouchers are live the moment the call returns, which is the decision behind this
+/// report -- nothing posts itself later, behind the shopkeeper's back, when the app happens to be
+/// open on that date.
+///
+/// The two-legs rule is not touched: the debit and the credit are two different ledgers, the
+/// amount is greater than zero, and the legs balance -- the journal's rules, asked once of the
+/// entry and once of its reversal.
+pub fn reversing_journal(
+    conn: &Connection,
+    company: &Company,
+    input: &ReversingInput<'_>,
+) -> Result<Reversed> {
+    if input.amount <= 0 {
+        return Err(BookselfError::validation(
+            "amount must be greater than zero",
+        ));
+    }
+    let debit = ledger::get(conn, company.id, input.debit)?;
+    let credit = ledger::get(conn, company.id, input.credit)?;
+    if debit.id == credit.id {
+        return Err(BookselfError::validation(
+            "debit and credit ledgers must be different",
+        ));
+    }
+    let reason = input.reason.trim();
+    if reason.is_empty() {
+        return Err(BookselfError::validation(
+            "a reversal needs a reason — it is what the entry that takes the first one back \
+             keeps, and what a reader a year later asks for",
+        ));
+    }
+
+    let day = match input.date {
+        Some(value) if !value.trim().is_empty() => dates::validate(value)?,
+        _ => dates::today(),
+    };
+    if input.reversal_date.trim().is_empty() {
+        return Err(BookselfError::validation(
+            "pick the day the entry is to be taken back on",
+        ));
+    }
+    let on = dates::validate(input.reversal_date)?;
+    if on < day {
+        return Err(BookselfError::validation(format!(
+            "the reversal date {on} is before the entry it reverses ({day}); an entry can be \
+             taken back on the day it was written or later, never earlier"
+        )));
+    }
+    let (fy_start, fy_end) = fiscal_year_range(company)?;
+    if !dates::within(&on, &fy_start, &fy_end) {
+        return Err(BookselfError::validation(format!(
+            "reversal date {on} is outside the financial year {fy_start}..{fy_end} of {:?}. \
+             The reversal is a voucher of this year, not of the next one.",
+            company.name
+        )));
+    }
+    let number = next_reversal_number(conn, company.id, &fy_start, &fy_end)?;
+
+    let tx = conn.unchecked_transaction()?;
+    let lines = vec![
+        Line {
+            ledger_id: debit.id,
+            side: Side::Debit,
+            amount: input.amount,
+        },
+        Line {
+            ledger_id: credit.id,
+            side: Side::Credit,
+            amount: input.amount,
+        },
+    ];
+    let original = insert_rows(
+        &tx,
+        company,
+        VoucherType::Journal,
+        input.date,
+        input.narration,
+        input.number,
+        &lines,
+        &[],
+        Adjust::NONE,
+        None,
+        Fx::NONE,
+    )?;
+
+    // The same two ledgers, the other way round, on the day it is to be taken back.
+    let back = vec![
+        Line {
+            ledger_id: credit.id,
+            side: Side::Debit,
+            amount: input.amount,
+        },
+        Line {
+            ledger_id: debit.id,
+            side: Side::Credit,
+            amount: input.amount,
+        },
+    ];
+    let narration = format!("Reversal of {}: {reason}", original.number);
+    let reversal = insert_rows(
+        &tx,
+        company,
+        VoucherType::Journal,
+        Some(&on),
+        &narration,
+        Some(number.as_str()),
+        &back,
+        &[],
+        Adjust::NONE,
+        None,
+        Fx::NONE,
+    )?;
+    tx.execute(
+        "UPDATE voucher SET reversal_of = ?1 WHERE id = ?2",
+        params![original.id, reversal.id],
+    )?;
+    tx.commit()?;
+
+    let reversal = fetch(conn, reversal.id)?;
+    let notes = vec![
+        format!("{} posted for {}", original.number, original.date),
+        format!(
+            "{} takes it back on {}: {reason}",
+            reversal.number, reversal.date
+        ),
+    ];
+    Ok(Reversed {
+        original,
+        reversal,
+        notes,
+    })
+}
+
+/// The entry that takes this one back, if there is one: cancelled or not.
+///
+/// It is the pair read from the other end -- the reversal holds the link -- so a caller asks the
+/// books rather than remembering what it posted.
+pub fn reversed_by(conn: &Connection, voucher_id: i64) -> Result<Option<Voucher>> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM voucher WHERE reversal_of = ?1 ORDER BY id LIMIT 1",
+            [voucher_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match found {
+        Some(id) => Ok(Some(fetch(conn, id)?)),
+        None => Ok(None),
+    }
+}
+
+/// The next number in the reversal's own series, inside the financial year: `RJ-0003`.
+///
+/// Only numbers that carry the prefix are counted, which is the whole point of the series: the
+/// journals beside them are numbered `JRN-`, and the two runs climb independently.
+fn next_reversal_number(
+    conn: &Connection,
+    company_id: i64,
+    start: &str,
+    end: &str,
+) -> Result<String> {
+    let mut stmt = conn.prepare(
+        "SELECT number FROM voucher
+         WHERE company_id = ?1 AND voucher_type = ?2 AND date BETWEEN ?3 AND ?4",
+    )?;
+    let rows = stmt.query_map(
+        params![company_id, VoucherType::Journal.as_str(), start, end],
+        |row| row.get::<_, String>(0),
+    )?;
+
+    let series = format!("{REVERSAL_PREFIX}-");
+    let mut highest = 0_i64;
+    for number in rows {
+        let number = number?;
+        let Some(suffix) = number.strip_prefix(series.as_str()) else {
+            continue;
+        };
+        if let Ok(value) = suffix.parse::<i64>() {
+            highest = highest.max(value);
+        }
+    }
+    Ok(format!("{REVERSAL_PREFIX}-{:04}", highest + 1))
+}
+
 /// Two-line adjustment entry.
 pub fn journal(conn: &Connection, company: &Company, input: &JournalInput<'_>) -> Result<Posted> {
     if input.amount <= 0 {
@@ -2213,6 +2446,17 @@ pub fn cancel_at(conn: &Connection, voucher_id: i64, reason: &str, at: &str) -> 
         [voucher_id],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
+
+    // A reversed entry cannot be voided on its own (m81): the pair is the record, and voiding
+    // half of it leaves the books saying something neither the shop nor its accountant can read.
+    // The way back is the reversal itself -- cancel that, and the entry stands again.
+    if let Some(reversal) = reversed_by(conn, voucher_id)?.filter(|row| !row.is_cancelled()) {
+        return Err(BookselfError::validation(format!(
+            "voucher {number} is reversed by {}; cancel that reversal first and the entry \
+             stands again",
+            reversal.number
+        )));
+    }
 
     let changed = conn.execute(
         "UPDATE voucher SET cancelled_at = ?1, cancel_reason = ?2
