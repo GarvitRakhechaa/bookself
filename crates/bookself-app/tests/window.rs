@@ -18,14 +18,13 @@
 //! * **The Hindi switch.** The window refuses Hindi when it borrowed no Devanagari font
 //!   (`MsgLanguageNeedsFont`), so testing it here would test the machine, not the app.
 //!
-//! The next two tests, in the order they are worth writing:
+//! The next test, and why it is last:
 //!
-//! 1. a figure on the trial balance is a door, and Back returns
-//! 2. a receipt typed into the form is in the books (`voucher::count` on the same file) --
-//!    last, because the form's fields are `text_edit_singleline` with their label beside them
-//!    in a grid: they carry no accessibility name of their own, so a test has to reach them by
-//!    draw order. Naming them is a small window change in its own right, worth doing *before*
-//!    this test rather than after it.
+//! a receipt typed into the form is in the books (`voucher::count` on the same file). It waits
+//! because the form's fields are `text_edit_singleline` with their label beside them in a grid:
+//! they carry no accessibility name of their own, so a test has to reach them by draw order.
+//! Naming them is a small window change in its own right, worth doing *before* this test rather
+//! than after it.
 //!
 //! Run them with `cargo test -p bookself-app --features kittest --test window`.
 
@@ -91,6 +90,38 @@ fn window(path: &Path) -> Harness<'static, Books> {
 /// asking.
 fn shown(harness: &Harness<'_, Books>, label: &str) -> bool {
     harness.query_all_by_label(label).next().is_some()
+}
+
+/// Is anything on screen carrying this *value*?
+///
+/// The line under the toolbar on a report names the place in words a picker shows as a
+/// `ComboBox`, and a combo carries its chosen words as a value rather than a label -- so
+/// "which report am I looking at" is a question about values.
+fn shown_as(harness: &Harness<'_, Books>, value: &str) -> bool {
+    harness.query_all_by_value(value).next().is_some()
+}
+
+/// Open a screen by typing its name into the list of screens: Ctrl+K, the name, Enter.
+///
+/// The name comes from [`Key`], never a copy of the English string.
+fn open_by_name(harness: &mut Harness<'static, Books>, name: &str) {
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+    harness.run();
+    // The screen behind the list has no text field of its own, so the box the list draws is
+    // the only one in the tree -- asked for by role and taken as the first, so a screen that
+    // grows a field later breaks nothing here.
+    {
+        let field = harness
+            .get_all_by_role(egui::accesskit::Role::TextInput)
+            .next()
+            .expect("the list's box");
+        field.click();
+    }
+    harness.run();
+    harness.event(egui::Event::Text(name.to_string()));
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
 }
 
 /// Pick a person on the login screen and sign in as them.
@@ -341,20 +372,7 @@ fn the_edit_log_names_who_posted() {
     )
     .expect("one journal, written by the engine");
 
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
-    harness.run();
-    {
-        let field = harness
-            .get_all_by_role(egui::accesskit::Role::TextInput)
-            .next()
-            .expect("the list's box");
-        field.click();
-    }
-    harness.run();
-    harness.event(egui::Event::Text(text(Key::NavEditLog).to_string()));
-    harness.run();
-    harness.key_press(egui::Key::Enter);
-    harness.run();
+    open_by_name(&mut harness, text(Key::NavEditLog));
 
     assert!(
         !shown(&harness, text(Key::HeadingGoTo)),
@@ -371,5 +389,89 @@ fn the_edit_log_names_who_posted() {
     assert!(
         shown(&harness, "Garvit"),
         "the line must carry the name of the person who was signed in when it was written"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// A report is made of doors.
+// ---------------------------------------------------------------------------------------------
+
+/// A ledger's name on the trial balance opens its own account, and Back walks back.
+///
+/// Both halves matter: a report that opens and cannot be left is worse than one that never
+/// opened, because the shopkeeper is then stuck in a screen he did not ask for. The press is
+/// the *name*, not the figure -- a figure is a number and egui draws it as text, while the name
+/// beside it is the thing the window made pressable.
+#[test]
+fn a_ledger_on_the_trial_balance_opens_its_account_and_back_returns() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = path_in(&dir);
+    let conn = books_with_an_owner(&path, "Garvit", "1234");
+    let mut harness = window(&path);
+    sign_in(&mut harness, "1234");
+
+    // One journal is enough for the trial balance to have two ledgers on it, and both are
+    // ledgers every company is opened with.
+    let books = company::get_single(&conn).expect("the company");
+    voucher::journal(
+        &conn,
+        &books,
+        &JournalInput {
+            debit: "Cash",
+            credit: "Capital",
+            amount: 500_000,
+            date: Some("2026-04-01"),
+            narration: "Opening capital",
+            number: None,
+        },
+    )
+    .expect("one journal, written by the engine");
+
+    open_by_name(&mut harness, text(Key::NavReports));
+    assert!(
+        shown(&harness, text(Key::MsgDrillHint)),
+        "the reports screen, and the hint that its rows are doors"
+    );
+    assert!(
+        !shown_as(&harness, text(Key::ReportLedgerStatement)),
+        "the reports screen opens on the trial balance, not on a ledger statement"
+    );
+    assert!(
+        !shown(&harness, text(Key::ActionBack)),
+        "nothing has been walked through yet, so there is nowhere to go back to"
+    );
+
+    {
+        let ledger = harness
+            .get_all_by_label("Cash")
+            .next()
+            .expect("Cash on the trial balance");
+        ledger.click();
+    }
+    harness.run();
+
+    assert!(
+        shown_as(&harness, text(Key::ReportLedgerStatement)),
+        "pressing a ledger's name must open that ledger's own account"
+    );
+    assert!(
+        shown(&harness, text(Key::ActionBack)),
+        "the way back must appear once there is somewhere to go back to"
+    );
+
+    harness.get_by_label(text(Key::ActionBack)).click();
+    harness.run();
+
+    assert!(
+        !shown_as(&harness, text(Key::ReportLedgerStatement)),
+        "Back must leave the ledger statement behind"
+    );
+    assert!(
+        shown(&harness, text(Key::MsgDrillHint)),
+        "and land on the screen the press happened on"
+    );
+    assert!(
+        !shown(&harness, text(Key::ActionBack)),
+        "the trail is empty again, so there is no second way back"
     );
 }
