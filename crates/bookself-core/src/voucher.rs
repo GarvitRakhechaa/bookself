@@ -2219,6 +2219,64 @@ pub fn quote_purchase(
 }
 
 /// The arithmetic behind both quotes.
+/// The preview of a bill written in another currency: the figures the post will actually write.
+///
+/// A quote is worked out in the bill's own money, because that is what the shopkeeper typed.
+/// This converts it the way [`convert_legs`] converts a bill's legs -- every figure at the one
+/// rate, half-up, and the paisa the rounding leaves over folded into the round-off figure --
+/// so the window cannot promise a figure the books will not take. It is the same arithmetic in
+/// two shapes, which is why `tests/forex.rs` holds the two against each other.
+pub fn quote_at_rate(
+    conn: &Connection,
+    quote: GstQuote,
+    currency: &str,
+    rate_micro: i64,
+) -> Result<GstQuote> {
+    let (code, plan) = fx_plan(conn, currency, rate_micro)?;
+    // What the bill says about itself, read before the conversion overwrites the figures.
+    let foreign = fx::foreign(conn, Some(&code), plan.rate_micro(), quote.total);
+    let mut notes = quote.notes;
+
+    let mut converted = GstQuote {
+        gross: plan.convert(quote.gross)?,
+        discount: plan.convert(quote.discount)?,
+        taxable: plan.convert(quote.taxable)?,
+        cgst: plan.convert(quote.cgst)?,
+        sgst: plan.convert(quote.sgst)?,
+        igst: plan.convert(quote.igst)?,
+        round_off: plan.convert(quote.round_off)?,
+        total: plan.convert(quote.total)?,
+        notes: Vec::new(),
+    };
+
+    // The paisa the rounding leaves over, added to the round-off figure exactly as the post
+    // adds it to the round-off leg: the response of a bill that does not add up is Round Off,
+    // never a customer's balance (docs/forex-scope.md, F1).
+    let sum =
+        converted.taxable + converted.cgst + converted.sgst + converted.igst + converted.round_off;
+    let gap = converted.total - sum;
+    converted.round_off += gap;
+
+    if let Some(foreign) = foreign {
+        notes.push(format!(
+            "billed in {} at {}: the figures below are rupees{}",
+            foreign.label(),
+            foreign.rate_text(),
+            if gap == 0 {
+                String::new()
+            } else {
+                format!(
+                    ", with {} the rounding left over on {}",
+                    crate::money::format_paise(gap.abs()),
+                    chart::LEDGER_ROUND_OFF
+                )
+            }
+        ));
+    }
+    converted.notes = notes;
+    Ok(converted)
+}
+
 fn quote(
     company: &Company,
     gross: i64,

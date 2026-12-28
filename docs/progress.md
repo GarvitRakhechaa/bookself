@@ -3,8 +3,8 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-29 · **tag:** `v0.9.0` · **tests:** 397 in the engine and 1 doc
-test after m63 (`cargo test` decides; m64 adds five)
+**Last updated:** 2026-12-29 · **tag:** `v0.9.0` · **tests:** 402 in the engine and 1 doc
+test after m64 (`cargo test` decides; m65 adds three)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -181,7 +181,9 @@ already posts it today, and names the patch when one is still needed.
       Difference ledger, and one named refusal: a foreign bill carries no item lines yet. The
       paper now prints both figures on all three sheets, the day book has a currency column, and a
       test pins the return in rupees at the invoice's rate. m65 puts the currency and the rate on
-      the entry form, and the ledger statement gets the same column.
+      the entry form -- previewed in rupees at the form's own rate, so the window promises what
+      the post writes -- and shows the books' currency on **My shop**. Still open: the ledger
+      statement's column, and item lines on a foreign bill (`m63b`).
 - [x] **Recurring vouchers** -- **done**: schema **v8**, the engine (`recurring::post_due`
       posts through the entry form's own door, nothing posts by itself, a missed month posts
       once), eight engine tests, and the **Recurring** tab that shows the templates, posts

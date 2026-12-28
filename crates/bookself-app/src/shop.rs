@@ -96,6 +96,14 @@ impl Shop {
                 ui.monospace(firm.gstin.as_deref().unwrap_or("-"));
                 ui.end_row();
 
+                // The currency the books are kept in. Not typed here and not offered: every
+                // report, every return and every ratio is in rupees, and a base currency a shop
+                // could change is a way to be wrong on all of them at once (docs/forex-scope.md,
+                // D1). A bill in another currency says so on the bill.
+                ui.strong(lang.t(Key::FieldBooksCurrency));
+                ui.monospace(firm.base_currency.as_str());
+                ui.end_row();
+
                 ui.strong(lang.t(Key::FieldAddress));
                 ui.add(
                     egui::TextEdit::multiline(&mut self.address)

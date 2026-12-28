@@ -18,6 +18,7 @@ use bookself_core::bill_html::{self, Labels};
 use bookself_core::fx::{self, Settlement};
 use bookself_core::gstr1::{self, Period};
 use bookself_core::ledger;
+use bookself_core::models::Side;
 use bookself_core::voucher::{self, PurchaseInput, SaleInput};
 use bookself_core::vouchers::{self, Vouchers};
 use bookself_core::VoucherType;
@@ -483,6 +484,86 @@ fn the_gst_return_is_in_rupees_at_the_invoice_rate() {
     assert_eq!(return_.b2cs[0].rate_bp, 1800);
     gstr1::check_against_books(&f.conn, &f.company, &return_)
         .expect("the return agrees with the books");
+}
+
+// ---------------------------------------------------------------------------
+// the preview, which must promise what the post writes
+// ---------------------------------------------------------------------------
+
+/// The window quotes in rupees at the rate on the form, and the post writes exactly that: the
+/// figures are converted by the same rule, round-off paisa included, so the shopkeeper is never
+/// shown a number the books will not take.
+#[test]
+fn the_preview_promises_what_the_post_writes() {
+    let f = fixture();
+    let input = SaleInput {
+        party: "Ram Traders",
+        taxable: 555, // USD 5.55
+        gst_rate_bp: 1800,
+        narration: "Export invoice",
+        ..SaleInput::default()
+    };
+    let rate = fx::parse_rate("83.1234").unwrap();
+    let quoted = voucher::quote_sale(&f.conn, &f.company, &input).expect("the bill's own quote");
+    let quote = voucher::quote_at_rate(&f.conn, quoted, "USD", rate).expect("converted");
+    let posted =
+        voucher::sale_in_currency(&f.conn, &f.company, &input, "USD", rate).expect("the post");
+
+    assert_eq!(quote.total, posted.voucher.total());
+    assert_eq!(quote.taxable, entry_of(&posted.voucher, "Sales A/c").amount);
+    assert_eq!(quote.cgst, entry_of(&posted.voucher, "CGST Output").amount);
+    assert_eq!(quote.sgst, entry_of(&posted.voucher, "SGST Output").amount);
+    // The bill's own rupees round to 6.00, so the round-off figure carries the 45 paise it
+    // moved, converted and signed: the preview and the post must agree on it, and on the side
+    // its sign means.
+    let round_off = entry_of(&posted.voucher, "Round Off");
+    assert_eq!(round_off.amount, quote.round_off.abs());
+    assert_eq!(
+        round_off.side,
+        if quote.round_off > 0 {
+            Side::Credit
+        } else {
+            Side::Debit
+        },
+        "the round-off figure means the side its sign means"
+    );
+    assert_eq!(
+        quote.taxable + quote.cgst + quote.sgst + quote.round_off,
+        quote.total,
+        "the preview adds up, as the voucher it promises does"
+    );
+    assert!(
+        quote.notes.iter().any(|note| note.contains("USD 6.55")),
+        "the preview says what the bill was written in: {:?}",
+        quote.notes
+    );
+}
+
+/// The mirror: a purchase previews the same way round, and the round-off figure carries the
+/// sign a purchase's total rounds by.
+#[test]
+fn a_purchase_preview_converts_the_same_way() {
+    let f = fixture();
+    let input = PurchaseInput {
+        supplier: "Acme Exports",
+        taxable: 20_000, // USD 200.00
+        gst_rate_bp: 1800,
+        narration: "Imported parts",
+        ..PurchaseInput::default()
+    };
+    let rate = fx::parse_rate("80").unwrap();
+    let quoted = voucher::quote_purchase(&f.conn, &f.company, &input).expect("its own quote");
+    let quote = voucher::quote_at_rate(&f.conn, quoted, "USD", rate).expect("converted");
+    let posted =
+        voucher::purchase_in_currency(&f.conn, &f.company, &input, "USD", rate).expect("the post");
+
+    assert_eq!(quote.total, posted.voucher.total());
+    assert_eq!(
+        quote.taxable,
+        entry_of(&posted.voucher, "Purchase A/c").amount
+    );
+    assert_eq!(quote.cgst, entry_of(&posted.voucher, "CGST Input").amount);
+    assert_eq!(quote.total, 1_888_000, "236 dollars at 80 is 18,880 rupees");
 }
 
 // ---------------------------------------------------------------------------

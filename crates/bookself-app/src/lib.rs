@@ -57,6 +57,12 @@ pub mod settings;
 /// The panic hook that leaves a note on disk when the window dies.
 #[cfg(feature = "gui")]
 pub mod diagnostics;
+
+/// The two documents of F3b -- an order each way, and the delivery challan -- drawn in egui
+/// like every other screen, so it waits behind the same gate. It was the one module left
+/// outside it, and that is why `cargo test -p bookself-app` with no features could not build
+/// the crate at all: the module wanted egui, and the gate was not there to say no.
+#[cfg(feature = "gui")]
 pub mod documents;
 
 /// The first run: name the company before there are any books to show.

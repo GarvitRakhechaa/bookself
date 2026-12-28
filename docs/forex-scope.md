@@ -66,6 +66,7 @@ voucher    + currency      TEXT                -- NULL = rupees, which is every 
 | `voucher::sale_in_currency` (and `purchase_`, `credit_note_`, `debit_note_`) | Post a foreign bill. The legs are built exactly as a rupee bill's are, then converted at the one rate; the paisa left over goes to Round Off (`voucher::convert_legs`). |
 | `voucher::Fx` on `insert` / `insert_rows` / `replay` | The three foreign columns are written on the one write path, so a foreign bill reaches the database the same way every other voucher does. |
 | `fx::settle(conn, company, ...)` | F4. One journal: Exchange Difference against the party, for the difference between what the bill was worth and what the bank paid. Paid exactly, nothing is written. |
+| `voucher::quote_at_rate(conn, quote, code, rate)` | m65. The preview of a foreign bill: the quote converted by the same rule as the legs, the round-off paisa folded in the same way. The window therefore shows the rupees the post will write, not the foreign figures the shop typed. `tests/forex.rs` holds the two against each other. |
 
 **What a foreign bill cannot carry, in this patch: item lines.** The shelf is valued in rupees
 (`docs/inventory-scope.md`), and a line whose `rate` and `amount` live in `voucher_line` cannot be
@@ -81,8 +82,10 @@ Two smaller notes:
   they are what the paper prints. The Round Off **leg** is rupees, like every leg. A foreign bill
   therefore has a round-off column in its own currency and a round-off leg in rupees, and m64
   prints the column.
-- `voucher::quote_sale` / `quote_purchase` do not take a currency yet: the entry screen still
-  previews rupee bills. The window learns the fields in m65, alongside the form.
+- `voucher::quote_sale` / `quote_purchase` still take no currency, on purpose: the form quotes the
+  bill in its own money and `voucher::quote_at_rate` converts the quote, so there is one path that
+  every caller shares and the four quote signatures did not change (which would have touched 128
+  call sites for nothing).
 
 ## The vouchers file
 
@@ -127,4 +130,5 @@ currency lives on the voucher, which is where the rate lives too.
 |---|---|---|
 | **m63** | schema v9, the seeded `currency` table, `fx::*`, the four `*_in_currency` posters, Round Off residual, `fx::settle` + Exchange Difference, the vouchers file's three fields. **Engine only**; no report number moves. 20 tests. | this patch |
 | **m64** | The readers: the paper with both figures (A4, roll, text), the day book column, the GSTR-1 pin. 5 tests. | this patch |
-| **m65** | The window: currency + rate on the entry form, the shop's currency on the setup screen, a forex gain/loss line on the dashboard, and the ledger statement's column. | next |
+| **m65** | The window: currency + rate on the entry form, the preview converted at that rate, and the books' currency on **My shop**. 3 tests. | this patch |
+| **m66** | The readers left over: the ledger statement's currency column, and a forex gain/loss line on the dashboard from the Exchange Difference balance. | next |

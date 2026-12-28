@@ -8,6 +8,21 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **A bill in dollars can be typed in the window.** The entry form grew one row: the **bill's
+  currency** (empty is the books' own rupees, and the list is the engine's own seeded list, so a
+  currency this build cannot convert is never offered) and, when one is picked, the **rate** --
+  *rupees per unit, e.g. 83.25*. The preview is converted with it: `voucher::quote_at_rate` turns
+  the quote the form already had into the figures the post will write, every leg at the one rate
+  and the paisa the rounding leaves over folded into the round-off figure exactly as the post
+  folds it into the round-off leg, so the window cannot promise a number the books will not take
+  -- which `tests/forex.rs` now holds the two against each other to prove. Posting goes through
+  the engine's foreign door (`sale_in_currency` and its three twins), and the one refusal the
+  engine makes is made in the window's own words before anything is written: *a bill in USD
+  carries no item lines*. The **My shop** screen shows the **books currency** (INR) as a fact,
+  not a setting -- every report, return and ratio is in rupees, and a base currency a shop could
+  change is a way to be wrong on all of them at once (D1). Three labels are new in both
+  languages. Three tests.
+
 - **The paper says both figures.** A bill written in another currency now prints what the
   customer owes and the rupees the books hold, on all three papers (A4 sheet, 58 mm roll, text
   copy): one line under the total -- *"Billed in USD 118.00 at 83.25 = Rs 9,823.50"* -- because a

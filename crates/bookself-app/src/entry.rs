@@ -222,6 +222,12 @@ pub struct Entry {
     /// Round the total to the rupee. On by default: a shop bill ends in whole rupees, and
     /// the paisa it moves is on the Round Off ledger either way.
     round_off: bool,
+    /// The currency the bill is **written** in. Empty is rupees, the books' own: a bill in
+    /// another currency is posted through the engine's foreign door, its legs in rupees and its
+    /// own figures kept beside them (`docs/forex-scope.md`).
+    currency: String,
+    /// Rupees per unit of that currency, as the shopkeeper types it: `83.25`.
+    fx_rate: String,
     narration: String,
     /// The item lines of a goods voucher, in the order they were added.
     lines: Vec<Draft>,
@@ -254,6 +260,8 @@ impl Entry {
             discount_kind: DiscountKind::None,
             discount_value: String::new(),
             round_off: true,
+            currency: String::new(),
+            fx_rate: String::new(),
             narration: String::new(),
             lines: Vec::new(),
             line_item: String::new(),
@@ -404,6 +412,38 @@ impl Entry {
                                 );
                             }
                         });
+                    ui.end_row();
+
+                    // The bill's currency, and the rate it converts at. The list is the
+                    // engine's own (`fx::SEED`), so a currency this build cannot convert is
+                    // not offered; the rate is typed, never fetched (D3).
+                    ui.label(lang.t(Key::FieldCurrency));
+                    ui.horizontal(|ui| {
+                        let shown = if self.currency.trim().is_empty() {
+                            bookself_core::fx::BASE.to_string()
+                        } else {
+                            self.currency.to_ascii_uppercase()
+                        };
+                        egui::ComboBox::from_id_salt("entry-currency")
+                            .selected_text(shown)
+                            .show_ui(ui, |ui| {
+                                for (code, _decimals, _symbol, is_base) in bookself_core::fx::SEED {
+                                    let value = if is_base {
+                                        String::new()
+                                    } else {
+                                        code.to_string()
+                                    };
+                                    ui.selectable_value(&mut self.currency, value, code);
+                                }
+                            });
+                        if !self.currency.trim().is_empty() {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.fx_rate)
+                                    .hint_text(lang.t(Key::HintRate))
+                                    .desired_width(120.0),
+                            );
+                        }
+                    });
                     ui.end_row();
 
                     ui.label(lang.t(Key::FieldDiscount));
@@ -635,6 +675,15 @@ impl Entry {
             if let Err(error) = stock::prepare(conn, company, &lines, self.kind.flow()) {
                 return Preview::Refused(error.to_string());
             }
+            // The currency, and the one thing a foreign bill cannot carry -- in the words the
+            // post itself will use, so the window never shows a bill the books would refuse.
+            match self.foreign() {
+                Err(error) => return Preview::Refused(error.to_string()),
+                Ok(Some((code, _))) if !self.lines.is_empty() => {
+                    return Preview::Refused(self.foreign_with_lines(&code))
+                }
+                Ok(_) => {}
+            }
         }
         let quoted = if self.kind.is_goods() {
             self.quote_goods(conn, company).map(Preview::Goods)
@@ -652,7 +701,7 @@ impl Entry {
         let discount = self.discount()?;
         let state = optional(&self.state);
         let date = optional(&self.date);
-        match self.kind {
+        let quoted = match self.kind {
             Kind::CreditNote => voucher::quote_credit_note(
                 conn,
                 company,
@@ -709,7 +758,35 @@ impl Entry {
                     ..Default::default()
                 },
             ),
+        }?;
+
+        // A bill in another currency is previewed in rupees, at the rate on the form: the
+        // figures the post will write, to the paisa (docs/forex-scope.md).
+        match self.foreign()? {
+            Some((code, rate)) => voucher::quote_at_rate(conn, quoted, &code, rate),
+            None => Ok(quoted),
         }
+    }
+
+    /// The one refusal a foreign bill makes, in the words the preview and the post both use.
+    fn foreign_with_lines(&self, code: &str) -> String {
+        format!(
+            "a bill in {code} carries no item lines: the shelf is valued in rupees, and one line \
+             cannot be in two currencies at once. Post the ledger legs only, or bill in rupees."
+        )
+    }
+
+    /// The currency this bill is written in, when it is not rupees, and the rate typed for it.
+    ///
+    /// A currency with no rate is refused here rather than at the post, so the preview says so
+    /// while the shopkeeper is still typing (D3).
+    fn foreign(&self) -> Result<Option<(String, i64)>> {
+        let code = self.currency.trim();
+        if code.is_empty() || code.eq_ignore_ascii_case(bookself_core::fx::BASE) {
+            return Ok(None);
+        }
+        let rate = bookself_core::fx::parse_rate(&self.fx_rate)?;
+        Ok(Some((code.to_ascii_uppercase(), rate)))
     }
 
     fn quote_legs(&self, conn: &Connection, company: &Company) -> Result<LegQuote> {
@@ -793,6 +870,89 @@ impl Entry {
         let state = optional(&self.state);
         let date = optional(&self.date);
         let narration = self.narration.trim();
+
+        // A bill in another currency posts through the engine's foreign door, and that door
+        // carries no item lines: the shelf is valued in rupees, and one line cannot be in two
+        // currencies at once (docs/forex-scope.md). The engine's words, before anything is
+        // written, so the shop is never left guessing which half of the bill went in.
+        if let Some((code, rate)) = self.foreign()? {
+            if !lines.is_empty() {
+                return Err(bookself_core::BookselfError::validation(
+                    self.foreign_with_lines(&code),
+                ));
+            }
+            return match self.kind {
+                Kind::CreditNote => voucher::credit_note_in_currency(
+                    conn,
+                    company,
+                    &SaleInput {
+                        party: self.first.trim(),
+                        taxable: gross,
+                        gst_rate_bp: self.rate_bp,
+                        discount,
+                        round_off: self.round_off,
+                        place_of_supply: state.as_deref(),
+                        date: date.as_deref(),
+                        narration,
+                        ..Default::default()
+                    },
+                    &code,
+                    rate,
+                ),
+                Kind::DebitNote => voucher::debit_note_in_currency(
+                    conn,
+                    company,
+                    &PurchaseInput {
+                        supplier: self.first.trim(),
+                        taxable: gross,
+                        gst_rate_bp: self.rate_bp,
+                        discount,
+                        round_off: self.round_off,
+                        place_of_supply: state.as_deref(),
+                        date: date.as_deref(),
+                        narration,
+                        ..Default::default()
+                    },
+                    &code,
+                    rate,
+                ),
+                Kind::Purchase => voucher::purchase_in_currency(
+                    conn,
+                    company,
+                    &PurchaseInput {
+                        supplier: self.first.trim(),
+                        taxable: gross,
+                        gst_rate_bp: self.rate_bp,
+                        discount,
+                        round_off: self.round_off,
+                        place_of_supply: state.as_deref(),
+                        date: date.as_deref(),
+                        narration,
+                        ..Default::default()
+                    },
+                    &code,
+                    rate,
+                ),
+                _ => voucher::sale_in_currency(
+                    conn,
+                    company,
+                    &SaleInput {
+                        party: self.first.trim(),
+                        taxable: gross,
+                        gst_rate_bp: self.rate_bp,
+                        discount,
+                        round_off: self.round_off,
+                        place_of_supply: state.as_deref(),
+                        date: date.as_deref(),
+                        narration,
+                        ..Default::default()
+                    },
+                    &code,
+                    rate,
+                ),
+            };
+        }
+
         match self.kind {
             Kind::CreditNote => voucher::credit_note_with_items(
                 conn,
@@ -1011,6 +1171,8 @@ impl Entry {
     fn clear(&mut self) {
         self.amount.clear();
         self.narration.clear();
+        self.currency.clear();
+        self.fx_rate.clear();
         self.lines.clear();
         self.line_item.clear();
         self.line_qty.clear();
@@ -1415,6 +1577,24 @@ mod tests {
         entry.add_line(Lang::En);
         assert_eq!(entry.lines.len(), 1);
         assert!(entry.outcome.is_some());
+    }
+
+    #[test]
+    fn a_bill_in_dollars_needs_a_rate_before_it_needs_anything_else() {
+        let mut entry = Entry::new();
+        // No currency is rupees, the books' own, and rupees need no rate.
+        assert!(entry.foreign().expect("rupees").is_none());
+        entry.currency = "inr".to_string();
+        assert!(entry.foreign().expect("rupees, spelled out").is_none());
+        // A currency with no rate is refused as it is typed, not at the post.
+        entry.currency = "usd".to_string();
+        entry.fx_rate.clear();
+        assert!(entry.foreign().is_err());
+        // With a rate it is the engine's own reading of it, the code upper-cased.
+        entry.fx_rate = "83.25".to_string();
+        let (code, rate) = entry.foreign().expect("dollars").expect("a currency");
+        assert_eq!(code, "USD");
+        assert_eq!(rate, 83_250_000);
     }
 
     #[test]
