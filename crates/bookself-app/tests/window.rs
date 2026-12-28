@@ -18,14 +18,11 @@
 //! * **The Hindi switch.** The window refuses Hindi when it borrowed no Devanagari font
 //!   (`MsgLanguageNeedsFont`), so testing it here would test the machine, not the app.
 //!
-//! What is deliberately not tested yet, and why:
-//!
-//! * **Any field of a form is reached by draw order** (`type_into` below), not by name, because
-//!   these fields are `text_edit_singleline` with their label beside them in a grid: the label
-//!   is a separate widget, so the field itself has no accessibility name. That is a real defect
-//!   for anybody using a screen reader -- "text field", three times, with nothing to tell them
-//!   apart -- and naming them (`Response::labelled_by`) is the next patch. Once they have names
-//!   the tests here can ask for a field by what it is instead of by where it is.
+//! A form's fields are asked for by *what they are*, not where they are drawn: the entry
+//! screen binds each field to the label beside it (`Response::labelled_by`), and `type_into`
+//! walks that relation. That binding is not decoration -- without it a screen reader says
+//! "text field" for every field and nothing tells them apart -- so the tests here are also the
+//! proof that it is still there.
 //!
 //! Run them with `cargo test -p bookself-app --features kittest --test window`.
 
@@ -137,19 +134,72 @@ fn open_by_name(harness: &mut Harness<'static, Books>, name: &str) {
     harness.run();
 }
 
-/// Type into the `index`-th text field of the screen, counting in the order the form draws
-/// them.
+/// What the fields on this screen actually carry, for a failure that explains itself.
+///
+/// The accessors (`role`, `id`, `label`, `value`, `placeholder`, `labelled_by`) live on the
+/// raw accessibility node, which is what the *predicate* of `query_all_by` receives -- the
+/// item the iterator hands back is `egui_kittest::Node`, which has none of them. So this is a
+/// query that matches nothing and keeps notes on the way past.
+fn describe(harness: &Harness<'_, Books>) -> String {
+    use std::cell::RefCell;
+    let names = [
+        text(Key::ColumnDate),
+        text(Key::FieldFrom),
+        text(Key::FieldTo),
+        text(Key::ColumnAmount),
+        text(Key::FieldNarration),
+    ];
+    let seen = RefCell::new(Vec::<String>::new());
+    let _ = harness
+        .query_all_by(|node| {
+            let named = node
+                .label()
+                .is_some_and(|label| names.contains(&label.as_str()));
+            let field = matches!(
+                node.role(),
+                egui::accesskit::Role::TextInput | egui::accesskit::Role::PasswordInput
+            );
+            if field || named {
+                let by: Vec<String> = node
+                    .labelled_by()
+                    .map(|label| format!("{:?}={:?}", label.id(), label.label()))
+                    .collect();
+                seen.borrow_mut().push(format!(
+                    "{:?} id={:?} label={:?} value={:?} placeholder={:?} labelled_by={by:?}",
+                    node.role(),
+                    node.id(),
+                    node.label(),
+                    node.value(),
+                    node.placeholder()
+                ));
+            }
+            false
+        })
+        .count();
+    seen.into_inner().join(" | ")
+}
+
+/// Type into the field the form labels `name`.
+///
+/// Asked for by what it *is*, not by the order it is drawn in: the form binds each field to
+/// the label beside it, and the field then reaches the tree carrying that name of its own --
+/// which is exactly what a screen reader reads out. So this query is also the proof that the
+/// binding is still in place: take it out of the form and the field loses its name, and this
+/// fails at the name instead of quietly typing into its neighbour.
 ///
 /// A field that already holds something -- the date, filled in from the company -- is replaced
 /// rather than appended to, which is why every field is selected first: the same three steps
 /// work whether it was empty or not.
-fn type_into(harness: &mut Harness<'static, Books>, index: usize, typed: &str) {
+fn type_into(harness: &mut Harness<'static, Books>, name: &'static str, typed: &str) {
     {
-        let field = harness
-            .get_all_by_role(egui::accesskit::Role::TextInput)
-            .nth(index)
-            .unwrap_or_else(|| panic!("the screen draws no text field {index}"));
-        field.click();
+        let mut found = harness.query_all_by_role_and_label(egui::accesskit::Role::TextInput, name);
+        match found.next() {
+            Some(field) => field.click(),
+            None => panic!(
+                "no field on screen labelled {name:?}: {}",
+                describe(harness)
+            ),
+        }
     }
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
@@ -558,12 +608,12 @@ fn a_receipt_typed_into_the_form_is_in_the_books() {
         shown(&harness, text(Key::FieldNarration)),
     );
 
-    // In the order the form draws them: the date, the two ledgers, the amount. The narration
-    // is left alone: a receipt is understood without one.
-    type_into(&mut harness, 0, "2026-04-15");
-    type_into(&mut harness, 1, "Ram Traders");
-    type_into(&mut harness, 2, "Cash");
-    type_into(&mut harness, 3, "5000");
+    // Each field by the words the form puts beside it. The narration is left alone: a receipt
+    // is understood without one.
+    type_into(&mut harness, text(Key::ColumnDate), "2026-04-15");
+    type_into(&mut harness, text(Key::FieldFrom), "Ram Traders");
+    type_into(&mut harness, text(Key::FieldTo), "Cash");
+    type_into(&mut harness, text(Key::ColumnAmount), "5000");
 
     harness.get_by_label(text(Key::ActionPost)).click();
     harness.run();

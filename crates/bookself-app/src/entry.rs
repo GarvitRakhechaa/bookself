@@ -376,25 +376,33 @@ impl Entry {
         });
         ui.add_space(6.0);
 
+        // Every field in this grid is labelled by the label drawn beside it in the same row.
+        // Without that binding a text field reaches the accessibility tree with no name at
+        // all -- a screen reader says "text field" three times and nothing tells them apart --
+        // and a test can only find a field by counting, which breaks the day the form grows a
+        // row. `labelled_by` is a relation rather than a name, so it is the screen reader and
+        // `labelled_by` in the test that read it; `get_by_label` would not.
         egui::Grid::new("voucher-entry")
             .num_columns(2)
             .spacing([8.0, 6.0])
             .show(ui, |ui| {
-                ui.label(lang.t(Key::ColumnDate));
+                let date_label = ui.label(lang.t(Key::ColumnDate));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.date)
                         .hint_text("2026-04-01")
                         .desired_width(120.0),
-                );
+                )
+                .labelled_by(date_label.id);
                 ui.end_row();
 
-                ui.label(self.kind.first_label(lang));
+                let first_label = ui.label(self.kind.first_label(lang));
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.first)
                             .hint_text(lang.t(Key::HintLedgerName))
                             .desired_width(240.0),
-                    );
+                    )
+                    .labelled_by(first_label.id);
                     picker(ui, "entry-first", lang, &first_choices, &mut self.first);
                 });
                 ui.end_row();
@@ -497,19 +505,20 @@ impl Entry {
                     ui.checkbox(&mut self.round_off, lang.t(Key::MsgRoundOffHint));
                     ui.end_row();
                 } else {
-                    ui.label(self.kind.second_label(lang));
+                    let second_label = ui.label(self.kind.second_label(lang));
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.second)
                                 .hint_text(lang.t(Key::HintLedgerName))
                                 .desired_width(240.0),
-                        );
+                        )
+                        .labelled_by(second_label.id);
                         picker(ui, "entry-second", lang, &second_choices, &mut self.second);
                     });
                     ui.end_row();
                 }
 
-                ui.label(if goods {
+                let amount_label = ui.label(if goods {
                     lang.t(Key::FieldTaxable)
                 } else {
                     lang.t(Key::ColumnAmount)
@@ -521,16 +530,18 @@ impl Entry {
                         egui::TextEdit::singleline(&mut self.amount)
                             .hint_text(lang.t(Key::HintAmount))
                             .desired_width(160.0),
-                    );
+                    )
+                    .labelled_by(amount_label.id);
                 }
                 ui.end_row();
 
-                ui.label(lang.t(Key::FieldNarration));
+                let narration_label = ui.label(lang.t(Key::FieldNarration));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.narration)
                         .hint_text(lang.t(Key::HintNarration))
                         .desired_width(320.0),
-                );
+                )
+                .labelled_by(narration_label.id);
                 ui.end_row();
             });
 
