@@ -1,23 +1,23 @@
 //! Ledger masters: create, edit, delete -- with the engine's guard rails on show.
 //!
-//! The same screen moves a shop's books in and out: `masters-*.json` carries the vocabulary
-//! (the chart, the ledgers, the items) and `vouchers-*.json` carries the transactions. The
-//! picker lists both, and the import sends a file to the right engine by the `format` the
-//! file carries, because a shopkeeper should not have to know which one they downloaded.
+//! The toolbar still moves a shop's books in and out, because that is where a shopkeeper looks
+//! for it: `masters-*.json` carries the vocabulary (the chart, the ledgers, the items) and
+//! `vouchers-*.json` carries the transactions. The files, the folder, the read-before-write
+//! check and the words for the outcome all live in [`crate::exchange`] now -- the hub screen
+//! and this toolbar are two doors onto the same three functions, not two implementations.
 //!
 //! `ledger::update` refuses a group change that would move a used ledger across
 //! natures, and `ledger::delete` refuses while entries exist. The window does not
 //! repeat those rules; it shows the message the engine returned, so there is exactly
 //! one place where the rule lives.
 
+use crate::exchange;
 use crate::i18n::{Key, Lang};
-use bookself_core::masters as core_masters;
-use bookself_core::vouchers as core_vouchers;
 use bookself_core::models::{Company, Group, Ledger};
-use bookself_core::{appdirs, dates, ledger, money};
+use bookself_core::{ledger, money};
 use eframe::egui;
 use rusqlite::Connection;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// The form below the table is either making a new ledger or changing one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,13 +108,13 @@ impl Masters {
                 let selected = self
                     .files
                     .get(pick)
-                    .map(|path| file_label(path))
+                    .map(|path| exchange::file_label(path))
                     .unwrap_or_default();
                 egui::ComboBox::from_id_salt("masters-file")
                     .selected_text(selected)
                     .show_ui(ui, |ui| {
                         for (index, path) in self.files.iter().enumerate() {
-                            ui.selectable_value(&mut pick, index, file_label(path));
+                            ui.selectable_value(&mut pick, index, exchange::file_label(path));
                         }
                     });
                 self.chosen = pick;
@@ -124,20 +124,27 @@ impl Masters {
             }
         });
         if export {
-            self.outcome = Some(match write_masters(conn, company) {
-                Ok(path) => format!("{} {}", lang.t(Key::MsgExported), path.display()),
-                Err(error) => error,
-            });
+            self.outcome = Some(
+                match exchange::write(conn, company, exchange::Kind::Masters) {
+                    Ok(path) => format!("{} {}", lang.t(Key::MsgExported), path.display()),
+                    Err(error) => error,
+                },
+            );
         }
         if export_vouchers {
-            self.outcome = Some(match write_vouchers(conn, company) {
-                Ok(path) => format!("{} {}", lang.t(Key::MsgExported), path.display()),
-                Err(error) => error,
-            });
+            self.outcome = Some(
+                match exchange::write(conn, company, exchange::Kind::Vouchers) {
+                    Ok(path) => format!("{} {}", lang.t(Key::MsgExported), path.display()),
+                    Err(error) => error,
+                },
+            );
         }
         if import {
             self.outcome = Some(match self.files.get(self.chosen).cloned() {
-                Some(path) => import_file(conn, company, &path, lang),
+                Some(path) => match exchange::import_path(conn, company, &path, lang) {
+                    Ok(text) => text,
+                    Err(error) => error,
+                },
                 None => lang.t(Key::MsgNoImportFile).to_string(),
             });
             // The table above is now out of date, and so is the file list.
@@ -385,7 +392,7 @@ impl Masters {
                 .map(|group| group.name.clone())
                 .unwrap_or_default();
         }
-        self.files = import_files();
+        self.files = exchange::files();
         if self.chosen >= self.files.len() {
             self.chosen = 0;
         }
@@ -407,114 +414,4 @@ fn optional(value: &str) -> Option<String> {
     } else {
         Some(trimmed.to_string())
     }
-}
-
-/// Write the masters as JSON into the exports folder beside the books.
-///
-/// The bytes come from the engine's own document, and the folder is the one every other
-/// export uses, so a user who backs up `%APPDATA%\Bookself` keeps this file too. Writing
-/// is the caller's job by design -- the engine never touches the disk.
-fn write_masters(conn: &Connection, company: &Company) -> Result<PathBuf, String> {
-    let document = core_masters::Masters::read(conn, company).map_err(|error| error.to_string())?;
-    let json = document.to_json().map_err(|error| error.to_string())?;
-    let folder = appdirs::exports_dir();
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let path = folder.join(document.file_name(&dates::today(), "json"));
-    std::fs::write(&path, json).map_err(|error| error.to_string())?;
-    Ok(path)
-}
-
-/// Write the vouchers as JSON into the exports folder beside the books.
-///
-/// Same folder, same rule: the bytes come from the engine's own document, and writing is the
-/// caller's job -- the engine never touches the disk.
-fn write_vouchers(conn: &Connection, company: &Company) -> Result<PathBuf, String> {
-    let document =
-        core_vouchers::Vouchers::read(conn, company).map_err(|error| error.to_string())?;
-    let json = document.to_json().map_err(|error| error.to_string())?;
-    let folder = appdirs::exports_dir();
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let path = folder.join(document.file_name(&dates::today(), "json"));
-    std::fs::write(&path, json).map_err(|error| error.to_string())?;
-    Ok(path)
-}
-
-/// Read whichever file the picker is on and bring it into the books.
-///
-/// The window does the reading and the engine does the judging: every rule about what may
-/// come in lives in `bookself_core::masters::import` and `bookself_core::vouchers::import`,
-/// so the same file behaves the same way whether it is imported from here or by a script.
-/// Which of the two runs is decided by the `format` the file itself carries.
-fn import_file(conn: &Connection, company: &Company, path: &Path, lang: Lang) -> String {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => return error.to_string(),
-    };
-    let format = match core_vouchers::format_of(&text) {
-        Ok(format) => format,
-        Err(error) => return error.to_string(),
-    };
-
-    if format == core_vouchers::FORMAT {
-        let document = match core_vouchers::Vouchers::from_json(&text) {
-            Ok(document) => document,
-            Err(error) => return error.to_string(),
-        };
-        return match core_vouchers::import(conn, company, &document) {
-            Ok(outcome) => lang.vouchers_imported(
-                outcome.vouchers_imported,
-                outcome.cancelled_imported,
-                outcome.documents_left,
-            ),
-            Err(error) => error.to_string(),
-        };
-    }
-
-    let document = match core_masters::Masters::from_json(&text) {
-        Ok(document) => document,
-        Err(error) => return error.to_string(),
-    };
-    match core_masters::import(conn, company, &document) {
-        Ok(outcome) => lang.masters_imported(
-            outcome.ledgers_added,
-            outcome.ledgers_unchanged,
-            outcome.items_added,
-            outcome.items_unchanged,
-        ),
-        Err(error) => error.to_string(),
-    }
-}
-
-/// The name shown in the import file picker.
-fn file_label(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-/// The `masters-*.json` and `vouchers-*.json` files in the exports folder, newest name last.
-fn import_files() -> Vec<PathBuf> {
-    let folder = appdirs::exports_dir();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
-        .map(|entries| {
-            entries
-                .filter_map(|entry| entry.ok())
-                .map(|entry| entry.path())
-                .filter(|path| {
-                    path.extension()
-                        .map(|extension| extension.eq_ignore_ascii_case("json"))
-                        .unwrap_or(false)
-                        && path
-                            .file_name()
-                            .map(|name| {
-                                let name = name.to_string_lossy();
-                                name.starts_with("masters-") || name.starts_with("vouchers-")
-                            })
-                            .unwrap_or(false)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    files.sort();
-    files
 }

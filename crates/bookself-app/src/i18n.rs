@@ -527,6 +527,12 @@ strings! {
     FieldChartAsOn => "As on",
     MsgChartHint => "Every group the books are kept in, with the ledgers filed under it. Press a ledger to open its account.",
     MsgChartEmpty => "No groups yet: a company is born with the standard chart, so this is a books file that lost its masters.",
+    NavExchange => "Import / export",
+    HeadingExchangeExport => "Out of the books",
+    HeadingExchangeImport => "Into the books",
+    ActionCheckFile => "Check the file",
+    MsgExchangeHint => "Masters carry the chart, the ledgers and the items; vouchers carry the transactions. Both are JSON files in the exports folder, and neither leaves this machine by itself.",
+    MsgCheckFirst => "Check the file first: what is imported is what was read out loud here.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -961,6 +967,12 @@ hindi! {
     FieldChartAsOn => "इस तारीख़ तक",
     MsgChartHint => "बही के सारे समूह, और उनके नीचे दर्ज खाते। किसी खाते पर दबाएँ तो उसका विवरण खुलता है।",
     MsgChartEmpty => "अभी कोई समूह नहीं: हर कंपनी मानक चार्ट के साथ बनती है, तो यह ऐसी बही है जिसके मास्टर खो गए।",
+    NavExchange => "आयात / निर्यात",
+    HeadingExchangeExport => "बही से बाहर",
+    HeadingExchangeImport => "बही में",
+    ActionCheckFile => "फ़ाइल जाँचें",
+    MsgExchangeHint => "मास्टर में चार्ट, खाते और वस्तुएँ होती हैं; वाउचर में लेन-देन। दोनों निर्यात फ़ोल्डर में JSON फ़ाइलें हैं, और कोई भी अपने आप इस मशीन से बाहर नहीं जाती।",
+    MsgCheckFirst => "पहले फ़ाइल जाँचें: जो यहाँ पढ़कर दिखेगा, वही आयात होगा।",
 }
 
 impl Lang {
@@ -1084,6 +1096,36 @@ impl Lang {
             });
         }
         text
+    }
+
+    /// "Masters in the file: 21 groups, 34 ledgers, 12 items."
+    ///
+    /// One line, because a shopkeeper reads it once before pressing a button: the three
+    /// counts are the whole of a masters file that matters here.
+    pub fn exchange_masters_line(self, groups: usize, ledgers: usize, items: usize) -> String {
+        match self {
+            Lang::En => {
+                format!("Masters in the file: {groups} groups, {ledgers} ledgers, {items} items")
+            }
+            Lang::Hi => format!("फ़ाइल में मास्टर: {groups} समूह, {ledgers} खाते, {items} वस्तुएँ"),
+        }
+    }
+
+    /// "Vouchers in the file: 120 to arrive, 3 cancelled, 2 documents left behind."
+    ///
+    /// The paper is named out loud: a shop that expects its challans to arrive should hear
+    /// that they will not, before it presses the button rather than after.
+    pub fn exchange_vouchers_line(self, live: usize, cancelled: usize, documents: usize) -> String {
+        match self {
+            Lang::En => format!(
+                "Vouchers in the file: {live} to arrive, {cancelled} cancelled, \
+                 {documents} documents left behind"
+            ),
+            Lang::Hi => format!(
+                "फ़ाइल में वाउचर: {live} आएँगे, {cancelled} रद्द, \
+                 {documents} दस्तावेज़ यहीं रह जाएँगे"
+            ),
+        }
     }
 
     /// "Statement read: 3 lines, 5,000.00 in, 1,259.00 out."

@@ -8,6 +8,25 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **One screen for everything that leaves the books and everything that comes back.** The
+  masters screen's toolbar has been able to write `masters-*.json` and `vouchers-*.json` since
+  m66, and to read either of them back in by the `format` the file carries; what was missing was
+  a place to stand and see both halves at once. **Import / export** is that place: the two export
+  buttons, the file picker over the exports folder, and -- the part that matters -- a **Check**
+  button that reads a file and says what is in it *before* anything is written. A masters file
+  reads out as *21 groups, 34 ledgers, 12 items*; a vouchers file as *120 to arrive, 3 cancelled,
+  2 documents left behind*, with the paper named out loud because a shop that expects its
+  challans to arrive should hear that they will not. Nothing is imported that has not been
+  checked in this session, changing the picker forgets the answer, and the button that writes
+  appears only under a check that succeeded. The folder, the two writers, the reader and the
+  words moved into `exchange.rs`, so the hub and the old toolbar are two doors onto one
+  implementation rather than two implementations; the toolbar behaves exactly as it did. Six
+  app tests: a masters export checks out as 21 groups and 14 ledgers (the seed's twelve plus the
+  two parties the test's bills created), a vouchers export as one live and one cancelled, a file
+  is read by its format and not by its name, a stranger's file is refused before anything is
+  written, the picker offers only the names this build writes, and the check's lines carry the
+  counts in both languages. No schema change, no engine change.
+
 - **The chart of accounts: the whole tree, and what each group stands at.** The trial balance is
   the books read ledger by ledger; this is the same books read the way Tally Prime draws them --
   `Current Assets` with `Cash-in-Hand`, `Bank Accounts` and `Sundry Debtors` folded under it,

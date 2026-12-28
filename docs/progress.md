@@ -16,7 +16,7 @@ Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
-Stage H  [######....]  6 / 13   the shop's own list, in the order it was asked for
+Stage H  [#######...]  7 / 13   the shop's own list, in the order it was asked for
 ---------------------------------------------------------------
 OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
@@ -155,7 +155,7 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
 
-## Stage H - the shop's own list, in the order it was asked for (6 / 13)
+## Stage H - the shop's own list, in the order it was asked for (7 / 13)
 
 Three lists were read against the code and put in one place: what has shipped (31 lines), what
 is half-built (7), what is not begun but reachable from here (7), and what needs somebody
@@ -230,7 +230,17 @@ the order they were asked for, not the order they are easy in.
       group's figure visible, indents by depth, and every ledger row is a door: it opens that
       account's statement on the reports screen through the same `drill::Target` m68 built, with the
       chart left in the trail so **Back** returns. No engine figure changed, and no schema change.
-- [ ] **One Import / Export hub** (m73).
+- [x] **Import / export hub** (m73). One screen for the two documents that carry a shop
+      between machines: masters (the chart, the ledgers, the items) and vouchers (the
+      transactions). The export buttons and the file picker have been on the masters screen's
+      toolbar since m66; what is new is the **Check** -- the file is read and its contents said
+      out loud (groups / ledgers / items, or to-arrive / cancelled / documents-left-behind)
+      *before* a single row is written -- and the rule that nothing is imported that has not been
+      checked: changing the picker forgets the check, and the import button only appears under
+      one that succeeded. The folder, the two writers, the reader and the words moved into
+      `exchange.rs`, so the toolbar and the hub are one implementation and the toolbar still
+      behaves as it did. Six app tests over the preview, the file-name filter and both languages.
+      No schema change and no engine change: the engine's import rules are untouched.
 - [ ] **Voucher clarification** (m74).
 - [ ] **Exception reports** (m75).
 - [ ] **Keyboard flow: go to, F-keys, quick entry** (m76).

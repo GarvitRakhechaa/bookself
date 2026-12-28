@@ -60,6 +60,12 @@ pub mod editlogview;
 #[cfg(feature = "gui")]
 pub mod coaview;
 
+/// The exchange hub: masters and vouchers out to a JSON file and back in, with a check before
+/// either of them comes in. The folder, the words and the read-before-write rule live here so
+/// the masters screen's toolbar and the hub are one implementation, not two.
+#[cfg(feature = "gui")]
+pub mod exchange;
+
 /// Backup, restore and "check my books": the safety net behind the books file.
 #[cfg(feature = "gui")]
 pub mod safety;

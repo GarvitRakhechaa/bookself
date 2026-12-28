@@ -13,6 +13,7 @@ use crate::documents::{DocRequest, Documents};
 use crate::drill::Target;
 use crate::editlogview::EditLogView;
 use crate::entry::{Entry, Kind};
+use crate::exchange::Exchange;
 use crate::fonts;
 use crate::i18n::{Key, Lang};
 use crate::items::Items;
@@ -79,6 +80,9 @@ enum Screen {
     Bank,
     /// Backups, restore and "check my books".
     Safety,
+    /// Import / export: the two documents that carry a shop from one machine to another,
+    /// side by side, with a check before either of them comes in.
+    Exchange,
     /// The edit log: what changed in the books, when, and by what.
     EditLog,
     /// Where the files are, what version this is, and the crash logs.
@@ -134,6 +138,7 @@ struct Books {
     returns: Returns,
     bank: Bank,
     safety: Safety,
+    exchange: Exchange,
     edit_log: EditLogView,
     settings: Settings,
     show_help: bool,
@@ -176,6 +181,7 @@ impl Books {
             returns: Returns::new(),
             bank: Bank::new(),
             safety: Safety::new(),
+            exchange: Exchange::new(),
             edit_log: EditLogView::new(),
             settings: Settings::new(),
             show_help: false,
@@ -221,6 +227,7 @@ impl Books {
         self.entry.sync_date(&company);
         self.vouchers.invalidate();
         self.chart.invalidate();
+        self.exchange.invalidate();
         self.items.invalidate();
         self.documents.invalidate();
         self.shop.invalidate();
@@ -457,6 +464,13 @@ impl Books {
                 .clicked()
             {
                 self.screen = Screen::Safety;
+            }
+            if ui
+                .selectable_label(self.screen == Screen::Exchange, lang.t(Key::NavExchange))
+                .clicked()
+            {
+                self.screen = Screen::Exchange;
+                self.exchange.invalidate();
             }
             if ui
                 .selectable_label(self.screen == Screen::EditLog, lang.t(Key::NavEditLog))
@@ -989,6 +1003,18 @@ impl eframe::App for Books {
                     };
                     if let Some(action) = action {
                         self.handle_safety(action);
+                    }
+                }
+                Screen::Exchange => {
+                    let changed = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => {
+                            self.exchange.ui(ui, conn, &company, self.lang)
+                        }
+                        _ => false,
+                    };
+                    // An import wrote into the books: everything on screen is stale.
+                    if changed {
+                        self.reload();
                     }
                 }
                 Screen::EditLog => {
