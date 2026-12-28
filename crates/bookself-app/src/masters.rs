@@ -14,6 +14,7 @@
 use crate::exchange;
 use crate::i18n::{Key, Lang};
 use bookself_core::models::{Company, Group, Ledger};
+use bookself_core::users::{Need, Role};
 use bookself_core::{ledger, money};
 use eframe::egui;
 use rusqlite::Connection;
@@ -73,6 +74,7 @@ impl Masters {
         conn: &Connection,
         company: &Company,
         lang: Lang,
+        role: Role,
     ) -> bool {
         if self.loaded_for != Some(company.id) {
             self.refresh(conn, company);
@@ -270,13 +272,17 @@ impl Masters {
             self.start_editing(&row);
         }
         if let Some(id) = remove {
-            match ledger::delete(conn, id) {
-                Ok(()) => {
-                    self.outcome = Some(lang.t(Key::MsgLedgerDeleted).to_string());
-                    changed = true;
-                }
-                Err(error) => {
-                    self.outcome = Some(format!("{} {}", lang.t(Key::MsgCannotDelete), error));
+            if !role.may(Need::Delete) {
+                self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
+            } else {
+                match ledger::delete(conn, id) {
+                    Ok(()) => {
+                        self.outcome = Some(lang.t(Key::MsgLedgerDeleted).to_string());
+                        changed = true;
+                    }
+                    Err(error) => {
+                        self.outcome = Some(format!("{} {}", lang.t(Key::MsgCannotDelete), error));
+                    }
                 }
             }
         }

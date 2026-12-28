@@ -104,12 +104,13 @@ impl EditLogView {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     egui::Grid::new("edit-log")
-                        .num_columns(5)
+                        .num_columns(6)
                         .striped(true)
                         .spacing([12.0, 4.0])
                         .show(ui, |ui| {
                             for heading in [
                                 Key::ColumnWhen,
+                                Key::ColumnWho,
                                 Key::ColumnWhat,
                                 Key::ColumnAction,
                                 Key::ColumnName,
@@ -121,6 +122,9 @@ impl EditLogView {
 
                             for row in &self.rows {
                                 ui.label(row.at.as_str());
+                                // A file from before the people existed has no name on its
+                                // lines, and says so with a dash rather than inventing one.
+                                ui.label(who(row.user.as_str()));
                                 ui.label(kind_label(row.kind, lang));
                                 ui.label(action_label(row.action, lang));
                                 ui.label(row.label.as_str());
@@ -141,6 +145,16 @@ impl EditLogView {
 impl Default for EditLogView {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// The name on the line, or a dash when the file did not know who was typing.
+fn who(user: &str) -> &str {
+    let user = user.trim();
+    if user.is_empty() {
+        "-"
+    } else {
+        user
     }
 }
 

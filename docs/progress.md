@@ -16,7 +16,7 @@ Stage D  [##########]  3 / 3    ratios, cash flow and funds flow
 Stage E  [##########]  2 / 2    masters out, and back in with the engine's rules
 Stage F  [########..]  4 / 5    bank statements, Hindi, the returns and inventory
 Stage G  [##########]  6 / 6    the printed bill: A4, the 58 mm roll and a text copy
-Stage H  [###########] 12 / 13   the shop's own list, in the order it was asked for
+Stage H  [#############] 13 / 13   the shop's own list, in the order it was asked for
 ---------------------------------------------------------------
 OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 ```
@@ -155,7 +155,7 @@ OVERALL  32 / 32 milestones  100%      then F3b (orders and challans): complete
 - [ ] **AI invoice import** (4+ patches). Needs a paid OCR/LLM service, and an answer to
       where a shop's invoices may be sent before anything leaves the machine.
 
-## Stage H - the shop's own list, in the order it was asked for (12 / 13)
+## Stage H - the shop's own list, in the order it was asked for (13 / 13)
 
 Three lists were read against the code and put in one place: what has shipped (31 lines), what
 is half-built (7), what is not begun but reachable from here (7), and what needs somebody
@@ -294,7 +294,21 @@ the order they were asked for, not the order they are easy in.
       that looks wrong is usually a day that looks wrong. A cancelled voucher is counted once, as
       cancelled, and out of the days, the lines and the rupees; a document is counted and moves no
       money. Seven engine tests, four new labels in both languages, no schema change.
-- [ ] **Multi-user: local roles, or a server** (m79 -- and a decision first).
+- [x] **People: who is at the keyboard, and what they may do** (m79). The decision came first
+      and it was **local roles, not a server**: Bookself stays one file on one machine, and
+      multi-user means the people at that machine. Schema **v13** adds `app_user` (name, role,
+      salted PIN) and `edit_log.user_name`; an older file opens and gains both, and the lines it
+      already holds read as nobody's rather than borrowing a name. The window opens on **"Who is
+      posting?"** -- pick a person, type the PIN, `Enter` -- and a file with nobody in it asks for
+      the owner, because somebody has to administer it. **The owner may do everything; an
+      accountant and an operator may post a voucher and keep the masters and nothing that takes
+      something away** (no cancel, no delete, no restore, no import, no shop details, no people),
+      and the rule lives in `users::Role::may` where the window asks it, so a button and a refusal
+      cannot drift apart. The last owner cannot be demoted or retired, a name is one person, a PIN
+      is four to six digits -- and the PIN is honestly **not** a lock on the file, only a stop at
+      the keyboard; the name is what carries weight, because every write now records it and the
+      Edit log shows a **Who** column. Ten engine tests, no server, no sync, nothing leaves the
+      machine.
 
 Then, last, because they leave the machine: **Docs by Ira** (an AI reading a bill) and the
 seven external APIs (bank feeds, e-invoice, e-way bill, GST fetch). Neither is a patch that can

@@ -10,6 +10,7 @@ use crate::print;
 use bookself_core::bill::Bill;
 use bookself_core::models::{Company, VoucherSummary, VoucherType};
 use bookself_core::money;
+use bookself_core::users::{Need, Role};
 use bookself_core::voucher::{self, VoucherFilter};
 use eframe::egui;
 use rusqlite::Connection;
@@ -77,6 +78,7 @@ impl Vouchers {
         conn: &Connection,
         company: &Company,
         lang: Lang,
+        role: Role,
     ) -> bool {
         if self.loaded_for != Some(company.id) {
             self.selected = None;
@@ -297,7 +299,13 @@ impl Vouchers {
                     }
                 });
                 if clicked {
-                    cancelled_one = self.cancel(conn, chosen.id, &chosen.number, lang);
+                    // Voiding a voucher that is already in the books takes something away, so
+                    // it is the owner's to do: the engine's rule, asked here and not re-decided.
+                    if role.may(Need::Cancel) {
+                        cancelled_one = self.cancel(conn, chosen.id, &chosen.number, lang);
+                    } else {
+                        self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
+                    }
                 }
             }
         }

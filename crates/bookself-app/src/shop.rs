@@ -9,6 +9,7 @@
 use crate::i18n::{Key, Lang};
 use bookself_core::company::{self, BillDetails};
 use bookself_core::models::Company;
+use bookself_core::users::{Need, Role};
 use eframe::egui;
 use rusqlite::Connection;
 
@@ -69,7 +70,14 @@ impl Shop {
     }
 
     /// `true` when the details were written, so the caller can reload the books.
-    pub fn ui(&mut self, ui: &mut egui::Ui, conn: &Connection, firm: &Company, lang: Lang) -> bool {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        conn: &Connection,
+        firm: &Company,
+        lang: Lang,
+        role: Role,
+    ) -> bool {
         if self.loaded_for != Some(firm.id) {
             self.refresh(firm);
         }
@@ -144,7 +152,9 @@ impl Shop {
             save = true;
         }
 
-        if save {
+        if save && !role.may(Need::Settings) {
+            self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
+        } else if save {
             match company::update_bill_details(conn, firm.id, &self.details()) {
                 Ok(saved) => {
                     // The engine trims and may blank a field: show what it kept, so the

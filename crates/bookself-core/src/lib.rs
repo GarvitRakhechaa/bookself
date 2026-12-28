@@ -66,6 +66,8 @@ pub mod reports;
 /// SmartFind: one box that finds a ledger, an item or a voucher by name.
 pub mod search;
 pub mod stock;
+/// The people who use the books, and what each of them may do -- the roles behind m79.
+pub mod users;
 pub mod voucher;
 pub mod vouchers;
 

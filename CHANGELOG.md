@@ -8,6 +8,32 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **People: who is at the keyboard, and what they may do.** One books file is one shop, and a
+  shop is more than one person -- the owner, the muneem who posts the bills, the hand at the
+  counter -- but until now the file had no idea who was typing: every line of the edit log said
+  *what* changed and never *who* changed it, and any of them could void a bill or delete an
+  account. Schema **v13** adds `app_user` -- a name, a role, a salted PIN -- and the log's new
+  `user_name` column; a books file from before opens, gains both, and its older lines read as
+  nobody's rather than borrowing a name. The window now opens on **"Who is posting?"**: pick the
+  person, type the PIN, `Enter`. A file with nobody in it asks for the **owner** instead, because
+  somebody has to be able to administer the file. **An owner may do everything; an accountant and
+  an operator may post a voucher and keep the masters, and nothing that takes something away** --
+  no cancelling, no deleting a ledger or an item, no restoring a backup, no importing a file, no
+  changing the shop's details, no adding people -- and the rule is the engine's (`users::Role::may`),
+  asked by the window rather than re-decided in it, so the buttons and the refusal cannot drift.
+  (Today those two roles are the same set of permissions; shops name people that way, and the
+  difference gets filled in when a shop asks for it.) Three more rules worth stating: the **last
+  owner standing cannot be demoted or retired**, a name is one person however it is capitalised,
+  and a PIN is four to six digits -- typed at a counter, not kept in a password manager. The PIN
+  is stored salted and stirred, which is a way of not writing a PIN down, **not a lock on the
+  file**: anyone holding the books can read them. What the PIN does is stop the wrong person at
+  the keyboard, and what the name does is say who did what: every write now leaves the name on its
+  log line, and the **Edit log** screen has a *Who* column. Signing in writes the name into the
+  file's own settings, which is how the log finds it -- the window and the log read the same row,
+  so the two cannot disagree. Ten engine tests: the role table, adding a person, a shared name, the
+  PIN's shape, the right and the wrong PIN, the name on the line, the last owner, a new PIN, a
+  retired person, and a pre-m79 file carried forward.
+
 - **Statistics: what the shop did, counted.** A shopkeeper asks *how much did I write this
   month* as often as *what is my profit*, and until now that answer was a hunt through six
   reports adding up rows by hand. There is a **Statistics** report now -- the thirteenth name in

@@ -8,6 +8,7 @@
 use crate::i18n::{Key, Lang};
 use bookself_core::models::{Company, Item};
 use bookself_core::stock::Position;
+use bookself_core::users::{Need, Role};
 use bookself_core::{items, money, stock, voucher};
 use eframe::egui;
 use rusqlite::Connection;
@@ -64,6 +65,7 @@ impl Items {
         conn: &Connection,
         company: &Company,
         lang: Lang,
+        role: Role,
     ) -> bool {
         if self.loaded_for != Some(company.id) {
             self.refresh(conn, company);
@@ -269,13 +271,17 @@ impl Items {
             }
         }
         if let Some(id) = remove {
-            match items::delete(conn, id) {
-                Ok(()) => {
-                    self.outcome = Some(lang.t(Key::MsgItemDeleted).to_string());
-                    changed = true;
-                }
-                Err(error) => {
-                    self.outcome = Some(format!("{} {}", lang.t(Key::MsgCannotDelete), error));
+            if !role.may(Need::Delete) {
+                self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
+            } else {
+                match items::delete(conn, id) {
+                    Ok(()) => {
+                        self.outcome = Some(lang.t(Key::MsgItemDeleted).to_string());
+                        changed = true;
+                    }
+                    Err(error) => {
+                        self.outcome = Some(format!("{} {}", lang.t(Key::MsgCannotDelete), error));
+                    }
                 }
             }
         }

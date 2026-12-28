@@ -101,6 +101,9 @@ pub struct Entry {
     pub label: String,
     /// What actually changed, in the words the engine can stand behind.
     pub detail: String,
+    /// Who did it: the name signed in when the write happened, or empty when nobody was. A
+    /// blank is the truth about a file from before the file knew who was typing.
+    pub user: String,
 }
 
 /// Write one line. The engine calls this from inside the write it describes, after that write
@@ -113,9 +116,12 @@ pub fn record(
     label: &str,
     detail: &str,
 ) -> Result<()> {
+    // Who is at the keyboard is a fact about the file, not a parameter threaded through every
+    // write in the engine: the sign-in left the name in `app_meta`, and the line reads it there.
+    let user = crate::users::current_name(conn)?;
     conn.execute(
-        "INSERT INTO edit_log (company_id, at, day, kind, action, label, detail)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO edit_log (company_id, at, day, kind, action, label, detail, user_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             company_id,
             db::now_iso(),
@@ -123,7 +129,8 @@ pub fn record(
             kind.as_str(),
             action.as_str(),
             label.trim(),
-            detail.trim()
+            detail.trim(),
+            user
         ],
     )?;
     Ok(())
@@ -145,7 +152,7 @@ pub fn list(
     let limit = if limit == 0 { DEFAULT_LIMIT } else { limit } as i64;
 
     let mut stmt = conn.prepare(
-        "SELECT id, at, day, kind, action, label, detail
+        "SELECT id, at, day, kind, action, label, detail, user_name
          FROM edit_log
          WHERE company_id = ?1
            AND (?2 IS NULL OR day >= ?2)
@@ -166,6 +173,7 @@ pub fn list(
             action: Action::parse(&action).unwrap_or(Action::Altered),
             label: row.get(5)?,
             detail: row.get(6)?,
+            user: row.get(7)?,
         })
     })?;
     let mut entries = Vec::new();

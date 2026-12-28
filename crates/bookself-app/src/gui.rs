@@ -31,6 +31,7 @@ use crate::vouchers::Vouchers;
 use crate::wizard::Wizard;
 use bookself_core::models::{Company, Group, Ledger, VoucherType};
 use bookself_core::reports::{Snapshot, TrialBalance};
+use bookself_core::users::{self, Need, Role, User};
 use bookself_core::{
     appdirs, backup, company, dates, db, integrity, ledger, money, reports, voucher, CompanyOptions,
 };
@@ -180,6 +181,10 @@ struct Books {
     goto: keys::Palette,
     show_goto: bool,
     edit_log: EditLogView,
+    /// Who is signed in. `None` means nobody: the window asks before it draws anything else.
+    session: Option<User>,
+    login: Login,
+    people: People,
     settings: Settings,
     show_help: bool,
     /// The window remembers its size in the books file, like everything else.
@@ -227,6 +232,9 @@ impl Books {
             goto: keys::Palette::new(),
             show_goto: false,
             edit_log: EditLogView::new(),
+            session: None,
+            login: Login::new(),
+            people: People::new(),
             settings: Settings::new(),
             show_help: false,
             window: WindowSize::default(),
@@ -381,6 +389,8 @@ impl Books {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
+        let mut switch = false;
+        let mut show_people = false;
         ui.horizontal(|ui| {
             ui.heading(lang.t(Key::AppName));
             ui.separator();
@@ -414,7 +424,23 @@ impl Books {
             }
             ui.separator();
             ui.label(lang.t(Key::AmountInInr));
+            if let Some(session) = self.session.as_ref() {
+                ui.separator();
+                ui.label(format!("{} ({})", session.name, lang.role(session.role)));
+                if ui.button(lang.t(Key::ActionSwitchUser)).clicked() {
+                    switch = true;
+                }
+                if session.may(Need::Users) && ui.button(lang.t(Key::ActionPeople)).clicked() {
+                    show_people = true;
+                }
+            }
         });
+        if switch {
+            self.sign_out();
+        }
+        if show_people {
+            self.people.open = true;
+        }
     }
 
     /// The screen tabs: the books, then one tab per voucher type.
@@ -1077,6 +1103,23 @@ impl Books {
 impl eframe::App for Books {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.shortcuts(ctx);
+        // Nobody has said who they are: the file will not draw until somebody does. A shop
+        // with one hand at the counter still gets one name in the log, and a shop with three
+        // gets three people who can be told apart afterwards.
+        if self.session.is_none() {
+            egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+                ui.label(self.status.as_str());
+                ui.label(self.path.display().to_string());
+            });
+            egui::CentralPanel::default().show(ctx, |ui| self.login_panel(ui));
+            return;
+        }
+        let role = self
+            .session
+            .as_ref()
+            .map(|user| user.role)
+            .unwrap_or(Role::Operator);
+        self.people_window(ctx);
         if let Some(size) = self.window.wanted.take() {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
         }
@@ -1110,7 +1153,7 @@ impl eframe::App for Books {
                 Screen::Vouchers => {
                     let cancelled = match self.current.clone() {
                         Some(company) => match self.conn.as_ref() {
-                            Some(conn) => self.vouchers.ui(ui, conn, &company, self.lang),
+                            Some(conn) => self.vouchers.ui(ui, conn, &company, self.lang, role),
                             None => false,
                         },
                         None => false,
@@ -1122,7 +1165,7 @@ impl eframe::App for Books {
                 Screen::Safety => {
                     let action = match (self.current.clone(), self.conn.as_ref()) {
                         (Some(company), Some(conn)) => {
-                            self.safety.ui(ui, conn, &company, self.lang)
+                            self.safety.ui(ui, conn, &company, self.lang, role)
                         }
                         _ => None,
                     };
@@ -1133,7 +1176,7 @@ impl eframe::App for Books {
                 Screen::Exchange => {
                     let changed = match (self.current.clone(), self.conn.as_ref()) {
                         (Some(company), Some(conn)) => {
-                            self.exchange.ui(ui, conn, &company, self.lang)
+                            self.exchange.ui(ui, conn, &company, self.lang, role)
                         }
                         _ => false,
                     };
@@ -1181,7 +1224,7 @@ impl eframe::App for Books {
                 Screen::Masters => {
                     let changed = match (self.current.clone(), self.conn.as_ref()) {
                         (Some(company), Some(conn)) => {
-                            self.masters.ui(ui, conn, &company, self.lang)
+                            self.masters.ui(ui, conn, &company, self.lang, role)
                         }
                         _ => false,
                     };
@@ -1191,7 +1234,9 @@ impl eframe::App for Books {
                 }
                 Screen::Items => {
                     let changed = match (self.current.clone(), self.conn.as_ref()) {
-                        (Some(company), Some(conn)) => self.items.ui(ui, conn, &company, self.lang),
+                        (Some(company), Some(conn)) => {
+                            self.items.ui(ui, conn, &company, self.lang, role)
+                        }
                         _ => false,
                     };
                     if changed {
@@ -1232,7 +1277,7 @@ impl eframe::App for Books {
                 }
                 Screen::Shop => {
                     let written = match (self.current.clone(), self.conn.as_ref()) {
-                        (Some(firm), Some(conn)) => self.shop.ui(ui, conn, &firm, self.lang),
+                        (Some(firm), Some(conn)) => self.shop.ui(ui, conn, &firm, self.lang, role),
                         _ => false,
                     };
                     if written {
@@ -1354,4 +1399,383 @@ fn database_path() -> PathBuf {
     }
     let _ = appdirs::ensure_dirs();
     appdirs::data_dir().join("books.db")
+}
+
+// ---------------------------------------------------------------------------
+// who is at the keyboard
+// ---------------------------------------------------------------------------
+
+/// The sign-in box: who, and their PIN.
+struct Login {
+    name: String,
+    pin: String,
+    /// The second PIN, on the one screen that writes a PIN for the first time.
+    confirm: String,
+    /// The engine's complaint, or the sentence that says the two PINs differ.
+    outcome: Option<String>,
+}
+
+impl Login {
+    fn new() -> Self {
+        Self {
+            name: String::new(),
+            pin: String::new(),
+            confirm: String::new(),
+            outcome: None,
+        }
+    }
+}
+
+/// The people window: who may use this file, and the three things an owner does about it --
+/// add somebody, retire somebody, give somebody a new PIN.
+struct People {
+    open: bool,
+    rows: Vec<User>,
+    selected: String,
+    new_pin: String,
+    /// The add form.
+    name: String,
+    pin: String,
+    role: Role,
+    message: Option<String>,
+}
+
+impl People {
+    fn new() -> Self {
+        Self {
+            open: false,
+            rows: Vec::new(),
+            selected: String::new(),
+            new_pin: String::new(),
+            name: String::new(),
+            pin: String::new(),
+            role: Role::Operator,
+            message: None,
+        }
+    }
+}
+
+impl Books {
+    /// Who is posting? The only thing the window draws while nobody has signed in.
+    ///
+    /// A file with nobody in it asks for the owner instead: somebody has to be able to
+    /// administer the file, and the first person creates themselves as the owner.
+    fn login_panel(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let mut signing_in = false;
+        {
+            let Some(conn) = self.conn.as_ref() else {
+                ui.label(self.path.display().to_string());
+                return;
+            };
+            let people = match users::active(conn) {
+                Ok(people) => people,
+                Err(error) => {
+                    ui.label(error.to_string());
+                    return;
+                }
+            };
+
+            ui.add_space(24.0);
+            ui.heading(lang.t(Key::LoginHeading));
+            ui.add_space(8.0);
+
+            if people.is_empty() {
+                // First run: the file has no people in it, so the first one is the owner.
+                egui::Grid::new("login-first")
+                    .num_columns(2)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(lang.t(Key::ColumnName));
+                        ui.text_edit_singleline(&mut self.login.name);
+                        ui.end_row();
+                        ui.label(lang.t(Key::LoginPin));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.login.pin)
+                                .password(true)
+                                .desired_width(90.0),
+                        );
+                        ui.end_row();
+                        ui.label(lang.t(Key::LoginConfirm));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.login.confirm)
+                                .password(true)
+                                .desired_width(90.0),
+                        );
+                        ui.end_row();
+                    });
+                if ui.button(lang.t(Key::LoginFirstOwner)).clicked() {
+                    if self.login.pin != self.login.confirm {
+                        self.login.outcome = Some(lang.t(Key::MsgPinMismatch).to_string());
+                    } else {
+                        let made =
+                            users::create(conn, &self.login.name, Role::Owner, &self.login.pin)
+                                .and_then(|owner| {
+                                    users::sign_in(conn, &owner.name, &self.login.pin)
+                                });
+                        match made {
+                            Ok(user) => {
+                                self.session = Some(user);
+                                signing_in = true;
+                            }
+                            Err(error) => self.login.outcome = Some(error.to_string()),
+                        }
+                    }
+                }
+            } else {
+                if self.login.name.trim().is_empty() {
+                    self.login.name = people[0].name.clone();
+                }
+                let mut go = false;
+                egui::Grid::new("login-grid")
+                    .num_columns(2)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(lang.t(Key::ColumnName));
+                        egui::ComboBox::from_id_salt("login-person")
+                            .selected_text(self.login.name.clone())
+                            .show_ui(ui, |ui| {
+                                for person in &people {
+                                    ui.selectable_value(
+                                        &mut self.login.name,
+                                        person.name.clone(),
+                                        person.name.as_str(),
+                                    );
+                                }
+                            });
+                        ui.end_row();
+                        ui.label(lang.t(Key::LoginPin));
+                        let field = ui.add(
+                            egui::TextEdit::singleline(&mut self.login.pin)
+                                .password(true)
+                                .desired_width(90.0),
+                        );
+                        go = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        ui.end_row();
+                    });
+                if ui.button(lang.t(Key::LoginSignIn)).clicked() {
+                    go = true;
+                }
+                if go {
+                    match users::sign_in(conn, &self.login.name, &self.login.pin) {
+                        Ok(user) => {
+                            self.session = Some(user);
+                            signing_in = true;
+                        }
+                        Err(error) => {
+                            self.login.outcome = Some(error.to_string());
+                            self.login.pin.clear();
+                        }
+                    }
+                }
+            }
+
+            if let Some(message) = self.login.outcome.as_deref() {
+                ui.add_space(6.0);
+                ui.label(message);
+            }
+            ui.add_space(12.0);
+            ui.weak(self.path.display().to_string());
+        }
+
+        if signing_in {
+            if let Some(user) = self.session.clone() {
+                self.status = format!(
+                    "{} {} ({})",
+                    lang.t(Key::MsgSignedIn),
+                    user.name,
+                    lang.role(user.role)
+                );
+            }
+            self.login.pin.clear();
+            self.login.confirm.clear();
+            self.login.outcome = None;
+            self.people.rows.clear();
+            self.reload();
+        }
+    }
+
+    /// Nobody is at the keyboard any more: the next write will say so.
+    fn sign_out(&mut self) {
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = users::sign_out(conn);
+        }
+        self.session = None;
+        self.people.open = false;
+        self.login.name.clear();
+        self.login.pin.clear();
+        self.login.confirm.clear();
+        self.login.outcome = None;
+        self.status = self.lang.t(Key::ActionSwitchUser).to_string();
+    }
+
+    /// The people who may use this file. Only an owner may change any of it; anybody else who
+    /// opens the window is told so rather than shown buttons that do nothing.
+    fn people_window(&mut self, ctx: &egui::Context) {
+        if !self.people.open {
+            return;
+        }
+        let lang = self.lang;
+        let mut open = true;
+        egui::Window::new(lang.t(Key::ActionPeople))
+            .open(&mut open)
+            .default_width(400.0)
+            .show(ctx, |ui| {
+                let Some(conn) = self.conn.as_ref() else {
+                    return;
+                };
+                let may = self
+                    .session
+                    .as_ref()
+                    .map(|user| user.may(Need::Users))
+                    .unwrap_or(false);
+                if !may {
+                    ui.label(lang.t(Key::MsgNotAllowed));
+                    return;
+                }
+                if self.people.rows.is_empty() {
+                    self.people.rows = users::list(conn).unwrap_or_default();
+                    if self.people.selected.trim().is_empty() {
+                        if let Some(first) = self.people.rows.first() {
+                            self.people.selected = first.name.clone();
+                        }
+                    }
+                }
+                let rows = self.people.rows.clone();
+                let selected = rows
+                    .iter()
+                    .find(|person| person.name == self.people.selected)
+                    .cloned();
+
+                let mut retire: Option<bool> = None;
+                let mut reset = false;
+                let mut add = false;
+
+                egui::Grid::new("people-grid")
+                    .num_columns(2)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(lang.t(Key::ColumnName));
+                        egui::ComboBox::from_id_salt("people-person")
+                            .selected_text(self.people.selected.clone())
+                            .show_ui(ui, |ui| {
+                                for person in &rows {
+                                    let text =
+                                        format!("{} ({})", person.name, lang.role(person.role));
+                                    ui.selectable_value(
+                                        &mut self.people.selected,
+                                        person.name.clone(),
+                                        text,
+                                    );
+                                }
+                            });
+                        ui.end_row();
+                        ui.label(lang.t(Key::LoginPin));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.people.new_pin)
+                                .password(true)
+                                .desired_width(90.0),
+                        );
+                        ui.end_row();
+                    });
+
+                if let Some(person) = selected.as_ref() {
+                    ui.horizontal(|ui| {
+                        ui.weak(format!("{} ({})", person.name, lang.role(person.role)));
+                        if ui.button(lang.t(Key::ActionSave)).clicked() {
+                            reset = true;
+                        }
+                        let toggle = if person.active {
+                            lang.t(Key::ActionRetire)
+                        } else {
+                            lang.t(Key::ActionUnretire)
+                        };
+                        if ui.button(toggle).clicked() {
+                            retire = Some(!person.active);
+                        }
+                    });
+                }
+
+                ui.separator();
+                egui::Grid::new("people-add")
+                    .num_columns(2)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(lang.t(Key::ColumnName));
+                        ui.text_edit_singleline(&mut self.people.name);
+                        ui.end_row();
+                        ui.label(lang.t(Key::LoginPin));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.people.pin)
+                                .password(true)
+                                .desired_width(90.0),
+                        );
+                        ui.end_row();
+                        ui.label(lang.t(Key::ActionPeople));
+                        egui::ComboBox::from_id_salt("people-role")
+                            .selected_text(lang.role(self.people.role))
+                            .show_ui(ui, |ui| {
+                                for option in Role::ALL {
+                                    ui.selectable_value(
+                                        &mut self.people.role,
+                                        option,
+                                        lang.role(option),
+                                    );
+                                }
+                            });
+                        ui.end_row();
+                    });
+                if ui.button(lang.t(Key::ActionAdd)).clicked() {
+                    add = true;
+                }
+
+                let mut message: Option<String> = None;
+                let mut changed = false;
+                if let Some(person) = selected.as_ref() {
+                    if let Some(active) = retire {
+                        match users::set_active(conn, person.id, active) {
+                            Ok(updated) => {
+                                message =
+                                    Some(format!("{} ({})", updated.name, lang.role(updated.role)));
+                                changed = true;
+                            }
+                            Err(error) => message = Some(error.to_string()),
+                        }
+                    }
+                    if reset {
+                        match users::set_pin(conn, person.id, &self.people.new_pin) {
+                            Ok(()) => {
+                                message = Some(lang.t(Key::MsgDetailsSaved).to_string());
+                                self.people.new_pin.clear();
+                            }
+                            Err(error) => message = Some(error.to_string()),
+                        }
+                    }
+                }
+                if add {
+                    match users::create(conn, &self.people.name, self.people.role, &self.people.pin)
+                    {
+                        Ok(person) => {
+                            message =
+                                Some(format!("{} {}", lang.t(Key::MsgPersonAdded), person.name));
+                            self.people.selected = person.name.clone();
+                            self.people.name.clear();
+                            self.people.pin.clear();
+                            changed = true;
+                        }
+                        Err(error) => message = Some(error.to_string()),
+                    }
+                }
+                self.people.message = message;
+                if changed {
+                    self.people.rows = users::list(conn).unwrap_or_default();
+                }
+
+                if let Some(message) = self.people.message.as_deref() {
+                    ui.add_space(6.0);
+                    ui.label(message);
+                }
+            });
+        self.people.open = open;
+    }
 }

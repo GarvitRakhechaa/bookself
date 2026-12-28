@@ -16,6 +16,8 @@
 //! Adding a language means one more `hindi!`-style table and one more arm in
 //! [`Lang::t`]; no call site changes, because the app never types a label inline.
 
+use bookself_core::users::Role;
+
 /// A language of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Lang {
@@ -565,6 +567,21 @@ strings! {
     HeadingGoTo => "Go to",
     HintGoTo => "Type a screen's name",
     MsgGoToNothing => "No screen by that name.",
+    LoginHeading => "Who is posting?",
+    LoginFirstOwner => "Add the owner",
+    LoginPin => "PIN",
+    LoginConfirm => "PIN again",
+    LoginSignIn => "Sign in",
+    MsgSignedIn => "Signed in as",
+    MsgPinMismatch => "The two PINs are not the same.",
+    MsgNotAllowed => "Only the owner can do that.",
+    MsgPersonAdded => "Added",
+    ActionSwitchUser => "Switch user",
+    ActionPeople => "People",
+    RoleOwner => "Owner",
+    RoleAccountant => "Accountant",
+    RoleOperator => "Operator",
+    ColumnWho => "Who",
     ReportStatistics => "Statistics",
     StatMasters => "Masters",
     StatBusiest => "Busiest day",
@@ -1054,6 +1071,21 @@ hindi! {
     HeadingGoTo => "कहाँ जाएँ",
     HintGoTo => "स्क्रीन का नाम लिखिए",
     MsgGoToNothing => "इस नाम की कोई स्क्रीन नहीं।",
+    LoginHeading => "कौन पोस्ट कर रहा है?",
+    LoginFirstOwner => "मालिक जोड़िए",
+    LoginPin => "पिन",
+    LoginConfirm => "पिन दोबारा",
+    LoginSignIn => "साइन इन",
+    MsgSignedIn => "साइन इन:",
+    MsgPinMismatch => "दोनों पिन एक नहीं हैं।",
+    MsgNotAllowed => "यह सिर्फ़ मालिक कर सकता है।",
+    MsgPersonAdded => "जोड़ दिया",
+    ActionSwitchUser => "उपयोगकर्ता बदलें",
+    ActionPeople => "लोग",
+    RoleOwner => "मालिक",
+    RoleAccountant => "मुनीम",
+    RoleOperator => "ऑपरेटर",
+    ColumnWho => "किसने",
     ReportRegisterSale => "बिक्री रजिस्टर",
     ReportRegisterPurchase => "खरीद रजिस्टर",
     ReportRegisterPayment => "भुगतान रजिस्टर",
@@ -1238,6 +1270,15 @@ impl Lang {
                     format!("{lines} वाउचर; {cancelled} रद्द और जोड़ से बाहर")
                 }
             }
+        }
+    }
+
+    /// The role a person holds, in the shop's own language.
+    pub fn role(self, role: Role) -> &'static str {
+        match role {
+            Role::Owner => self.t(Key::RoleOwner),
+            Role::Accountant => self.t(Key::RoleAccountant),
+            Role::Operator => self.t(Key::RoleOperator),
         }
     }
 

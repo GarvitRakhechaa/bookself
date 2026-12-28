@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 12;
+pub const SCHEMA_VERSION: i32 = 13;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -132,7 +132,12 @@ fn migrate(conn: &Connection) -> Result<()> {
     // currency was written in rupees, which is what they say (docs/forex-scope.md).
     if version < 9 {
         add_column_if_missing(conn, "voucher", "currency", "TEXT")?;
-        add_column_if_missing(conn, "voucher", "fx_rate_micro", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_if_missing(
+            conn,
+            "voucher",
+            "fx_rate_micro",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
         add_column_if_missing(conn, "voucher", "fx_total", "INTEGER NOT NULL DEFAULT 0")?;
         debug_assert!(
             table_exists(conn, "currency").unwrap_or(false),
@@ -172,6 +177,18 @@ fn migrate(conn: &Connection) -> Result<()> {
         debug_assert!(
             table_exists(conn, "voucher_clarification").unwrap_or(false),
             "schema.sql must create `voucher_clarification` before migrate runs"
+        );
+    }
+
+    // v12 -> v13: the people who use the books, and who did what (m79). `app_user` arrives
+    // complete from `schema.sql`; a column on an existing table cannot, so the log's new
+    // `user_name` is added here. Every line written before this version keeps its blank name,
+    // and that is the honest reading: nobody said who it was.
+    if version < 13 {
+        add_column_if_missing(conn, "edit_log", "user_name", "TEXT NOT NULL DEFAULT ''")?;
+        debug_assert!(
+            table_exists(conn, "app_user").unwrap_or(false),
+            "schema.sql must create `app_user` before migrate runs"
         );
     }
 

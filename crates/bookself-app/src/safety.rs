@@ -8,6 +8,7 @@
 
 use crate::i18n::{Key, Lang};
 use bookself_core::models::Company;
+use bookself_core::users::{Need, Role};
 use bookself_core::{appdirs, backup, db, integrity};
 use eframe::egui;
 use rusqlite::Connection;
@@ -70,6 +71,7 @@ impl Safety {
         conn: &Connection,
         company: &Company,
         lang: Lang,
+        role: Role,
     ) -> Option<Action> {
         let folder = backup_dir();
         if !self.loaded {
@@ -173,6 +175,15 @@ impl Safety {
             ui.label(outcome);
         }
 
+        // Taking a copy is harmless; putting one back over the books is the owner's call, and
+        // so is taking one: the button that copies the file is the same button a restore
+        // starts from, and a person who may not restore has no business copying either.
+        if back_up || restore {
+            if !role.may(Need::Backup) {
+                self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
+                return None;
+            }
+        }
         if back_up {
             let keep = self.keep_count();
             return Some(Action::BackUp { keep });

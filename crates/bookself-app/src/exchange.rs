@@ -20,6 +20,7 @@
 use crate::i18n::{Key, Lang};
 use bookself_core::masters as core_masters;
 use bookself_core::models::{Company, VoucherType};
+use bookself_core::users::{Need, Role};
 use bookself_core::vouchers as core_vouchers;
 use bookself_core::{appdirs, dates};
 use eframe::egui;
@@ -280,6 +281,7 @@ impl Exchange {
         conn: &Connection,
         company: &Company,
         lang: Lang,
+        role: Role,
     ) -> bool {
         if self.loaded_for != Some(company.id) {
             self.loaded_for = Some(company.id);
@@ -390,7 +392,9 @@ impl Exchange {
             }
         }
 
-        if import {
+        if import && !role.may(Need::Import) {
+            self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
+        } else if import {
             if let Some((path, _)) = self.checked.clone() {
                 self.outcome = Some(match import_path(conn, company, &path, lang) {
                     Ok(text) => {

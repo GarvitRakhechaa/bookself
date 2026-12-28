@@ -206,3 +206,19 @@ CREATE INDEX IF NOT EXISTS idx_line_voucher ON voucher_line (voucher_id);
 CREATE INDEX IF NOT EXISTS idx_line_item ON voucher_line (item_id);
 CREATE INDEX IF NOT EXISTS idx_recurring_company ON recurring (company_id, is_active, next_due);
 CREATE INDEX IF NOT EXISTS idx_edit_log_company ON edit_log (company_id, at DESC);
+
+-- The people who use this file (m79): a name, a role, and a PIN that keeps an honest person
+-- honest. Not company-scoped: one shop's people are the same people in every set of books the
+-- file holds. The PIN is stored salted and stirred (`users::digest`), which is a way of not
+-- writing a PIN down, not a lock on the file -- anyone holding the file can read the books.
+CREATE TABLE IF NOT EXISTS app_user (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT    NOT NULL,
+    role       TEXT    NOT NULL CHECK (role IN ('owner', 'accountant', 'operator')),
+    salt       TEXT    NOT NULL,
+    pin_hash   TEXT    NOT NULL,
+    is_active  INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT    NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_app_user_name ON app_user (name COLLATE NOCASE);
