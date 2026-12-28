@@ -7,6 +7,20 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.11.0] - 2026-12-28
+
+The release that closes the last two rows of the Tally list. A **group voucher register** answers
+the question a shop asks when a heading on the trial balance looks wrong: press the group and the
+vouchers behind it are listed -- the group and every group under it -- a cancelled voucher struck
+through and out of the total, and a document on no group at all, because it posts no legs. And a
+**reversing journal**: the entry stands and its own opposite stands beside it, dated the day it is
+taken back, numbered in its own `RJ-` series so the journals beside it are never consumed, asking
+for a reason and refusing a date before the one it reverses -- the pair written in one
+transaction, the link held by the books, and neither half cancellable on its own. Nothing in these
+tables is left open any more. Schema **v14**. **611 tests.**
+
 ### Added
 - **Reversing journal: an entry and its own opposite, dated the day it is taken back.** Every other
   way a wrong entry leaves the books in this app erases it -- a cancellation takes the voucher out
@@ -70,6 +84,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hundred thousand -- with a documented exception instead of being flattened. Six files are
   formatted once by the pinned rustfmt. No behaviour changes.
 
+### Upgrading
+A books file from `0.10.0` -- or from any release before it -- opens unchanged and is carried
+forward the next time it is opened, on its own: schema **v14** adds one column,
+`voucher.reversal_of`, and every voucher already in the file reads as **not a reversal**, which is
+exactly what it is. No voucher is retyped, no figure restated, and the reversals a shop posts from
+here on sit beside the entries they take back rather than erasing them. Back up first, as always:
+**Safety -> Back up now** writes a copy the restore knows how to find.
 
 ## [0.10.0] - 2026-12-28
 
@@ -1057,7 +1078,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.11.0
 [0.10.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.10.0
 [0.9.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.9.0
 [0.8.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.8.0

@@ -3,9 +3,8 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-28 · **tag:** `v0.10.0`, with `0.11.0` after the reversing journal's
-window · **schema:** v14 · **tests:** 611 with the window and 572 without (`cargo test` decides:
-engine 410, core unit 114, app 76 + 10, 1 doc test)
+**Last updated:** 2026-12-28 · **tag:** `v0.11.0` · **schema:** v14 · **tests:** 611 with the
+window and 572 without (`cargo test` decides: engine 410, core unit 114, app 76 + 10, 1 doc test)
 
 ```
 MVP      [##########] 11 / 11   done
