@@ -178,6 +178,30 @@ strings! {
     StatusReady => "Ready.",
     NavDashboard => "Dashboard",
     NavLedgers => "Ledgers",
+    NavGroupBooks => "Books",
+    NavGroupMasters => "Masters",
+    NavGroupSetup => "Setup",
+
+    ActionPickDay => "Pick a day",
+    MonthJan => "January",
+    MonthFeb => "February",
+    MonthMar => "March",
+    MonthApr => "April",
+    MonthMay => "May",
+    MonthJun => "June",
+    MonthJul => "July",
+    MonthAug => "August",
+    MonthSep => "September",
+    MonthOct => "October",
+    MonthNov => "November",
+    MonthDec => "December",
+    WeekMon => "M",
+    WeekTue => "T",
+    WeekWed => "W",
+    WeekThu => "T",
+    WeekFri => "F",
+    WeekSat => "S",
+    WeekSun => "S",
     NewCompanyHeading => "Create your first company",
     FieldCompanyName => "Company name",
     FieldStateCode => "State code",
@@ -685,6 +709,30 @@ hindi! {
     StatusReady => "तैयार।",
     NavDashboard => "डैशबोर्ड",
     NavLedgers => "खाते",
+    NavGroupBooks => "किताबें",
+    NavGroupMasters => "मास्टर",
+    NavGroupSetup => "सेटअप",
+
+    ActionPickDay => "दिन चुनें",
+    MonthJan => "जनवरी",
+    MonthFeb => "फ़रवरी",
+    MonthMar => "मार्च",
+    MonthApr => "अप्रैल",
+    MonthMay => "मई",
+    MonthJun => "जून",
+    MonthJul => "जुलाई",
+    MonthAug => "अगस्त",
+    MonthSep => "सितंबर",
+    MonthOct => "अक्टूबर",
+    MonthNov => "नवंबर",
+    MonthDec => "दिसंबर",
+    WeekMon => "सो",
+    WeekTue => "मं",
+    WeekWed => "बु",
+    WeekThu => "गु",
+    WeekFri => "शु",
+    WeekSat => "श",
+    WeekSun => "र",
     NewCompanyHeading => "अपनी पहली कंपनी बनाएँ",
     FieldCompanyName => "कंपनी का नाम",
     FieldStateCode => "राज्य कोड",
@@ -1500,6 +1548,46 @@ impl Lang {
     ///
     /// An unknown kind falls back to [`Key::ReportUnknown`] rather than showing a
     /// machine identifier on screen.
+    /// The name of a month, 1 to 12, for the calendar's heading and its grid.
+    pub fn month_name(self, month: u32) -> &'static str {
+        self.t(match month {
+            1 => Key::MonthJan,
+            2 => Key::MonthFeb,
+            3 => Key::MonthMar,
+            4 => Key::MonthApr,
+            5 => Key::MonthMay,
+            6 => Key::MonthJun,
+            7 => Key::MonthJul,
+            8 => Key::MonthAug,
+            9 => Key::MonthSep,
+            10 => Key::MonthOct,
+            11 => Key::MonthNov,
+            _ => Key::MonthDec,
+        })
+    }
+
+    /// The heading over a month's grid: "April 2026".
+    ///
+    /// A sentence with a number in it, so it is a method and not a table entry: the word order
+    /// belongs to the language, not to the window that draws it.
+    pub fn month_and_year(self, month: u32, year: i64) -> String {
+        format!("{} {year}", self.month_name(month))
+    }
+
+    /// A weekday's initial over the grid, 0 being Monday. The week starts on Monday, which is
+    /// how a shop in India reads a calendar.
+    pub fn weekday_short(self, day: u32) -> &'static str {
+        self.t(match day {
+            0 => Key::WeekMon,
+            1 => Key::WeekTue,
+            2 => Key::WeekWed,
+            3 => Key::WeekThu,
+            4 => Key::WeekFri,
+            5 => Key::WeekSat,
+            _ => Key::WeekSun,
+        })
+    }
+
     pub fn report(self, kind: &str) -> &'static str {
         match kind {
             "trial_balance" => self.t(Key::ReportTrialBalance),

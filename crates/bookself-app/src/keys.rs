@@ -256,7 +256,7 @@ pub(crate) fn posts(mods: Mods, key: egui::Key) -> bool {
 pub(crate) fn screen_key(screen: Screen) -> Key {
     match screen {
         Screen::Dashboard => Key::NavDashboard,
-        Screen::Books => Key::NavLedgers,
+        Screen::Books => Key::ReportTrialBalance,
         Screen::Chart => Key::NavChart,
         Screen::Entry => Key::NavEntry,
         Screen::Vouchers => Key::NavVouchers,

@@ -13,7 +13,7 @@ use crate::diagnostics;
 use crate::documents::{DocRequest, Documents};
 use crate::drill::Target;
 use crate::editlogview::EditLogView;
-use crate::entry::{Entry, Kind};
+use crate::entry::Entry;
 use crate::exceptionsview::ExceptionsView;
 use crate::exchange::Exchange;
 use crate::fonts;
@@ -21,6 +21,7 @@ use crate::i18n::{Key, Lang};
 use crate::items::Items;
 use crate::keys::{self, Action};
 use crate::masters::Masters;
+use crate::nav;
 use crate::recurring::Recurring;
 use crate::reportview::ReportView;
 use crate::returns::Returns;
@@ -135,6 +136,20 @@ impl Screen {
     ];
 }
 
+/// The bar's own state, kept between frames because a menu has to survive the pointer
+/// travelling from the button into the list under it.
+#[derive(Default)]
+struct NavBar {
+    /// The open menu, as an index into [`nav::BAR`].
+    open: Option<usize>,
+    /// The button the pointer started resting on, and the moment it got there. The menu opens
+    /// when the rest has lasted [`nav::DWELL`], so crossing the bar opens nothing.
+    resting: Option<(usize, f64)>,
+    /// The box the open menu drew in the last frame. The pointer is allowed to be in either
+    /// the button or the menu; anywhere else shuts it.
+    menu: Option<egui::Rect>,
+}
+
 /// Where the chosen language is remembered, beside the window size.
 const LANG_KEY: &str = "lang";
 
@@ -167,6 +182,8 @@ pub struct Books {
     new_ledger: String,
     status: String,
     screen: Screen,
+    /// The bar across the top: which menu is open, and where the pointer is resting.
+    nav: NavBar,
     entry: Entry,
     vouchers: Vouchers,
     reports: ReportView,
@@ -223,6 +240,7 @@ impl Books {
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
             screen: Screen::Dashboard,
+            nav: NavBar::default(),
             entry: Entry::new(),
             vouchers: Vouchers::new(),
             reports: ReportView::new(),
@@ -453,145 +471,153 @@ impl Books {
         }
     }
 
-    /// The screen tabs: the books, then one tab per voucher type.
+    /// The bar across the top: eight buttons, four of them menus.
+    ///
+    /// Which screen sits under which button is [`nav::BAR`], not this function -- nothing here
+    /// knows what a screen is called, and nothing here decides where one lives. The menu opens
+    /// when the pointer rests on its button for [`nav::DWELL`] and shuts when the pointer
+    /// leaves it, which is the whole of the interaction: there is nothing to click to open.
+    ///
+    /// It stays open while the pointer is on the button or inside the list, and shuts when it
+    /// is anywhere else, or on Escape. With no pointer at all -- a keyboard, or a harness
+    /// driving the window -- nothing shuts it, because nothing has moved away.
     fn nav_bar(&mut self, ui: &mut egui::Ui) {
         if self.companies.is_empty() {
             return;
         }
         let lang = self.lang;
+        let now = ui.input(|input| input.time);
+        let pointer = ui.input(|input| input.pointer.hover_pos());
+        // Where the open menu hangs, as drawn this frame; and what a press chose.
+        let mut anchor: Option<egui::Rect> = None;
+        let mut chosen: Option<nav::Item> = None;
+
         ui.horizontal(|ui| {
-            if ui
-                .selectable_label(self.screen == Screen::Dashboard, lang.t(Key::NavDashboard))
-                .clicked()
-            {
-                self.screen = Screen::Dashboard;
-            }
-            if ui
-                .selectable_label(
-                    self.screen == Screen::Books,
-                    lang.t(Key::ReportTrialBalance),
-                )
-                .clicked()
-            {
-                self.screen = Screen::Books;
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Chart, lang.t(Key::NavChart))
-                .clicked()
-            {
-                self.screen = Screen::Chart;
-                self.chart.invalidate();
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Masters, lang.t(Key::NavLedgers))
-                .clicked()
-            {
-                self.screen = Screen::Masters;
-                self.masters.invalidate();
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Items, lang.t(Key::NavItems))
-                .clicked()
-            {
-                self.screen = Screen::Items;
-                self.items.invalidate();
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Recurring, lang.t(Key::NavRecurring))
-                .clicked()
-            {
-                self.screen = Screen::Recurring;
-                self.recurring.invalidate();
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Documents, lang.t(Key::NavDocuments))
-                .clicked()
-            {
-                self.screen = Screen::Documents;
-                self.documents.invalidate();
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Shop, lang.t(Key::NavShop))
-                .clicked()
-            {
-                self.screen = Screen::Shop;
-                self.shop.invalidate();
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Vouchers, lang.t(Key::NavVouchers))
-                .clicked()
-            {
-                self.screen = Screen::Vouchers;
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Reports, lang.t(Key::NavReports))
-                .clicked()
-            {
-                self.screen = Screen::Reports;
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Returns, lang.t(Key::NavReturns))
-                .clicked()
-            {
-                self.screen = Screen::Returns;
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Bank, lang.t(Key::NavBank))
-                .clicked()
-            {
-                self.screen = Screen::Bank;
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Safety, lang.t(Key::NavSafety))
-                .clicked()
-            {
-                self.screen = Screen::Safety;
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Exchange, lang.t(Key::NavExchange))
-                .clicked()
-            {
-                self.screen = Screen::Exchange;
-                self.exchange.invalidate();
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Clarify, lang.t(Key::NavClarify))
-                .clicked()
-            {
-                self.screen = Screen::Clarify;
-                self.clarify.invalidate();
-            }
-            if ui
-                .selectable_label(
-                    self.screen == Screen::Exceptions,
-                    lang.t(Key::HeadingExceptions),
-                )
-                .clicked()
-            {
-                self.screen = Screen::Exceptions;
-                self.exception_view.invalidate();
-            }
-            if ui
-                .selectable_label(self.screen == Screen::EditLog, lang.t(Key::NavEditLog))
-                .clicked()
-            {
-                self.screen = Screen::EditLog;
-            }
-            if ui
-                .selectable_label(self.screen == Screen::Settings, lang.t(Key::NavSettings))
-                .clicked()
-            {
-                self.screen = Screen::Settings;
-            }
-            ui.separator();
-            for kind in Kind::ALL {
-                let showing = self.screen == Screen::Entry && self.entry.kind() == kind;
-                if ui.selectable_label(showing, kind.heading(lang)).clicked() {
-                    self.entry.set_kind(kind);
-                    self.screen = Screen::Entry;
+            for (index, group) in nav::BAR.iter().enumerate() {
+                let mut text = lang.t(group.title).to_string();
+                if group.is_menu() {
+                    // The arrow is the promise that this button opens a list and does not go
+                    // anywhere by itself.
+                    text.push_str(nav::ARROW);
+                }
+                let response = ui.selectable_label(group.holds(self.screen), text);
+                if !group.is_menu() {
+                    if response.clicked() {
+                        chosen = group.items.first().copied();
+                    }
+                    continue;
+                }
+                // Where the pointer rests, and since when.
+                match self.nav.resting {
+                    Some((resting, since)) if resting == index => {
+                        if response.hovered() && now - since >= nav::DWELL {
+                            self.nav.open = Some(index);
+                        }
+                    }
+                    _ => {
+                        if response.hovered() {
+                            self.nav.resting = Some((index, now));
+                        }
+                    }
+                }
+                if self.nav.open == Some(index) {
+                    anchor = Some(response.rect);
+                }
+                // Off the button, and its menu is not the open one: the rest is over.
+                if !response.hovered()
+                    && self.nav.open != Some(index)
+                    && self.nav.resting.map(|(resting, _)| resting) == Some(index)
+                {
+                    self.nav.resting = None;
                 }
             }
         });
+
+        if self.nav.open.is_some() {
+            let near_button = matches!((anchor, pointer), (Some(rect), Some(at)) if rect.expand(4.0).contains(at));
+            let in_menu =
+                matches!((self.nav.menu, pointer), (Some(rect), Some(at)) if rect.contains(at));
+            let escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
+            let moved_away = anchor.is_some() && pointer.is_some() && !near_button && !in_menu;
+            if escaped || moved_away {
+                self.shut_nav();
+                anchor = None;
+            }
+        }
+
+        if let (Some(index), Some(rect)) = (self.nav.open, anchor) {
+            let group = &nav::BAR[index];
+            let screen = self.screen;
+            let kind = self.entry.kind();
+            let mut picked: Option<nav::Item> = None;
+            let area = egui::Area::new(egui::Id::new(("nav-menu", index)))
+                .order(egui::Order::Foreground)
+                .fixed_pos(egui::pos2(rect.left(), rect.bottom() + 2.0))
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::menu(ui.style()).show(ui, |ui| {
+                        ui.set_min_width(nav::MENU_WIDTH);
+                        for item in group.items {
+                            if ui
+                                .selectable_label(item.is_here(screen, kind), item.label(lang))
+                                .clicked()
+                            {
+                                picked = Some(*item);
+                            }
+                        }
+                    });
+                });
+            self.nav.menu = Some(area.response.rect);
+            if let Some(item) = picked {
+                self.go(item);
+                self.shut_nav();
+            }
+        }
+
+        if let Some(item) = chosen {
+            self.go(item);
+        }
+    }
+
+    /// Shut the open menu and forget the rest that opened it.
+    fn shut_nav(&mut self) {
+        self.nav.open = None;
+        self.nav.resting = None;
+        self.nav.menu = None;
+    }
+
+    /// Go where a button or a row says: a screen, or the entry form set to one voucher kind.
+    ///
+    /// Every screen switch in the bar comes through here, so a screen that has to be told to
+    /// read the books again is told once, in one place, and cannot be forgotten by a new
+    /// button.
+    fn go(&mut self, item: nav::Item) {
+        match item {
+            nav::Item::Screen(screen) => self.open_screen(screen),
+            nav::Item::Kind(kind) => {
+                self.entry.set_kind(kind);
+                self.screen = Screen::Entry;
+            }
+        }
+    }
+
+    /// Show a screen, and tell the ones that cache what they read from the books to read it
+    /// again. A screen not named here keeps what it had, which is why it is a `match` and not
+    /// an `if`: adding a screen to `Screen::ALL` without a home on the bar fails
+    /// `nav::tests` rather than quietly never refreshing.
+    fn open_screen(&mut self, screen: Screen) {
+        self.screen = screen;
+        match screen {
+            Screen::Chart => self.chart.invalidate(),
+            Screen::Masters => self.masters.invalidate(),
+            Screen::Items => self.items.invalidate(),
+            Screen::Recurring => self.recurring.invalidate(),
+            Screen::Documents => self.documents.invalidate(),
+            Screen::Shop => self.shop.invalidate(),
+            Screen::Exchange => self.exchange.invalidate(),
+            Screen::Clarify => self.clarify.invalidate(),
+            Screen::Exceptions => self.exception_view.invalidate(),
+            _ => {}
+        }
     }
 
     /// Keyboard: the map in `keys` decides what a chord means, and this turns the answer

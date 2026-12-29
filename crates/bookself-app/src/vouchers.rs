@@ -5,6 +5,7 @@
 //! The screen never edits a voucher and never deletes one: a wrong entry is voided, and
 //! the reports stop counting it.
 
+use crate::calendar;
 use crate::i18n::{Key, Lang};
 use crate::print;
 use bookself_core::bill::Bill;
@@ -102,23 +103,20 @@ impl Vouchers {
             ui.heading(title);
             ui.separator();
             ui.label(lang.t(Key::FieldDateFrom));
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.from)
-                        .hint_text("2026-04-01")
-                        .desired_width(100.0),
-                )
-                .changed()
+            if calendar::date_field(
+                ui,
+                "vouchers-from",
+                lang,
+                &mut self.from,
+                "2026-04-01",
+                100.0,
+            )
+            .changed()
             {
                 self.dirty = true;
             }
             ui.label(lang.t(Key::FieldDateTo));
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.to)
-                        .hint_text("2027-03-31")
-                        .desired_width(100.0),
-                )
+            if calendar::date_field(ui, "vouchers-to", lang, &mut self.to, "2027-03-31", 100.0)
                 .changed()
             {
                 self.dirty = true;

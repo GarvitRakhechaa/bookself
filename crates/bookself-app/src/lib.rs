@@ -37,6 +37,18 @@ pub mod preview;
 #[cfg(feature = "gui")]
 pub mod gui;
 
+/// A month under a date field: the grid a shop picks a day from, instead of typing
+/// `2026-04-01` into a box and hoping. The engine still owns the calendar -- see
+/// [`bookself_core::dates`].
+#[cfg(feature = "gui")]
+pub mod calendar;
+
+/// The bar across the top of the window: eight buttons, and the table that says which
+/// screens live under which one. `pub` so `tests/window.rs` can read the arrow a menu button
+/// draws; everything in it is crate-private, because nothing outside the window draws it.
+#[cfg(feature = "gui")]
+pub mod nav;
+
 /// The voucher entry form. Draws the numbers `bookself_core` quotes and posts through
 /// the engine; it is a view, not a second implementation.
 #[cfg(feature = "gui")]

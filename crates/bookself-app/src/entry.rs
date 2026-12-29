@@ -18,6 +18,7 @@
 //! (`voucher::Discount`), taken off the top before the tax and put on the Round Off ledger;
 //! the form only decides what to ask for.
 
+use crate::calendar;
 use crate::i18n::{Key, Lang};
 use crate::keys;
 use bookself_core::models::{Company, Side, Voucher, VoucherType};
@@ -387,12 +388,8 @@ impl Entry {
             .spacing([8.0, 6.0])
             .show(ui, |ui| {
                 let date_label = ui.label(lang.t(Key::ColumnDate));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.date)
-                        .hint_text("2026-04-01")
-                        .desired_width(120.0),
-                )
-                .labelled_by(date_label.id);
+                calendar::date_field(ui, "entry-date", lang, &mut self.date, "2026-04-01", 120.0)
+                    .labelled_by(date_label.id);
                 ui.end_row();
 
                 let first_label = ui.label(self.kind.first_label(lang));

@@ -7,7 +7,78 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **The fields a tax invoice needs, and the table for what is not accounting.** A Tally-style
+  invoice carries a block the goods never touch: the buyer's order and its date, the challan the
+  bill was made from, the transporter, the lorry receipt, the truck, the e-way bill, the credit
+  days. None of it moves a rupee, so none of it belongs on the voucher, where every column is
+  read by the reports. It gets one row per voucher in a table of its own (`bill_details`), written
+  only when the shop fills the form in -- a shop that does not use these fields has no rows at
+  all, which prints exactly like a bill with those fields blank.
+
+  The rest is letterhead: the shop gains a **tagline**, a **PAN**, a **bank block** (name,
+  account, IFSC, branch) and **terms** (one term per line, numbered when the paper is drawn); a
+  party gains an **address**, a **ship-to address** and a **PAN**. The three dates in the block
+  are held to the engine's own rule -- a challan dated `2026-04-31` is refused by name at the
+  counter, not discovered on paper -- and a PAN is checked and stored upper case, because it
+  prints beside the GSTIN and a wrong letter there is a bill the buyer's accountant will query.
+
+  The **due date is not stored**: it is the bill's date plus the credit days, worked out when the
+  paper is drawn, so changing the credit days changes the due date and the two can never
+  disagree. **Schema v15**: seven columns on `company`, three on `ledger`, and a new
+  `bill_details` table; an older books file gains all of them on open and keeps every voucher
+  (asserted by winding a file back to v14 and reopening it). Nothing prints differently yet --
+  the paper is the next patch -- and no arithmetic changed.
+
+- **The calendar is on every date field the shop types into.**- **The calendar is on every date field the shop types into.** m97 put a month grid beside the
+  financial year box; this puts the same grid everywhere a date is typed by hand, because a date
+  is the one thing in the window that has to be remembered exactly: **the entry form's date**, a
+  document's date, the voucher list's from/to, a report's from/to, the chart's "as on", the edit
+  log's from/to, the clarification worksheet's from/to and its "cleared on". Same box, same
+  button in the same place, so a shop learns it once.
+
+  The pattern is one line per field (`calendar::date_field`) and the grid's state lives in the
+  window's own memory, keyed by the field's name *and* where it is drawn -- which is what lets
+  two dates in one filter row have two grids instead of one shared between them. A day picked
+  **marks the box changed**, so every screen that reloads on `.changed()` (all of them) reloads
+  for a picked day exactly as it does for a typed one; that is asserted, because a picker that
+  writes the string but not the reload is a picker that looks broken. The month in **GSTR-1 / 3B
+  is deliberately left alone**: it is a month, not a day, and a day grid would put `2026-12-01`
+  into a field that reads `2026-12`. No schema change, no engine change.
+
+- **A calendar beside the financial year box.** Creating a company asked for the year start as
+  text -- `2026-04-01`, the one shape the engine reads -- and a shopkeeper who typed `1-4-2026`
+  got the engine's refusal and nothing else. There is now a **Pick a day** button beside the box
+  that opens a month grid: Monday first (how a calendar is read here), six rows always (so the
+  button under it does not move while a hand is on its way), arrows for a month and a year at a
+  time, and the day the box already holds shown as picked. The box stays -- typing a date you
+  know is faster -- and both write the same string, so `company::create` reads one thing.
+
+  The edge cases, and where they are answered: the **calendar itself is the engine's**, not a
+  second opinion -- `bookself_core::dates` gained `weekday` (0 is Monday) and made
+  `days_in_month`/`is_leap_year` public, so a **29 February** is offered in 2028 and not in 2026
+  or 2100, and `add_years` already clamps 29 February to the 28th when the year after it has no
+  29th, which is what `fiscal_year_range` hands the voucher rules. The grid **opens on the month
+  the box holds**, or on this month when the box is empty or holds something that is not a date
+  (that refusal stays with the engine, and the typed text is not thrown away). The walk **stops
+  at 2000 and 2100**, so a slip of the keyboard cannot leave a shop in the year 9999. A month
+  with four week-rows and one with six draw the same height. No schema change, no engine rule
+  changed: two functions in `dates` became public and one was added.
+
 ### Fixed
+- **The bar fits a shop's screen, and every screen is still reachable.** It drew one button per
+  screen and one more per voucher kind -- 27 of them, in a single row -- so on a 1366-wide laptop
+  the last ones ("Settings", "Orders & challans", every voucher tab after "Receipt") were laid out
+  past the right edge with nothing to scroll them into view. Ctrl+K found them; a mouse did not.
+  The bar is now **eight buttons**, four of which open a short menu on a rest of the pointer: New
+  voucher (the eight money vouchers), Books (trial balance, vouchers, clarification, exceptions,
+  edit log), Masters (ledger masters, chart of accounts, items, recurring, orders & challans, my
+  shop), Setup (backup, import / export, settings). What lives under which button is a **table**
+  (`crates/bookself-app/src/nav.rs`), not a run of `if`s in the drawing code, which is what lets a
+  test walk `Screen::ALL` and fail if a screen is on the bar twice or not at all -- so a screen
+  added later cannot ship unreachable. Two words for one screen became one: the trial balance is
+  "Trial balance" on the bar *and* in the go-to list (it used to be "Ledgers" in one and "Trial
+  balance" in the other). No schema change, no engine change, no figure moves.
 - **The security check is green again, and says why it is green.** `cargo deny` had been red on
   every push since the window's dependency tree grew, for three different reasons that looked
   like one. The **licences**: the egui window brings Boost (the Windows clipboard), the SIL Open

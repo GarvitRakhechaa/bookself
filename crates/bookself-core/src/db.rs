@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 14;
+pub const SCHEMA_VERSION: i32 = 15;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -199,6 +199,29 @@ fn migrate(conn: &Connection) -> Result<()> {
     // nothing was reversing anything.
     if version < 14 {
         add_column_if_missing(conn, "voucher", "reversal_of", "INTEGER")?;
+    }
+
+    // v14 -> v15: the rest of a tax invoice (m99). The letterhead gains the tagline, the PAN, the
+    // bank block and the numbered terms; a party gains an address, a ship-to address and a PAN;
+    // and what a bill carries that the voucher does not gets a table of its own, which
+    // schema.sql creates on every open. Columns cannot arrive from schema.sql on a table that
+    // already exists, so those are added here; every one of them reads NULL on an older file,
+    // which is the honest reading -- a bill printed before these fields existed had none.
+    if version < 15 {
+        add_column_if_missing(conn, "company", "tagline", "TEXT")?;
+        add_column_if_missing(conn, "company", "pan", "TEXT")?;
+        add_column_if_missing(conn, "company", "bank_name", "TEXT")?;
+        add_column_if_missing(conn, "company", "bank_account", "TEXT")?;
+        add_column_if_missing(conn, "company", "bank_ifsc", "TEXT")?;
+        add_column_if_missing(conn, "company", "bank_branch", "TEXT")?;
+        add_column_if_missing(conn, "company", "terms", "TEXT")?;
+        add_column_if_missing(conn, "ledger", "address", "TEXT")?;
+        add_column_if_missing(conn, "ledger", "ship_to", "TEXT")?;
+        add_column_if_missing(conn, "ledger", "pan", "TEXT")?;
+        debug_assert!(
+            table_exists(conn, "bill_details").unwrap_or(false),
+            "schema.sql must create `bill_details` before migrate runs"
+        );
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

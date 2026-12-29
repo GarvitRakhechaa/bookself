@@ -8,6 +8,7 @@
 //! What this screen deliberately does not do: print (m52), or turn an order into a bill
 //! (m51). A challan sits here marked **waiting** until a bill names it.
 
+use crate::calendar;
 use crate::i18n::{Key, Lang};
 use crate::print;
 use bookself_core::document_html::DocumentPaper;
@@ -313,10 +314,13 @@ impl Documents {
                 ui.end_row();
 
                 ui.label(lang.t(Key::FieldDocDate));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.date)
-                        .hint_text("2026-04-01")
-                        .desired_width(120.0),
+                calendar::date_field(
+                    ui,
+                    "document-date",
+                    lang,
+                    &mut self.date,
+                    "2026-04-01",
+                    120.0,
                 );
                 ui.end_row();
 

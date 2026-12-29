@@ -1,4 +1,4 @@
--- Bookself schema v9
+-- Bookself schema v15
 -- Amounts are INTEGER paise (see src/money.rs). Every CREATE is IF NOT EXISTS so
 -- init() is idempotent and safe to run on every app start.
 
@@ -15,6 +15,13 @@ CREATE TABLE IF NOT EXISTS company (
     phone             TEXT,
     email             TEXT,
     bill_footer       TEXT,                           -- terms, bank details, a thank-you
+    tagline           TEXT,                           -- the line under the name: what the shop does
+    pan               TEXT,
+    bank_name         TEXT,                           -- the block a buyer pays into
+    bank_account      TEXT,
+    bank_ifsc         TEXT,
+    bank_branch       TEXT,
+    terms             TEXT,                           -- one term per line; numbered when printed
     created_at        TEXT    NOT NULL
 );
 
@@ -36,8 +43,28 @@ CREATE TABLE IF NOT EXISTS ledger (
     gstin           TEXT,
     state_code      TEXT,
     is_bank         INTEGER NOT NULL DEFAULT 0,
+    address         TEXT,                             -- where the party is: the bill-to block
+    ship_to         TEXT,                             -- where the goods go, when it is elsewhere
+    pan             TEXT,
     created_at      TEXT    NOT NULL,
     UNIQUE (company_id, name)
+);
+
+-- What a Tally-style tax invoice carries that the voucher itself does not: the buyer's order,
+-- the lorry, the challan the bill was made from. One row per voucher, written only when the shop
+-- fills the form in -- a shop that does not use these fields has no rows and no empty columns.
+CREATE TABLE IF NOT EXISTS bill_details (
+    voucher_id   INTEGER PRIMARY KEY REFERENCES voucher(id) ON DELETE CASCADE,
+    po_no        TEXT,
+    po_date      TEXT,                                -- ISO date
+    challan_no   TEXT,
+    challan_date TEXT,                                -- ISO date
+    transport    TEXT,                                -- the transporter's name
+    lr_no        TEXT,                                -- the lorry receipt
+    lr_date      TEXT,                                -- ISO date
+    vehicle      TEXT,                                -- the truck's number
+    eway_bill    TEXT,
+    payment_days INTEGER                              -- credit days; the due date is this + the bill's
 );
 
 CREATE TABLE IF NOT EXISTS voucher (

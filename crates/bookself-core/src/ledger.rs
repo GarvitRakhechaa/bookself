@@ -9,7 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 
 const LEDGER_SELECT: &str = "
 SELECT l.id, l.company_id, l.name, l.group_id, g.name AS group_name, g.nature,
-       l.opening_balance, l.gstin, l.state_code, l.is_bank
+       l.opening_balance, l.gstin, l.state_code, l.is_bank, l.address, l.ship_to, l.pan
 FROM ledger l
 JOIN account_group g ON g.id = l.group_id
 ";
@@ -26,6 +26,9 @@ fn map_ledger(row: &Row<'_>) -> rusqlite::Result<Ledger> {
         gstin: row.get("gstin")?,
         state_code: row.get("state_code")?,
         is_bank: row.get::<_, i64>("is_bank")? != 0,
+        address: row.get("address")?,
+        ship_to: row.get("ship_to")?,
+        pan: row.get("pan")?,
     })
 }
 
@@ -132,6 +135,60 @@ pub fn get(conn: &Connection, company_id: i64, name: &str) -> Result<Ledger> {
             name.trim()
         ))
     })
+}
+
+/// What a bill prints about the party: where it is, where the goods go, and its PAN.
+///
+/// Kept out of [`NewLedger`] on purpose. A ledger is created while a voucher is being posted --
+/// `ensure` makes one for a party nobody has named before -- and that path has no business
+/// asking for an address. This is filled in on the party master, when there is one.
+#[derive(Debug, Clone, Default)]
+pub struct PartyPaper<'a> {
+    /// As typed, line breaks kept: an address is lines.
+    pub address: Option<&'a str>,
+    pub ship_to: Option<&'a str>,
+    pub pan: Option<&'a str>,
+}
+
+/// Set what prints on a bill about the party, and hand the ledger back as it now stands.
+///
+/// `None` leaves a field alone and `Some("")` clears it, the same rule the shop's own details
+/// follow. A PAN is checked when one is given.
+pub fn set_party_paper(
+    conn: &Connection,
+    ledger_id: i64,
+    paper: &PartyPaper<'_>,
+) -> Result<Ledger> {
+    let current = get_by_id(conn, ledger_id)?;
+
+    let pan = match paper.pan {
+        Some(text) if !text.trim().is_empty() => Some(crate::company::check_pan(text)?),
+        Some(_) => None,
+        None => current.pan,
+    };
+    let address = paper_text(paper.address, current.address);
+    let ship_to = paper_text(paper.ship_to, current.ship_to);
+
+    conn.execute(
+        "UPDATE ledger SET address = ?1, ship_to = ?2, pan = ?3 WHERE id = ?4",
+        params![address, ship_to, pan, ledger_id],
+    )?;
+    get_by_id(conn, ledger_id)
+}
+
+/// `Some(text)` replaces the field (a blank clears it); `None` keeps what is already there.
+fn paper_text(given: Option<&str>, current: Option<String>) -> Option<String> {
+    match given {
+        Some(text) => {
+            let clean = text.trim();
+            if clean.is_empty() {
+                None
+            } else {
+                Some(clean.to_string())
+            }
+        }
+        None => current,
+    }
 }
 
 pub fn get_by_id(conn: &Connection, ledger_id: i64) -> Result<Ledger> {

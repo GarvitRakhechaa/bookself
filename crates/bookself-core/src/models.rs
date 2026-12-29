@@ -172,6 +172,16 @@ pub struct Company {
     pub email: Option<String>,
     /// What prints under the bill: terms, bank details, a thank-you.
     pub bill_footer: Option<String>,
+    /// The line under the shop's name: what the shop does, in its own words.
+    pub tagline: Option<String>,
+    pub pan: Option<String>,
+    /// The block a buyer pays into. Four fields, not one paragraph, so a reminder can quote them.
+    pub bank_name: Option<String>,
+    pub bank_account: Option<String>,
+    pub bank_ifsc: Option<String>,
+    pub bank_branch: Option<String>,
+    /// Terms and conditions: one term per line, numbered when the paper is drawn.
+    pub terms: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,6 +205,11 @@ pub struct Ledger {
     pub gstin: Option<String>,
     pub state_code: Option<String>,
     pub is_bank: bool,
+    /// Where the party is, as it prints in the bill-to block. Line breaks kept.
+    pub address: Option<String>,
+    /// Where the goods go, when that is not the same place. The ship-to block.
+    pub ship_to: Option<String>,
+    pub pan: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

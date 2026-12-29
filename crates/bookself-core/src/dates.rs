@@ -82,7 +82,22 @@ pub fn within(value: &str, start: &str, end: &str) -> bool {
     value >= start && value <= end
 }
 
-fn is_leap_year(year: i64) -> bool {
+/// The week day of an ISO date: 0 is Monday, 6 is Sunday.
+///
+/// The window draws a month as weeks, so it has to know which weekday the 1st fell on. That is a
+/// fact about the civil calendar, not about this app, so it is asked for here -- once, beside the
+/// arithmetic that already converts between days and dates -- instead of being worked out a
+/// second time in the window with a second answer.
+pub fn weekday(value: &str) -> Result<u32> {
+    let (year, month, day) =
+        parse(value).ok_or_else(|| BookselfError::validation(format!("invalid date {value:?}")))?;
+    // 1970-01-01 was a Thursday, and 0 is Monday, so Thursday is 3.
+    Ok((days_from_civil(year, month, day) + 3).rem_euclid(7) as u32)
+}
+
+/// True for a leap year in the Gregorian calendar: every fourth, but not every hundredth,
+/// except every four-hundredth.
+pub fn is_leap_year(year: i64) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
@@ -102,7 +117,11 @@ fn parse(value: &str) -> Option<(i64, u32, u32)> {
     Some((y, m, d))
 }
 
-fn days_in_month(year: i64, month: u32) -> u32 {
+/// How many days the month has: 28, 29, 30 or 31.
+///
+/// February is the reason this is a function: 2028 has a 29th, 2026 does not, and 2100 does not
+/// either however divisible by four it looks.
+pub fn days_in_month(year: i64, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
@@ -205,6 +224,50 @@ mod tests {
         assert_eq!(days_between("2026-11-30", "2026-12-01").unwrap(), 1);
         assert_eq!(days_between("2028-02-28", "2028-03-01").unwrap(), 2);
         assert!(days_between("2026-12-03", "not a date").is_err());
+    }
+
+    #[test]
+    fn the_week_day_is_the_one_a_calendar_says() {
+        assert_eq!(
+            weekday("2026-04-01").unwrap(),
+            2,
+            "1 April 2026 is a Wednesday"
+        );
+        assert_eq!(
+            weekday("2000-01-01").unwrap(),
+            5,
+            "1 January 2000 was a Saturday"
+        );
+        assert_eq!(
+            weekday("2028-02-29").unwrap(),
+            1,
+            "29 February 2028 is a Tuesday"
+        );
+        assert_eq!(
+            weekday("2100-12-31").unwrap(),
+            4,
+            "31 December 2100 is a Friday"
+        );
+        assert_eq!(
+            weekday("1970-01-01").unwrap(),
+            3,
+            "the epoch was a Thursday"
+        );
+        assert!(weekday("2026-02-30").is_err(), "a day that is not a day");
+    }
+
+    #[test]
+    fn a_february_is_twenty_eight_or_twenty_nine() {
+        assert_eq!(days_in_month(2026, 2), 28);
+        assert_eq!(days_in_month(2028, 2), 29);
+        assert_eq!(
+            days_in_month(2000, 2),
+            29,
+            "divisible by 400 is a leap year"
+        );
+        assert_eq!(days_in_month(2100, 2), 28, "divisible by 100 is not");
+        assert_eq!(days_in_month(2026, 4), 30);
+        assert_eq!(days_in_month(2026, 12), 31);
     }
 
     #[test]

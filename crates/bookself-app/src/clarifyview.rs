@@ -10,6 +10,7 @@
 //! picks *still to check*, marks each voucher as it goes, and watches the line above the table
 //! count up: `38 of 52 vouchers looked at; 14 still to check.`
 
+use crate::calendar;
 use crate::i18n::{Key, Lang};
 use crate::vouchers::type_label;
 use bookself_core::clarify::{self, Filter, Sheet};
@@ -83,23 +84,20 @@ impl ClarifyView {
         ui.heading(lang.t(Key::NavClarify));
         ui.horizontal(|ui| {
             ui.label(lang.t(Key::FieldDateFrom));
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.from)
-                        .hint_text("2026-04-01")
-                        .desired_width(100.0),
-                )
-                .changed()
+            if calendar::date_field(
+                ui,
+                "clarify-from",
+                lang,
+                &mut self.from,
+                "2026-04-01",
+                100.0,
+            )
+            .changed()
             {
                 reload = true;
             }
             ui.label(lang.t(Key::FieldDateTo));
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.to)
-                        .hint_text("2027-03-31")
-                        .desired_width(100.0),
-                )
+            if calendar::date_field(ui, "clarify-to", lang, &mut self.to, "2027-03-31", 100.0)
                 .changed()
             {
                 reload = true;
@@ -220,10 +218,13 @@ impl ClarifyView {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(lang.t(Key::FieldClearedOn));
-            ui.add(
-                egui::TextEdit::singleline(&mut self.cleared_on)
-                    .hint_text("2026-12-26")
-                    .desired_width(100.0),
+            calendar::date_field(
+                ui,
+                "clarify-cleared-on",
+                lang,
+                &mut self.cleared_on,
+                "2026-12-26",
+                100.0,
             );
             ui.label(lang.t(Key::FieldNote));
             ui.add(egui::TextEdit::singleline(&mut self.note).desired_width(240.0));

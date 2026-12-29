@@ -17,6 +17,7 @@
 //! book, stock summary) draw whatever [`crate::columns::ColumnSet`] says, in its order, and the
 //! choice is kept with the books.
 
+use crate::calendar;
 use crate::columns::{ColumnSet, Screen};
 use crate::drill::{self, Place, Target, Trail};
 use crate::i18n::{Key, Lang};
@@ -125,24 +126,28 @@ impl ReportView {
             }
             ui.separator();
             ui.label(lang.t(Key::FieldDateFrom));
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.place.from)
-                        .hint_text("2026-04-01")
-                        .desired_width(100.0),
-                )
-                .changed()
+            if calendar::date_field(
+                ui,
+                "report-from",
+                lang,
+                &mut self.place.from,
+                "2026-04-01",
+                100.0,
+            )
+            .changed()
             {
                 self.dirty = true;
             }
             ui.label(lang.t(Key::FieldDateTo));
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.place.to)
-                        .hint_text("2027-03-31")
-                        .desired_width(100.0),
-                )
-                .changed()
+            if calendar::date_field(
+                ui,
+                "report-to",
+                lang,
+                &mut self.place.to,
+                "2027-03-31",
+                100.0,
+            )
+            .changed()
             {
                 self.dirty = true;
             }

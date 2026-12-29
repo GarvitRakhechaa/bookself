@@ -75,19 +75,61 @@ fn books_with_an_owner(path: &Path, name: &str, pin: &str) -> Connection {
 
 /// The window on that file, its first frame drawn.
 ///
-/// It is opened at a shop's size rather than the harness's default 800x600, for two reasons
-/// that are both the app's own: the nav bar draws every screen *and* every voucher kind in one
-/// row, so on a small window the last tabs -- Receipt among them -- are laid out past the right
-/// edge. A widget out there still has a node in the accessibility tree, so a query finds it,
-/// but the press lands on nothing, and the test fails somewhere else entirely with a message
-/// about a screen that never opened. Wide enough for the bar is enough: 2560 is past the
-/// longest row this window draws, and a shop's own screen (1366 and up) is past it too.
+/// It is opened larger than the harness's default 800x600 so that a form and a wide report
+/// have room; the bar is no longer the reason (m96 gave it eight buttons and a menu each), and
+/// `the_bar_fits_a_shop_screen_and_every_menu_opens` is what checks the bar fits a shop's
+/// 1366-wide screen.
 fn window(path: &Path) -> Harness<'static, Books> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(2560.0, 1440.0))
         .build_eframe(|_cc| Books::open(path.to_path_buf(), None));
     harness.run();
     harness
+}
+
+/// The same window at the smallest screen a shop buys: 1366x768.
+///
+/// The wide window above is wide because a *form* has room for it; the bar no longer needs it,
+/// which is what `the_bar_fits_a_shop_screen_and_every_menu_opens` is about. Anything drawn
+/// past this width cannot be pressed with a mouse, so this is the size the layout is checked
+/// at.
+fn shop_screen(path: &Path) -> Harness<'static, Books> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1366.0, 768.0))
+        .build_eframe(|_cc| Books::open(path.to_path_buf(), None));
+    harness.run();
+    harness
+}
+
+/// What the bar writes on a button that opens a menu: the words, then the arrow.
+///
+/// The arrow is a character and not a drawing, so the test's button *is* the shop's button --
+/// including the one thing that went wrong once: a glyph no bundled font had, which drew as an
+/// empty box beside every menu.
+///
+/// The arrow comes from `bookself_app::nav`, not from a copy, so the test presses the button
+/// the bar actually draws.
+fn with_arrow(title: &str) -> String {
+    format!("{title}{}", bookself_app::nav::ARROW)
+}
+
+/// Open the entry form on one voucher kind, the way a shopkeeper does: the pointer rests on
+/// the bar's "New voucher" button until its menu opens, then presses the row.
+///
+/// The menu opens on a rest, not on a click, and a test has no clock of its own -- stepping
+/// the harness twice is more than the dwell the button waits for.
+fn open_voucher(harness: &mut Harness<'static, Books>, kind: Key) {
+    let button = with_arrow(text(Key::NavEntry));
+    {
+        let found = harness
+            .get_all_by_label(&button)
+            .next()
+            .unwrap_or_else(|| panic!("the bar has no {button:?} button"));
+        found.hover();
+    }
+    harness.run_steps(4);
+    harness.get_by_label(text(kind)).click();
+    harness.run();
 }
 
 /// Is anything on screen carrying this label?
@@ -593,10 +635,10 @@ fn a_receipt_typed_into_the_form_is_in_the_books() {
     let mut harness = window(&path);
     sign_in(&mut harness, "1234");
 
-    // The Receipt tab is a pressable label in the nav bar: pressing it opens the entry screen
-    // and sets the kind in one go, which is what a shopkeeper does.
-    harness.get_by_label(text(Key::NavReceipt)).click();
-    harness.run();
+    // Receipt is a row under the bar's "New voucher" button: resting the pointer on the button
+    // opens the menu, and pressing the row opens the entry screen on that kind -- which is what
+    // a shopkeeper does.
+    open_voucher(&mut harness, Key::NavReceipt);
     // The preview heading is drawn by the entry screen and by nothing else, so it says the
     // press did open it -- and if it did not, the message says which screen is still showing.
     assert!(
@@ -630,4 +672,130 @@ fn a_receipt_typed_into_the_form_is_in_the_books() {
         1,
         "one receipt, in the file, put there by pressing a button in the window"
     );
+}
+
+/// The bar on the smallest screen a shop buys: eight buttons on one row, drawn inside the
+/// window, and every row under them reachable.
+///
+/// 1366x768 is that screen, and it is the width the old bar broke at. It drew 19 screens and 8
+/// voucher kinds in one row, so its last buttons -- "Settings", "Orders & challans", the
+/// voucher tabs after "Receipt" -- were laid out past the right edge with nothing to scroll
+/// them into view. A widget out there still has an accessibility node, so `query_all_by_label`
+/// found it while a press landed on nothing, and the failure surfaced somewhere else entirely.
+/// That is why this test asks where a button is *drawn*, not only whether it can be found.
+#[test]
+fn the_bar_fits_a_shop_screen_and_every_menu_opens() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = path_in(&dir);
+    books_with_an_owner(&path, "Garvit", "1234");
+    let mut harness = shop_screen(&path);
+    sign_in(&mut harness, "1234");
+
+    /// How wide the screen is, in points.
+    const WIDTH: f32 = 1366.0;
+
+    // The four that go somewhere at once, and the four that open a list.
+    let plain = [
+        text(Key::NavDashboard),
+        text(Key::NavReports),
+        text(Key::NavReturns),
+        text(Key::NavBank),
+    ];
+    let menus: [(Key, &[Key]); 4] = [
+        (
+            Key::NavEntry,
+            &[
+                Key::NavSale,
+                Key::NavCreditNote,
+                Key::NavPurchase,
+                Key::NavDebitNote,
+                Key::NavReceipt,
+                Key::NavPayment,
+                Key::NavContra,
+                Key::NavJournal,
+            ],
+        ),
+        (
+            Key::NavGroupBooks,
+            &[
+                Key::ReportTrialBalance,
+                Key::NavVouchers,
+                Key::NavClarify,
+                Key::HeadingExceptions,
+                Key::NavEditLog,
+            ],
+        ),
+        (
+            Key::NavGroupMasters,
+            &[
+                Key::HeadingMasters,
+                Key::NavChart,
+                Key::NavItems,
+                Key::NavRecurring,
+                Key::NavDocuments,
+                Key::NavShop,
+            ],
+        ),
+        (
+            Key::NavGroupSetup,
+            &[Key::NavSafety, Key::NavExchange, Key::NavSettings],
+        ),
+    ];
+
+    // Every button is on the bar: inside the window left to right, and in the top band of the
+    // screen rather than somewhere down the page.
+    let mut bar_bottom: f32 = 0.0;
+    for label in plain
+        .iter()
+        .map(|label| label.to_string())
+        .chain(menus.iter().map(|(title, _)| with_arrow(text(*title))))
+    {
+        let rect = {
+            let found = harness
+                .get_all_by_label(&label)
+                .next()
+                .unwrap_or_else(|| panic!("the bar has no {label:?} button"));
+            found.rect()
+        };
+        assert!(
+            rect.left() >= 0.0 && rect.right() <= WIDTH,
+            "the {label:?} button is drawn outside a 1366-wide window: {rect:?}"
+        );
+        assert!(
+            rect.top() < 120.0,
+            "the {label:?} button is not on the bar: {rect:?}"
+        );
+        bar_bottom = bar_bottom.max(rect.bottom());
+    }
+
+    // Each menu opens on a rest, and every row inside it is drawn inside the window too.
+    for (title, rows) in menus {
+        let button = with_arrow(text(title));
+        {
+            let found = harness
+                .get_all_by_label(&button)
+                .next()
+                .unwrap_or_else(|| panic!("the bar has no {button:?} button"));
+            found.hover();
+        }
+        harness.run_steps(4);
+        for row in rows {
+            let name = text(*row);
+            let drawn: Vec<egui::Rect> = harness
+                .query_all_by_label(name)
+                .filter(|node| node.rect().top() > bar_bottom + 1.0)
+                .map(|node| node.rect())
+                .collect();
+            assert!(
+                !drawn.is_empty(),
+                "{name:?} is not in the menu under {button:?}: the rest did not open it"
+            );
+            for rect in drawn {
+                assert!(
+                    rect.right() <= WIDTH,
+                    "{name:?} is drawn outside a 1366-wide window: {rect:?}"
+                );
+            }
+        }
+    }
 }

@@ -4,6 +4,7 @@
 //! `company::create`, which owns the rules -- a bad GSTIN or a fiscal year in the wrong
 //! shape comes back as the engine's own message, not a second opinion written here.
 
+use crate::calendar;
 use crate::i18n::{Key, Lang};
 use bookself_core::CompanyOptions;
 use eframe::egui;
@@ -68,11 +69,17 @@ impl Wizard {
                 );
                 ui.end_row();
 
+                // The box stays -- typing a date you know is faster than clicking to it -- and
+                // the grid sits beside it for everybody else. Both write the same string, which
+                // is the only thing `company::create` reads.
                 ui.label(lang.t(Key::FieldFiscalYearStart));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.fy)
-                        .hint_text(lang.t(Key::HintFiscalYear))
-                        .desired_width(140.0),
+                calendar::date_field(
+                    ui,
+                    "wizard-year",
+                    lang,
+                    &mut self.fy,
+                    lang.t(Key::HintFiscalYear),
+                    140.0,
                 );
                 ui.end_row();
             });

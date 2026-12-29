@@ -174,6 +174,9 @@ mod tests {
             gstin: None,
             state_code: None,
             is_bank,
+            address: None,
+            ship_to: None,
+            pan: None,
         };
 
         assert!(is_cash_or_bank(&to_ledger(cash, false)));

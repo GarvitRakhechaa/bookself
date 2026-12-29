@@ -34,6 +34,7 @@ pub mod bank_statement;
 pub mod bill;
 /// The bill on paper: one HTML file the shop's own browser prints (no PDF writer, no new
 /// dependency -- see `docs/bill-scope.md`).
+pub mod bill_details;
 pub mod bill_html;
 pub mod chart;
 /// The clarification mark: which vouchers have been looked at, and what the paper said --

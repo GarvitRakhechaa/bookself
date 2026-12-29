@@ -3,9 +3,11 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-28 · **tag:** `v0.11.0` · **schema:** v14 · **tests:** 622 with the
-window and 612 without (`cargo test` decides: engine 411, core unit 114, app 76, integration 20
--- diagnostics 1, i18n 9, window 10 -- and 1 doc test)
+**Last updated:** 2026-12-29 · **tag:** `v0.11.0` · **schema:** v15 · **tests:** 650 with the
+window and 624 without (`cargo test` decides: engine 411, core unit 119, app 91, integration 28
+-- diagnostics 1, i18n 9, window 11 -- and 1 doc test; the five bar tests, the calendar's ten
+and the window's eleven only build with `gui` / `kittest` on, which is the 26 between the two
+figures)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -411,7 +413,49 @@ behaviour in the books.
       "edit", and the test asks for the field by that name instead of counting fields. Drop the
       binding and the field loses its name and the test fails.
 
-The ten tests run in about two seconds, on all three platforms, in the same gate as the engine.
+- [x] **m96** -- the bar fits a shop's screen. Eight buttons and a menu each, in a table
+      (`nav.rs`) rather than a run of `if`s, so `every_screen_is_on_the_bar_exactly_once` walks
+      `Screen::ALL` and fails if a screen is on the bar twice or not at all. The window test
+      measures where a button is *drawn* at 1366x768, because "findable" was never the problem:
+      the old bar's last buttons had an accessibility node and a press landed on nothing.
+
+The eleven tests run in about three seconds, on all three platforms, in the same gate as the
+engine.
+
+## Stage J - the small things a day at the counter finds (2 / 2)
+
+- [x] **m97** -- a calendar beside the financial year box, and the edge cases that come with a
+      calendar. The grid is drawn here and *counted* by the engine: `dates::weekday`,
+      `days_in_month` and `is_leap_year` are the engine's, so a 29 February exists in 2028, does
+      not in 2026 or 2100, and `add_years` already clamps the year after it. Opens on the month
+      the box holds, stops walking at 2000 and 2100, six rows always so nothing under it moves,
+      and a day pressed in the grid is the day in the box (a window test presses it).
+
+- [x] **m98** -- the calendar on every date field the shop types into: the entry form, a
+      document, the voucher list, a report, the chart's as-on, the edit log, the clarification
+      worksheet and its cleared-on. One line per field, state in the window's own memory keyed by
+      the field's name and place (so a filter row's two dates have two grids), and a picked day
+      marks the box changed -- asserted, because a picker that writes the string without the
+      reload looks broken. The GST month is left alone on purpose: it is a month, not a day.
+
+## Stage K - the tax invoice his brother sent (1 / 3)
+
+A Tally-style `SalesInvoice` came from a shop that prints one: tagline, Original/Duplicate/
+Triplicate boxes, the buyer's order and the challan, the lorry and the e-way bill, credit days
+and a due date, bill-to **and** ship-to, the bank block, the PAN, numbered terms, and a signature
+line. It is paper plus the fields paper needs; the totals stay the engine's. Three patches, in
+this order, because the paper cannot print what the engine does not hold.
+
+- [x] **m99** -- the fields a tax invoice needs. `bill_details` (one row per voucher: PO, challan,
+      transport, LR, vehicle, e-way, credit days) and letterhead/party columns; schema **v15**;
+      dates validated by the engine, PAN checked, due date worked out rather than stored. Nothing
+      prints differently yet.
+- [ ] **m100** -- the paper: an A4 layout in `bill_paper` that follows the sample -- letterhead
+      with the tagline and the copy boxes, the order/challan/lorry block, bill-to and ship-to
+      side by side, the item table with HSN and per, the tax summary, the bank block and the
+      numbered terms, and `For : <shop>` with the proprietor's line.
+- [ ] **m101** -- charges: transport, packing & forwarding and testing, added before the tax, plus
+      TCS at 0%, which changes what a bill totals. After the paper, because it changes sums.
 
 ## How this file gets updated
 

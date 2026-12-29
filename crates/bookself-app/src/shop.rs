@@ -200,6 +200,13 @@ mod tests {
             phone: Some("9829012345".to_string()),
             email: None,
             bill_footer: Some("Thank you.".to_string()),
+            tagline: None,
+            pan: None,
+            bank_name: None,
+            bank_account: None,
+            bank_ifsc: None,
+            bank_branch: None,
+            terms: None,
         }
     }
 

@@ -20,6 +20,13 @@ fn map_company(row: &Row<'_>) -> rusqlite::Result<Company> {
         phone: row.get("phone")?,
         email: row.get("email")?,
         bill_footer: row.get("bill_footer")?,
+        tagline: row.get("tagline")?,
+        pan: row.get("pan")?,
+        bank_name: row.get("bank_name")?,
+        bank_account: row.get("bank_account")?,
+        bank_ifsc: row.get("bank_ifsc")?,
+        bank_branch: row.get("bank_branch")?,
+        terms: row.get("terms")?,
     })
 }
 
@@ -211,6 +218,82 @@ pub fn update_bill_details(
         params![address, phone, email, bill_footer, company_id],
     )?;
     get_by_id(conn, company_id)
+}
+
+/// The top of a tax invoice: the line under the name, the PAN, the bank a buyer pays into, and
+/// the terms that print under the total.
+///
+/// A block of its own rather than seven more arguments to [`update_bill_details`]: the address
+/// and the phone are one thing (who to reach), and this is another (what the paper says). Same
+/// rule as there -- `None` leaves a field alone, `Some("")` clears it.
+#[derive(Debug, Clone, Default)]
+pub struct Letterhead<'a> {
+    pub tagline: Option<&'a str>,
+    pub pan: Option<&'a str>,
+    pub bank_name: Option<&'a str>,
+    pub bank_account: Option<&'a str>,
+    pub bank_ifsc: Option<&'a str>,
+    pub bank_branch: Option<&'a str>,
+    /// One term per line. Numbering is the paper's job, not the shop's.
+    pub terms: Option<&'a str>,
+}
+
+/// Set the letterhead, and hand back the company as it now stands.
+pub fn update_letterhead(
+    conn: &Connection,
+    company_id: i64,
+    letter: &Letterhead<'_>,
+) -> Result<Company> {
+    let current = get_by_id(conn, company_id)?;
+
+    // A PAN is checked when one is given, and stored the way every form of it is written.
+    let pan = match letter.pan {
+        Some(text) if !text.trim().is_empty() => Some(check_pan(text)?),
+        Some(_) => None,
+        None => current.pan,
+    };
+    let tagline = pick(letter.tagline, current.tagline);
+    let bank_name = pick(letter.bank_name, current.bank_name);
+    let bank_account = pick(letter.bank_account, current.bank_account);
+    let bank_ifsc = pick(letter.bank_ifsc, current.bank_ifsc);
+    let bank_branch = pick(letter.bank_branch, current.bank_branch);
+    let terms = pick(letter.terms, current.terms);
+
+    conn.execute(
+        "UPDATE company SET tagline = ?1, pan = ?2, bank_name = ?3, bank_account = ?4, \
+         bank_ifsc = ?5, bank_branch = ?6, terms = ?7 WHERE id = ?8",
+        params![
+            tagline,
+            pan,
+            bank_name,
+            bank_account,
+            bank_ifsc,
+            bank_branch,
+            terms,
+            company_id
+        ],
+    )?;
+    get_by_id(conn, company_id)
+}
+
+/// A PAN: five letters, four digits, one letter, stored upper case.
+///
+/// It is printed on a bill beside the GSTIN, so it is checked here and nowhere else -- the
+/// prefix of a GSTIN *is* a PAN, and a shop types the same one twice. A wrong letter there is a
+/// bill a buyer's accountant will query.
+pub(crate) fn check_pan(value: &str) -> Result<String> {
+    let upper = value.trim().to_ascii_uppercase();
+    let bytes = upper.as_bytes();
+    let shaped = bytes.len() == 10
+        && bytes[..5].iter().all(u8::is_ascii_uppercase)
+        && bytes[5..9].iter().all(u8::is_ascii_digit)
+        && bytes[9].is_ascii_uppercase();
+    if shaped {
+        return Ok(upper);
+    }
+    Err(BookselfError::validation(format!(
+        "PAN {value:?} is not a PAN: five letters, four digits and a letter, e.g. ABCDE1234F"
+    )))
 }
 
 /// `Some(text)` replaces the field (a blank clears it); `None` keeps what is already there.

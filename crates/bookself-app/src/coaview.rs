@@ -10,6 +10,7 @@
 //! A ledger row is a door ([`crate::drill`]): pressing it opens that account's statement on
 //! the reports screen, and the way back is that screen's own trail.
 
+use crate::calendar;
 use crate::drill::Target;
 use crate::i18n::{Key, Lang};
 use bookself_core::coa::{self, Chart};
@@ -152,13 +153,15 @@ impl ChartView {
             ui.heading(lang.t(Key::NavChart));
             ui.separator();
             ui.label(lang.t(Key::FieldChartAsOn));
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.as_on)
-                        .hint_text("2026-12-31")
-                        .desired_width(100.0),
-                )
-                .changed()
+            if calendar::date_field(
+                ui,
+                "chart-as-on",
+                lang,
+                &mut self.as_on,
+                "2026-12-31",
+                100.0,
+            )
+            .changed()
             {
                 self.dirty = true;
             }
