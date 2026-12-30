@@ -9,6 +9,7 @@
 use crate::diagnostics;
 use crate::i18n::{Key, Lang};
 use crate::theme::Theme;
+use crate::update::{self, Notice};
 use bookself_core::appdirs;
 use eframe::egui;
 use std::path::Path;
@@ -21,6 +22,10 @@ use std::path::Path;
 pub struct Changes {
     pub lang: Option<Lang>,
     pub theme: Option<Theme>,
+    /// The shop pressed "Check now" (m106).
+    pub check_now: bool,
+    /// The shop turned the automatic check on or off.
+    pub automatic: Option<bool>,
 }
 
 pub struct Settings {
@@ -48,6 +53,7 @@ impl Settings {
         ui: &mut egui::Ui,
         lang: Lang,
         theme: Theme,
+        notice: &Notice,
         books_path: &Path,
         font: Option<&Path>,
     ) -> Changes {
@@ -64,6 +70,8 @@ impl Settings {
         let mut note = false;
         let mut chosen: Option<Lang> = None;
         let mut picked_theme: Option<Theme> = None;
+        let mut check_now = false;
+        let mut automatic: Option<bool> = None;
 
         ui.heading(lang.t(Key::HeadingSettings));
         ui.add_space(6.0);
@@ -110,6 +118,41 @@ impl Settings {
                     }
                 });
                 ui.label(lang.t(Key::MsgThemeNote));
+                ui.end_row();
+
+                // Updates (m106). The version, one button, one box, and one sentence that says
+                // which of the four things happened -- never checked, asking, newest, newer,
+                // or could not ask. The privacy line is under it because a shop that was told
+                // "this program never touches the internet" deserves to know about the one
+                // request that does.
+                ui.strong(lang.t(Key::FieldUpdates));
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.monospace(update::CURRENT);
+                        ui.add_enabled_ui(!notice.checking, |ui| {
+                            if ui.button(lang.t(Key::ActionCheckNow)).clicked() {
+                                check_now = true;
+                            }
+                        });
+                        let mut wants = notice.automatic;
+                        if ui
+                            .checkbox(&mut wants, lang.t(Key::FieldCheckByItself))
+                            .changed()
+                        {
+                            automatic = Some(wants);
+                        }
+                    });
+                    ui.label(update_line(lang, notice));
+                    if notice.available.is_some() && ui.button(lang.t(Key::ActionUpdate)).clicked()
+                    {
+                        // m107 turns this into a download. Until then the honest thing is the
+                        // page, so a shop that wants it now can have it now.
+                        if let Err(error) = update::open_release_page() {
+                            self.outcome = Some(error.to_string());
+                        }
+                    }
+                });
+                ui.label(lang.t(Key::MsgUpdatePrivacy));
                 ui.end_row();
 
                 ui.strong(lang.t(Key::FieldHindiFont));
@@ -186,6 +229,8 @@ impl Settings {
         Changes {
             lang: chosen,
             theme: picked_theme,
+            check_now,
+            automatic,
         }
     }
 
@@ -206,6 +251,23 @@ impl Default for Settings {
     }
 }
 
+/// The one sentence the Updates row says under its buttons.
+fn update_line(lang: Lang, notice: &Notice) -> String {
+    if notice.checking {
+        return lang.t(Key::MsgUpdateChecking).to_string();
+    }
+    if let Some(newest) = notice.available.as_deref() {
+        return format!("{} {}", lang.t(Key::MsgUpdateAvailable), newest);
+    }
+    if notice.unreachable {
+        return lang.t(Key::MsgUpdateUnreachable).to_string();
+    }
+    if notice.checked_at > 0 {
+        return lang.t(Key::MsgUpdateLatest).to_string();
+    }
+    lang.t(Key::MsgUpdateNever).to_string()
+}
+
 /// Open a folder in the system file manager. Best effort -- a machine without one
 /// has nothing to open with -- but not silent: the caller is told which half failed,
 /// because a button that does nothing is a button the shopkeeper presses again. The
@@ -222,4 +284,66 @@ pub fn open_folder(path: &Path) -> std::io::Result<()> {
         .arg(path)
         .spawn()
         .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn written(lang: Lang, notice: &Notice) -> String {
+        update_line(lang, notice)
+    }
+
+    #[test]
+    fn the_updates_row_says_which_of_the_five_things_happened() {
+        let lang = Lang::En;
+
+        let never = Notice::default();
+        assert_eq!(
+            written(lang, &never),
+            lang.t(Key::MsgUpdateNever).to_string()
+        );
+
+        let asking = Notice {
+            checking: true,
+            ..Notice::default()
+        };
+        assert_eq!(
+            written(lang, &asking),
+            lang.t(Key::MsgUpdateChecking).to_string()
+        );
+
+        let mut newest = Notice::default();
+        newest.settled(update::Outcome::Current, 10);
+        assert_eq!(
+            written(lang, &newest),
+            lang.t(Key::MsgUpdateLatest).to_string()
+        );
+
+        let mut available = Notice::default();
+        available.settled(update::Outcome::Newer("0.13.0".to_string()), 20);
+        let line = written(lang, &available);
+        assert!(line.ends_with("0.13.0"), "{line}");
+        assert!(line.contains(lang.t(Key::MsgUpdateAvailable)));
+
+        let mut offline = Notice::default();
+        offline.settled(update::Outcome::Unreachable, 30);
+        assert_eq!(
+            written(lang, &offline),
+            lang.t(Key::MsgUpdateUnreachable).to_string(),
+            "an offline machine must not read as an up-to-date one"
+        );
+    }
+
+    #[test]
+    fn the_sentence_is_written_in_the_shops_own_language() {
+        let mut notice = Notice::default();
+        notice.settled(update::Outcome::Newer("0.13.0".to_string()), 5);
+        for lang in Lang::ALL {
+            let line = written(*lang, &notice);
+            assert_eq!(line.trim(), line, "padding in {lang:?}");
+            assert!(line.ends_with("0.13.0"));
+        }
+        assert_ne!(written(Lang::En, &notice), written(Lang::Hi, &notice));
+    }
 }

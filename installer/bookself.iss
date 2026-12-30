@@ -38,7 +38,9 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 LicenseFile=..\LICENSE
 OutputDir=..\dist
-OutputBaseFilename={#AppName}-{#AppVersion}-setup
+; One name, every release (m106): the downloads page and the updater both point at
+; `Bookself-setup.exe`, and which version it is, the release says -- not the file name.
+OutputBaseFilename={#AppName}-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

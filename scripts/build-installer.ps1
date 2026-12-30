@@ -67,7 +67,7 @@ New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 & $iscc "/DAppVersion=$version" "/DExePath=$exe" "installer\bookself.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit $LASTEXITCODE)" }
 
-Get-ChildItem "dist\Bookself-*-setup.exe" | ForEach-Object {
+Get-ChildItem "dist\Bookself-setup.exe" | ForEach-Object {
     Ok ("{0}  ({1:N1} MB)" -f $_.Name, ($_.Length / 1MB))
 }
 

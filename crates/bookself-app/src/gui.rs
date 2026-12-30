@@ -29,6 +29,7 @@ use crate::safety::{self, Safety};
 use crate::settings::Settings;
 use crate::shop::Shop;
 use crate::theme::Theme;
+use crate::update::{self, Notice};
 use crate::vouchers::Vouchers;
 use crate::wizard::Wizard;
 use bookself_core::models::{Company, Group, Ledger, VoucherType};
@@ -244,6 +245,13 @@ pub struct Books {
     window: WindowSize,
     /// The window's type size, as a factor of the size it was laid out for (m104).
     zoom: f32,
+    /// Is there a newer Bookself, and does this shop want the window to ask (m106).
+    update: Notice,
+    /// The answer the check thread has not handed over yet.
+    update_rx: Option<std::sync::mpsc::Receiver<update::Outcome>>,
+    /// Set when the shop pressed "Check now", so the next frame asks even with the automatic
+    /// check switched off.
+    update_now: bool,
     /// True once the window has been cut down to the monitor it opened on. Only the first
     /// frame can know the monitor, and the shopkeeper's own dragging must win afterwards.
     fitted: bool,
@@ -303,6 +311,9 @@ impl Books {
             show_help: false,
             window: WindowSize::default(),
             zoom: 1.0,
+            update: Notice::default(),
+            update_rx: None,
+            update_now: false,
             fitted: false,
         };
         match db::init(&books.path) {
@@ -314,6 +325,7 @@ impl Books {
                 }
                 books.load_language();
                 books.load_theme();
+                books.load_update();
                 books.reload();
             }
             Err(error) => books.status = error.to_string(),
@@ -486,6 +498,7 @@ impl Books {
         let lang = self.lang;
         let mut switch = false;
         let mut show_people = false;
+        let mut update_clicked = false;
         ui.horizontal(|ui| {
             // The window's own name is a wordmark, not a heading. It used to be a heading, and
             // every screen draws its own heading directly under it -- two headings of the same
@@ -537,7 +550,23 @@ impl Books {
                     show_people = true;
                 }
             }
+            // A newer Bookself says so here, once, in the corner: a button that is easy to
+            // ignore and impossible to miss (m106).
+            if let Some(newest) = self.update.available.as_ref() {
+                ui.separator();
+                if ui
+                    .button(format!("{} {}", lang.t(Key::ActionUpdate), newest))
+                    .clicked()
+                {
+                    update_clicked = true;
+                }
+            }
         });
+        if update_clicked {
+            if let Err(error) = update::open_release_page() {
+                self.status = error.to_string();
+            }
+        }
         if switch {
             self.sign_out();
         }
@@ -770,6 +799,71 @@ impl Books {
                 // state, which the window does not hold.
                 Action::Post => {}
             }
+        }
+    }
+
+    /// What the shop has said about updates, and when the window last asked (m106).
+    fn load_update(&mut self) {
+        let Some(conn) = self.conn.as_ref() else {
+            return;
+        };
+        let automatic = db::meta_get(conn, update::KEY_AUTOMATIC).ok().flatten();
+        self.update.automatic = update::automatic_from(automatic.as_deref());
+        self.update.checked_at = db::meta_get(conn, update::KEY_CHECKED_AT)
+            .ok()
+            .flatten()
+            .and_then(|text| text.trim().parse::<i64>().ok())
+            .unwrap_or(0);
+    }
+
+    /// Keep the shop's answer about automatic checks, and put it on at once.
+    fn set_update_automatic(&mut self, automatic: bool) {
+        self.update.automatic = automatic;
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = db::meta_set(
+                conn,
+                update::KEY_AUTOMATIC,
+                if automatic { "on" } else { "off" },
+            );
+        }
+    }
+
+    /// Ask GitHub, on a thread of its own.
+    ///
+    /// The counter window must never freeze waiting for an answer that may not come: a shop with
+    /// no internet would sit staring at a hang until `curl` gave up. The thread wakes the window
+    /// when it has the answer, and the answer is read on the next frame.
+    fn start_update_check(&mut self, ctx: &egui::Context) {
+        if self.update.checking {
+            return;
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let outcome = update::check();
+            let _ = send.send(outcome);
+            // The window sleeps between frames; this is what wakes it to read the answer.
+            wake.request_repaint();
+        });
+        self.update_rx = Some(receive);
+        self.update.checking = true;
+        self.update.unreachable = false;
+    }
+
+    /// Read what the check thread said, if it has said anything (m106).
+    fn poll_update(&mut self) {
+        let outcome = match self.update_rx.as_ref().map(|receive| receive.try_recv()) {
+            Some(Ok(outcome)) => outcome,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => return,
+            // The thread died without an answer -- a panic in a build without a panic hook, or
+            // the process tearing down. Either way the window stops saying "asking".
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => update::Outcome::Unreachable,
+        };
+        self.update_rx = None;
+        let now = update::now_seconds();
+        self.update.settled(outcome, now);
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = db::meta_set(conn, update::KEY_CHECKED_AT, &now.to_string());
         }
     }
 
@@ -1339,6 +1433,14 @@ impl eframe::App for Books {
             .as_ref()
             .map(|user| user.role)
             .unwrap_or(Role::Operator);
+        // The update check (m106): once a day by itself, or the moment the shop presses the
+        // button. Nothing here blocks a frame -- `start_update_check` hands the work to a thread
+        // and `poll_update` reads whatever came back.
+        self.poll_update();
+        if self.update_now || self.update.due(update::now_seconds()) {
+            self.update_now = false;
+            self.start_update_check(ctx);
+        }
         self.people_window(ctx);
         // The first frame is the first time the monitor is known, and points are not pixels:
         // a 1366x768 Windows laptop at 125% scaling offers about 1093x614 of them, which is
@@ -1568,6 +1670,7 @@ impl eframe::App for Books {
                                 ui,
                                 self.lang,
                                 self.theme,
+                                &self.update,
                                 self.path.as_path(),
                                 self.font.as_deref(),
                             )
@@ -1575,6 +1678,12 @@ impl eframe::App for Books {
                         .inner;
                     if let Some(theme) = changes.theme {
                         self.set_theme(theme);
+                    }
+                    if let Some(automatic) = changes.automatic {
+                        self.set_update_automatic(automatic);
+                    }
+                    if changes.check_now {
+                        self.update_now = true;
                     }
                     if let Some(lang) = changes.lang {
                         self.set_language(lang);

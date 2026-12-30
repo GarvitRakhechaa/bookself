@@ -34,6 +34,9 @@ pub mod preview;
 /// Light, dark, or whatever this PC is set to -- one setting, kept with the books. Kept away
 /// from egui so the choice and its words can be tested without a window.
 pub mod theme;
+/// Is there a newer Bookself? One request, one answer, nothing of the shop's in it. Kept away
+/// from egui so the version arithmetic and the day's wait can be tested without a window.
+pub mod update;
 
 /// The egui window, behind the `gui` feature so the default build stays small and the
 /// engine tests never compile egui.

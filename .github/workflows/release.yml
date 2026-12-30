@@ -80,7 +80,10 @@ jobs:
         run: |
           mkdir -p out
           if [[ "${{ matrix.os }}" == windows-* ]]; then
-            cp "target/${{ matrix.target }}/release/bookself.exe" "out/${{ matrix.artifact }}.exe"
+            # One name, every release (m106): `Bookself.exe`. The updater in the app asks for
+            # this name and never has to know a tag to find the file. Which version it is, the
+            # file says itself -- and `version.txt` beside it says it in one line.
+            cp "target/${{ matrix.target }}/release/bookself.exe" "out/Bookself.exe"
           else
             cp "target/${{ matrix.target }}/release/bookself" "out/${{ matrix.artifact }}"
           fi
@@ -151,6 +154,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
+      - name: Version file and checksums for the updater
+        # `version.txt` is what a running Bookself asks for: three numbers and a newline, so the
+        # check is one small GET and not a GitHub API document that can be rate-limited.
+        # `SHA256SUMS` is what it checks the download against before anything is swapped (m107).
+        run: |
+          echo "${GITHUB_REF_NAME#v}" > artifacts/version.txt
+          ( cd artifacts/bookself-windows-x86_64 && sha256sum Bookself.exe ) > artifacts/SHA256SUMS
+          cat artifacts/version.txt artifacts/SHA256SUMS
+
       - name: Extract this version's CHANGELOG section
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
