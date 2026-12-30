@@ -3,11 +3,10 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-29 · **tag:** `v0.11.0` · **schema:** v15 · **tests:** 655 with the
-window and 625 without (`cargo test` decides: engine 411, core unit 119, app 91, integration 28
--- diagnostics 1, i18n 9, window 11 -- and 1 doc test; the five bar tests, the calendar's ten
-and the window's eleven only build with `gui` / `kittest` on, which is the 26 between the two
-figures)
+**Last updated:** 2026-12-30 · **tag:** `v0.11.0` · **schema:** v16 · **tests:** 669 with the
+window and 658 without (`cargo test` decides: app 97, core unit 126, integration 424, diagnostics 1,
+i18n 9, window 11, and 1 doc test; the window's eleven only build with `gui` / `kittest` on, which
+is the 11 between the two figures)
 
 ```
 MVP      [##########] 11 / 11   done
@@ -438,7 +437,7 @@ engine.
       marks the box changed -- asserted, because a picker that writes the string without the
       reload looks broken. The GST month is left alone on purpose: it is a month, not a day.
 
-## Stage K - the tax invoice his brother sent (1 / 3)
+## Stage K - the tax invoice his brother sent (3 / 3)
 
 A Tally-style `SalesInvoice` came from a shop that prints one: tagline, Original/Duplicate/
 Triplicate boxes, the buyer's order and the challan, the lorry and the e-way bill, credit days
@@ -450,14 +449,17 @@ this order, because the paper cannot print what the engine does not hold.
       transport, LR, vehicle, e-way, credit days) and letterhead/party columns; schema **v15**;
       dates validated by the engine, PAN checked, due date worked out rather than stored. Nothing
       prints differently yet.
-- [ ] **m100** -- the paper: an A4 layout in `bill_paper` that follows the sample -- letterhead
-      with the tagline and the copy boxes, the order/challan/lorry block, bill-to and ship-to
-      side by side, the item table with HSN and per, the tax summary, the bank block and the
-      numbered terms, and `For : <shop>` with the proprietor's line.
-- [ ] **m101** -- charges: transport, packing & forwarding and testing, added before the tax, plus
-      TCS at 0%, which changes what a bill totals. After the paper, because it changes sums.
+- [x] **the paper** -- shipped, and recorded under Stage L's numbers as **m100--m102** (the A4
+      sheet, the block's own text, and the window that shows it). This row said m100; the number
+      had already been spent by the window work, so it lives where its commits are.
+- [x] **m103** -- charges and TCS. Transport, packing & forwarding and testing are added **before**
+      the tax, inside the taxable value; TCS is collected **after** it, on a `TCS Payable` ledger
+      of its own under Duties & Taxes, at 0% unless a rate is typed, and no GST report reads it.
+      One function (`voucher::totals_with`) feeds the form, the preview, the paper and the ledger
+      legs, so the screen never computes what the books do not hold. Schema **v16**; the sample
+      bill -- 1,27,145 + 1,271.45 -- is a test, to the paisa.
 
-## Stage L - a window a shop can use (3 / 3)
+## Stage L - a window a shop can use (3 / 4)
 
 - [x] **m100** -- the window fits the screen it opens on. Points are not pixels: a 1366x768
       laptop at 125% gives about 1093x614 points, less than the 720 the window asked for, so the
@@ -475,7 +477,7 @@ this order, because the paper cannot print what the engine does not hold.
 - [x] **m102** -- a window that opens whole on one screen: centred on the primary monitor, cut to
       92% of it, and put back in the middle when the cut was needed (resizing keeps the top-left
       corner, which is how the window used to end up over the seam). Two tests on the arithmetic.
-- [ ] **m103** -- the rest of the polish pass: the outcome line beside each save button coloured
+- [ ] **m104** -- the rest of the polish pass: the outcome line beside each save button coloured
       by what it says (a refusal read as easily as a success), and the same field order and
       button place on every form.
 

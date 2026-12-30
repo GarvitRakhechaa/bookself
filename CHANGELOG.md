@@ -8,6 +8,26 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Charges inside the taxable value, and a TCS that is not GST (m103).** A bill can carry
+  transport, packing & forwarding and testing charges. They go in **before** the tax, because they
+  are part of the value of the supply: 1,27,145.00 of goods plus 1,271.45 of charges is
+  1,28,416.45 of taxable value, 9% + 9% of it is 11,557.48 twice, and the total rounds to
+  1,51,531.00. TCS is the other way round -- collected **after** the tax, at 0% unless a rate is
+  typed, and posted to a `TCS Payable` ledger it creates under Duties & Taxes the first time a
+  bill collects any. It never reaches GSTR-1, GSTR-3B or the GST summary, because it is not GST:
+  it is money the shop collects for the government. Both are worked out in
+  `voucher::totals_with` and nowhere else -- the form, the preview, the paper and the ledger legs
+  read the same function, so no two of them can disagree.
+
+- **Schema v16.** Five columns on `voucher`: `transport_paise`, `pf_paise`, `testing_paise`,
+  `tcs_bp` (the rate in basis points, kept so a reprint says the rate the first print did) and
+  `tcs_paise`. The charges are **inside** the sales leg because every report in this build reads
+  that leg as turnover -- giving each charge a ledger of its own would mean adding a rupee back by
+  hand in the trial balance, the GST summary, the returns, the ratios and the cash flow, and
+  forgetting it once is exactly the mismatch this milestone was asked to prevent. An older file
+  is carried forward with zeros, which read as "this bill carried neither", and the same five
+  figures travel in the vouchers file with `serde` defaults so a file written before them opens.
+
 - **The size arithmetic, and the test that was wrong about it.** The first cut of the window-size
   test asserted that a 125%-scaled 1366x768 laptop would keep the window's full width and only
   lose height. It does not: 92% of 1093 points is 1005.56, which is *less* than the 1040 the
@@ -130,6 +150,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   changed: two functions in `dates` became public and one was added.
 
 ### Fixed
+- **Two tests that were never run, and the Hindi copy of the bill.** `tests/bill_html.rs` builds a
+  `Labels` by hand so a Hindi sheet can be printed without the window. m102 added the
+  order/challan/lorry block and the sums to that struct and the test's list was never extended, so
+  the test binary stopped compiling -- `cargo run` did not, which is how it went two milestones
+  without being seen. Fixing it let the whole suite run for the first time since m102, and found
+  three more: a GSTIN written with fourteen characters in five places (a GSTIN is fifteen, so the
+  PAN read off it was `None`), the charges and the TCS never being written because the `INSERT`
+  they belong to had not been given the new columns, and the buyer box, which the paper now takes
+  from `bill_to_party` rather than `bill_to`. The Hindi sheet prints both boxes in Hindi again.
+
 - **The bar fits a shop's screen, and every screen is still reachable.** It drew one button per
   screen and one more per voucher kind -- 27 of them, in a single row -- so on a 1366-wide laptop
   the last ones ("Settings", "Orders & challans", every voucher tab after "Receipt") were laid out
