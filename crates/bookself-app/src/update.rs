@@ -50,6 +50,23 @@ pub const ASSET: &str = "Bookself.exe";
 /// The checksums for one release, written beside the program by the release job.
 pub const SUMS: &str = "SHA256SUMS";
 
+/// The release's own "what's new": the section of the changelog this release cut out and
+/// published beside the program, so the window can say what is coming before it restarts the
+/// shop (m110).
+pub const NOTES: &str = "whatsnew.txt";
+
+/// How many lines of it the window shows. More than a handful is a page, and a page in a popup
+/// is a thing nobody reads at a counter.
+pub const NOTES_MOST: usize = 8;
+
+/// How many characters one line keeps.
+pub const NOTE_WIDE: usize = 110;
+
+/// How long the window waits before it restarts by itself, in seconds. Long enough to read two
+/// lines and press Later with a bill half typed, short enough that nobody wonders whether the
+/// press did anything.
+pub const RESTART_AFTER: f64 = 10.0;
+
 /// Where the version the program has just moved to is noted, so the new copy can say so
 /// once when it opens (m107).
 pub const KEY_JUST_UPDATED: &str = "update_just_updated";
@@ -395,6 +412,53 @@ pub fn download(
     Ok(ready)
 }
 
+/// The version's own "what's new", one line per point, as the popup shows it (m110).
+///
+/// `None` when the release did not publish the file: an update with no notes is still an
+/// update, and a popup that says only "0.13.0 is here" is better than one that says nothing is
+/// happening. These lines are the release's data and not the window's words, so they are shown
+/// as the release wrote them; the label above them is the one that is translated.
+pub fn notes(version: &str) -> Option<Vec<String>> {
+    let text = fetch(&asset_url(version, NOTES))?;
+    let lines = clean_notes(&text);
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines)
+    }
+}
+
+/// A changelog section turned into popup lines: headings stay, bullets lose their dashes,
+/// emphasis loses its stars, and nothing is longer than [`NOTE_WIDE`] characters -- a wide line
+/// in a narrow window is a line the shop cannot read.
+pub fn clean_notes(text: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let line = line.trim_start_matches(['-', '*', ' ', '#']);
+        let line = line.replace("**", "").replace("__", "").replace('`', "");
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        lines.push(cut(line, NOTE_WIDE));
+        if lines.len() == NOTES_MOST {
+            break;
+        }
+    }
+    lines
+}
+
+/// One line, cut at a word when it has to be cut at all.
+fn cut(line: &str, wide: usize) -> String {
+    if line.chars().count() <= wide {
+        return line.to_string();
+    }
+    // Three characters for the dots, so the line is still no wider than the window asked for.
+    let kept: String = line.chars().take(wide.saturating_sub(3)).collect();
+    format!("{}...", kept.trim_end())
+}
+
 /// Is this program a copy the shop starts, or a `cargo run` build under `target\`? Replacing
 /// the build would break the next `cargo build` and change nothing the shop sees, so the
 /// updater only ever writes over the copy somebody actually starts.
@@ -501,6 +565,45 @@ impl Install {
     }
 }
 
+/// The popup's own clock: how long until the window replaces itself, and whether the shop has
+/// asked it to wait (m110).
+///
+/// It is kept out of [`Install`] because it is the window's time, not the download's state: the
+/// thread that fetches a file knows nothing about the shop that is half way through a bill.
+#[derive(Debug, Clone, Default)]
+pub struct Popup {
+    /// The shop pressed Later, or there is nothing counting: no restart by itself this run.
+    pub later: bool,
+    /// When the clock runs out, in the window's own seconds.
+    pub restart_at: Option<f64>,
+}
+
+impl Popup {
+    /// Start counting from `now`.
+    pub fn start(&mut self, now: f64) {
+        self.later = false;
+        self.restart_at = Some(now + RESTART_AFTER);
+    }
+
+    /// How many seconds are left, rounded up, or `None` when nothing is counting.
+    pub fn left(&self, now: f64) -> Option<u64> {
+        let ends = self.restart_at?;
+        Some((ends - now).max(0.0).ceil() as u64)
+    }
+
+    /// Is it time?
+    pub fn due(&self, now: f64) -> bool {
+        matches!(self.restart_at, Some(ends) if now >= ends)
+    }
+
+    /// The shop said later, or the file is already in hand and nothing more should happen by
+    /// itself.
+    pub fn wait(&mut self) {
+        self.later = true;
+        self.restart_at = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,6 +621,70 @@ mod tests {
         // This build's own number has to be one the window can read, or it could never see an
         // update to itself.
         assert!(parse_version(CURRENT).is_some(), "{CURRENT}");
+    }
+
+    #[test]
+    fn the_notes_are_the_release_lines_and_not_its_markup() {
+        let section = [
+            "## [0.13.0] - 2026-12-30",
+            "",
+            "- **A5** paper, half the sheet",
+            "- `print all` of a day in one file",
+            "",
+            "### Fixed",
+            "- nothing",
+        ]
+        .join("\n");
+        let lines = clean_notes(&section);
+        assert_eq!(
+            lines,
+            vec![
+                "[0.13.0] - 2026-12-30",
+                "A5 paper, half the sheet",
+                "print all of a day in one file",
+                "Fixed",
+                "nothing",
+            ]
+        );
+        assert_eq!(NOTES, "whatsnew.txt");
+        assert!(asset_url("0.13.0", NOTES).ends_with("/download/v0.13.0/whatsnew.txt"));
+    }
+
+    #[test]
+    fn a_long_note_is_cut_and_a_short_one_is_left_alone() {
+        let short = "A5 paper";
+        assert_eq!(cut(short, NOTE_WIDE), short);
+        let long = "x".repeat(NOTE_WIDE + 40);
+        let kept = cut(&long, NOTE_WIDE);
+        assert!(kept.chars().count() <= NOTE_WIDE, "{kept}");
+        assert!(kept.ends_with("..."));
+        // A release that publishes nothing but blank lines is a release with no notes, not a
+        // popup with an empty heading.
+        assert!(clean_notes("\n\n   \n").is_empty());
+        assert!(clean_notes("").is_empty());
+        let many: String = (0..NOTES_MOST + 5)
+            .map(|n| format!("- line {n}\n"))
+            .collect();
+        assert_eq!(clean_notes(&many).len(), NOTES_MOST);
+    }
+
+    #[test]
+    fn the_countdown_runs_out_and_later_stops_it() {
+        let mut popup = Popup::default();
+        assert_eq!(popup.left(0.0), None);
+        assert!(!popup.due(0.0), "nothing counting is never due");
+        popup.start(100.0);
+        assert_eq!(popup.left(100.0), Some(RESTART_AFTER as u64));
+        assert_eq!(popup.left(100.0 + RESTART_AFTER - 0.5), Some(1));
+        assert!(!popup.due(100.0 + RESTART_AFTER - 0.1));
+        assert!(popup.due(100.0 + RESTART_AFTER));
+        popup.wait();
+        assert!(popup.later);
+        assert!(!popup.due(1_000.0), "later means later");
+        // Nothing negative is shown when a frame arrives after the clock has run out.
+        let mut late = Popup::default();
+        late.start(0.0);
+        assert_eq!(late.left(9_999.0), Some(0));
     }
 
     #[test]

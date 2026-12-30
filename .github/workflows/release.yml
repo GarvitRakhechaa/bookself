@@ -168,6 +168,10 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           awk -v v="$VERSION" 'index($0,"## ["v"]"){f=1} f&&/^## \[/&&!index($0,"["v"]"){exit} f' CHANGELOG.md > notes.md || true
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
+          # The same words are the release's notes and the window's "what is new": the updater
+          # fetches `whatsnew.txt` from the release folder before it restarts a shop, so the
+          # popup can say what changed instead of only which number arrived (m110).
+          cp notes.md artifacts/whatsnew.txt
       - name: List the release assets
         # Assets are flattened to their basename, so this is the list a collision
         # would break. Print it before the upload rather than after the failure.

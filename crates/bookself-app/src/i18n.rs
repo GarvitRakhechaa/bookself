@@ -410,7 +410,7 @@ strings! {
     MsgUpdateAvailable => "A newer version is out:",
     MsgUpdateUnreachable => "Could not reach GitHub. Your books are not affected.",
     MsgUpdateNever => "Not checked yet.",
-    MsgUpdatePrivacy => "The check fetches one file from GitHub and sends nothing about your books.",
+    MsgUpdatePrivacy => "The check fetches one file from GitHub and sends nothing about your books. When a newer version is found, its program and its notes are downloaded too.",
     ActionUpdatePage => "Open the page",
     MsgUpdateDownloading => "Downloading",
     MsgUpdateRestarting => "Starting the new version",
@@ -731,6 +731,13 @@ strings! {
     ColumnParticulars => "Particulars",
     ReportGroupVouchers => "Group vouchers",
     HintGroupName => "Sundry Debtors",
+    HeadingUpdate => "Bookself update",
+    MsgUpdateWhatsNew => "What is new",
+    MsgUpdateReady => "The new version is downloaded and checked. Bookself restarts by itself in a moment.",
+    ActionUpdateRestart => "Restart now",
+    ActionUpdateLater => "Later",
+    MsgUpdateKeepWork => "Press Later if a bill is open: it is installed the next time Bookself starts.",
+    ActionUpdateRetry => "Try again",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1047,7 +1054,7 @@ hindi! {
     MsgUpdateAvailable => "नया संस्करण आ गया है:",
     MsgUpdateUnreachable => "GitHub तक नहीं पहुँच सके। किताबों पर कोई असर नहीं।",
     MsgUpdateNever => "अभी जाँचा नहीं गया।",
-    MsgUpdatePrivacy => "जाँच GitHub से एक फ़ाइल माँगती है, तुम्हारी किताबों की कोई बात नहीं भेजती।",
+    MsgUpdatePrivacy => "जाँच GitHub से एक फ़ाइल माँगती है, तुम्हारी किताबों की कोई बात नहीं भेजती। नया संस्करण मिलने पर उसका प्रोग्राम और उसकी सूची भी उतारी जाती है।",
     ActionUpdatePage => "पेज खोलें",
     MsgUpdateDownloading => "डाउनलोड हो रहा है",
     MsgUpdateRestarting => "नया संस्करण शुरू हो रहा है",
@@ -1367,9 +1374,28 @@ hindi! {
     ColumnParticulars => "विवरण",
     ReportGroupVouchers => "समूह वाउचर",
     HintGroupName => "Sundry Debtors",
+    HeadingUpdate => "बुकसेल्फ अपडेट",
+    MsgUpdateWhatsNew => "नया क्या है",
+    MsgUpdateReady => "नया संस्करण उतर गया और जाँच लिया गया। बुकसेल्फ थोड़ी देर में अपने आप restart होगा।",
+    ActionUpdateRestart => "अभी restart करें",
+    ActionUpdateLater => "बाद में",
+    MsgUpdateKeepWork => "बिल खुला है तो बाद में दबाएँ: अगली बार बुकसेल्फ खुलते ही यह लग जाएगा।",
+    ActionUpdateRetry => "फिर कोशिश करें",
 }
 
 impl Lang {
+    /// How long the popup has left, in the language's own word order.
+    ///
+    /// A sentence with a number in it is a method and not a table entry: Hindi puts the number
+    /// and the "mein" in a different order from English, and neither reads right in the other's
+    /// shape.
+    pub fn restarting_in(self, seconds: u64) -> String {
+        match self {
+            Lang::En => format!("Restarting in {seconds} s"),
+            Lang::Hi => format!("{seconds} सेकंड में restart"),
+        }
+    }
+
     /// The text for `key` in this language.
     pub fn t(self, key: Key) -> &'static str {
         match self {

@@ -29,7 +29,7 @@ use crate::safety::{self, Safety};
 use crate::settings::Settings;
 use crate::shop::Shop;
 use crate::theme::Theme;
-use crate::update::{self, Updates};
+use crate::update::{self, Popup, Updates};
 use crate::vouchers::Vouchers;
 use crate::wizard::Wizard;
 use bookself_core::models::{Company, Group, Ledger, VoucherType};
@@ -261,6 +261,18 @@ pub struct Books {
     /// Set by the top bar or the Settings row. Neither of them holds the window handle the
     /// download thread needs to wake the window when it has something to say.
     install_wanted: bool,
+    /// The popup's own clock, and whether the shop has asked it to wait (m110).
+    popup: Popup,
+    /// What the release says about itself, once its notes have come back (m110).
+    notes: Option<Vec<String>>,
+    /// The answer the notes thread has not handed over yet.
+    notes_rx: Option<std::sync::mpsc::Receiver<Option<Vec<String>>>>,
+    /// Which version's notes were asked for, in which language: one release is asked about
+    /// once, and asked again only when the window's language changes (m110).
+    notes_for: Option<String>,
+    /// The version whose download this run started by itself. A failure is not retried on every
+    /// frame -- a shop's line does not need a bar that keeps starting again (m110).
+    auto_started: Option<String>,
     /// True once the window has been cut down to the monitor it opened on. Only the first
     /// frame can know the monitor, and the shopkeeper's own dragging must win afterwards.
     fitted: bool,
@@ -325,6 +337,11 @@ impl Books {
             update_now: false,
             install_rx: None,
             install_wanted: false,
+            popup: Popup::default(),
+            notes: None,
+            notes_rx: None,
+            notes_for: None,
+            auto_started: None,
             fitted: false,
         };
         match db::init(&books.path) {
@@ -565,13 +582,17 @@ impl Books {
             // ignore and impossible to miss (m106).
             if let Some(newest) = self.updates.notice.available.as_ref() {
                 ui.separator();
-                // The same button is the progress bar while the file is coming down: one place
-                // to look, and the number moves (m107).
-                let label = match self.updates.install.percent() {
-                    Some(share) if self.updates.install.busy => {
-                        format!("{} {share}%", lang.t(Key::ActionUpdate))
-                    }
-                    _ => format!("{} {}", lang.t(Key::ActionUpdate), newest),
+                // The same button is the progress bar while the file is coming down (m107), and
+                // the restart once the file is here and checked (m110): one place to look, and
+                // the words say which of the three things a press will do.
+                let label = if self.updates.install.ready.is_some() {
+                    format!("{} {}", lang.t(Key::ActionUpdateRestart), newest)
+                } else if let (true, Some(share)) =
+                    (self.updates.install.busy, self.updates.install.percent())
+                {
+                    format!("{} {share}%", lang.t(Key::ActionUpdate))
+                } else {
+                    format!("{} {}", lang.t(Key::ActionUpdate), newest)
                 };
                 ui.add_enabled_ui(!self.updates.install.busy, |ui| {
                     if ui.button(label).clicked() {
@@ -926,7 +947,11 @@ impl Books {
     }
 
     /// Read what the download thread has said, if it has said anything (m107).
-    fn poll_install(&mut self, ctx: &egui::Context) {
+    ///
+    /// Nothing is installed from here any more (m110): a checked file waits for the popup's
+    /// clock or for a press, so this reads a word and writes it down, and the window handle
+    /// stays with the two places that actually restart the shop.
+    fn poll_install(&mut self) {
         let word = match self.install_rx.as_ref().map(|receive| receive.try_recv()) {
             Some(Ok(word)) => word,
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => return,
@@ -943,9 +968,12 @@ impl Books {
                 self.install_rx = None;
             }
             update::Word::Verified(path) => {
-                self.updates.install.verified(path.clone());
+                // Checked, and then left alone until the popup's clock runs out or the shop
+                // presses Restart (m110). Swapping the instant the last byte lands would close
+                // a window in the middle of a bill, which is the one thing an update must not
+                // do to a counter.
+                self.updates.install.verified(path);
                 self.install_rx = None;
-                self.take_the_new_one(ctx, &path);
             }
         }
     }
@@ -957,7 +985,9 @@ impl Books {
         if !update::installed_copy() {
             // A `cargo run` build lives under `target\`. Replacing that file would break the
             // next build and change nothing the shop ever starts, so the download is checked
-            // and named and then left alone.
+            // and named and then left alone -- and the clock stops, because there is nothing
+            // for it to restart into.
+            self.popup.wait();
             self.status = format!(
                 "{} ({})",
                 self.lang.t(Key::MsgUpdateTestBuild),
@@ -984,6 +1014,221 @@ impl Books {
                 .updates
                 .install
                 .failed(update::Failure::Local(error.to_string())),
+        }
+    }
+
+    /// Start the download the shop did not have to ask for (m110).
+    ///
+    /// The version is known, the shop wants to hear about new ones, and a file that is not
+    /// already in hand comes down in the background while the counter keeps working -- the way
+    /// an editor does it. A failure waits for a press instead of trying again on every frame,
+    /// and the same version is only started by itself once per run.
+    fn start_automatic_download(&mut self, ctx: &egui::Context) {
+        if !self.updates.notice.automatic {
+            return;
+        }
+        let Some(version) = self.updates.notice.available.clone() else {
+            return;
+        };
+        if self.updates.install.busy || self.updates.install.ready.is_some() {
+            return;
+        }
+        if self.updates.install.failed.is_some() {
+            return;
+        }
+        if self.auto_started.as_deref() == Some(version.as_str()) {
+            return;
+        }
+        self.auto_started = Some(version);
+        self.start_update_install(ctx);
+    }
+
+    /// Ask the release what it changed, on a thread of its own (m110).
+    ///
+    /// One small file beside the program, so the popup can say what is coming instead of only
+    /// which number it is. A release that published no notes leaves the popup with the version
+    /// alone, which is still true and still enough to press Restart on.
+    fn start_notes_fetch(&mut self, ctx: &egui::Context) {
+        let Some(version) = self.updates.notice.available.clone() else {
+            return;
+        };
+        if self.notes_rx.is_some() {
+            return;
+        }
+        let wanted = format!("{version}:{}", self.lang.code());
+        if self.notes_for.as_deref() == Some(wanted.as_str()) {
+            return;
+        }
+        self.notes_for = Some(wanted);
+        self.notes = None;
+        let (send, receive) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let lines = update::notes(&version);
+            let _ = send.send(lines);
+            wake.request_repaint();
+        });
+        self.notes_rx = Some(receive);
+    }
+
+    /// Read what the notes thread said, if it has said anything (m110).
+    fn poll_notes(&mut self) {
+        let Some(receive) = self.notes_rx.as_ref() else {
+            return;
+        };
+        match receive.try_recv() {
+            Ok(lines) => {
+                self.notes = lines;
+                self.notes_rx = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            // The thread died without an answer: the popup shows the version and no notes.
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.notes_rx = None,
+        }
+    }
+
+    /// The popup: what is new, how far the file has come, and the two answers a shop has time
+    /// for (m110).
+    ///
+    /// It is a window and not a modal box on purpose: a shopkeeper half way through a bill can
+    /// read it, press Later, and finish the bill. The countdown in `restart_when_due` is what
+    /// makes "by itself" true without making it rude.
+    fn update_window(&mut self, ctx: &egui::Context) {
+        if self.popup.later {
+            return;
+        }
+        let Some(version) = self.updates.notice.available.clone() else {
+            return;
+        };
+        let lang = self.lang;
+        let now = ctx.input(|input| input.time);
+        let mut open = true;
+        let mut restart_now = false;
+        let mut later = false;
+        let mut retry = false;
+        let mut page = false;
+        egui::Window::new(format!("{} {version}", lang.t(Key::HeadingUpdate)))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 80.0))
+            .default_width(430.0)
+            .show(ctx, |ui| {
+                ui.label(lang.t(Key::MsgUpdateAvailable));
+                if let Some(lines) = self.notes.as_ref() {
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(lang.t(Key::MsgUpdateWhatsNew)).strong());
+                    for line in lines {
+                        ui.label(format!("- {line}"));
+                    }
+                }
+                ui.add_space(6.0);
+                if let Some(failure) = self.updates.install.failed.as_ref() {
+                    ui.label(failure_text(failure, lang));
+                    ui.horizontal(|ui| {
+                        if ui.button(lang.t(Key::ActionUpdateRetry)).clicked() {
+                            retry = true;
+                        }
+                        if ui.button(lang.t(Key::ActionUpdatePage)).clicked() {
+                            page = true;
+                        }
+                    });
+                } else if self.updates.install.ready.is_some() {
+                    ui.label(lang.t(Key::MsgUpdateReady));
+                    if let Some(left) = self.popup.left(now) {
+                        ui.label(lang.restarting_in(left));
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(lang.t(Key::ActionUpdateRestart)).clicked() {
+                            restart_now = true;
+                        }
+                        if ui.button(lang.t(Key::ActionUpdateLater)).clicked() {
+                            later = true;
+                        }
+                    });
+                    ui.label(lang.t(Key::MsgUpdateKeepWork));
+                } else {
+                    // Coming down, or about to: the bar is the same place either way, so the
+                    // window does not jump about between two shapes.
+                    let share = self
+                        .updates
+                        .install
+                        .percent()
+                        .map(|share| share as f32 / 100.0)
+                        .unwrap_or(0.0);
+                    let bar = if self.updates.install.busy {
+                        egui::ProgressBar::new(share).show_percentage()
+                    } else {
+                        egui::ProgressBar::new(0.0).animate(true)
+                    };
+                    ui.add(bar.desired_width(380.0));
+                    if self.updates.install.busy {
+                        // Bytes on disk, not a promise: the bar and the number come from the
+                        // same reading of the file.
+                        ui.label(format!(
+                            "{} {}",
+                            lang.t(Key::MsgUpdateDownloading),
+                            self.updates.install.so_far()
+                        ));
+                    }
+                }
+            });
+        if !open || later {
+            // The shop wants to finish the day first. The next start checks again at once
+            // rather than a day later, so "later" means the next coffee break and not tomorrow.
+            self.popup.wait();
+            if let Some(conn) = self.conn.as_ref() {
+                let _ = db::meta_set(conn, update::KEY_CHECKED_AT, "0");
+            }
+        }
+        if restart_now {
+            if let Some(path) = self.updates.install.ready.clone() {
+                self.popup.restart_at = None;
+                self.take_the_new_one(ctx, &path);
+            }
+        }
+        if retry {
+            // Back to nothing known: the same version is asked for again, and the press is
+            // what starts it, not the frame loop.
+            self.updates.install = update::Install::default();
+            self.auto_started = None;
+            self.install_wanted = true;
+        }
+        if page {
+            if let Err(error) = update::open_release_page() {
+                self.status = error.to_string();
+            }
+        }
+    }
+
+    /// The clock: once the file is checked, the window replaces itself in a few seconds unless
+    /// the shop has said later (m110).
+    ///
+    /// Nothing here runs for a download still in flight or for a failure -- a countdown over a
+    /// bar that is still moving would restart the shop into the version it already has.
+    fn restart_when_due(&mut self, ctx: &egui::Context) {
+        if self.updates.install.ready.is_none()
+            || self.popup.later
+            || self.updates.install.failed.is_some()
+        {
+            // Nothing to restart into, the shop said later, or the last try was refused by this
+            // computer: in all three the clock stops rather than ticks towards a dead end.
+            self.popup.restart_at = None;
+            return;
+        }
+        let now = ctx.input(|input| input.time);
+        if self.popup.restart_at.is_none() {
+            self.popup.start(now);
+        }
+        // The window sleeps between frames: the last seconds are asked for one frame at a time,
+        // so the number on the screen is the number that is left.
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        if !self.popup.due(now) {
+            return;
+        }
+        self.popup.restart_at = None;
+        if let Some(path) = self.updates.install.ready.clone() {
+            self.take_the_new_one(ctx, &path);
         }
     }
 
@@ -1563,12 +1808,26 @@ impl eframe::App for Books {
         }
         // The download (m107): read what the thread has said, then act on a press that came
         // from the top bar or from Settings, neither of which can start a thread.
-        self.poll_install(ctx);
+        self.poll_install();
         if self.install_wanted {
             self.install_wanted = false;
-            self.start_update_install(ctx);
+            // A press once the file is in hand is the restart, not a second download (m110).
+            match self.updates.install.ready.clone() {
+                Some(path) => {
+                    self.popup.restart_at = None;
+                    self.take_the_new_one(ctx, &path);
+                }
+                None => self.start_update_install(ctx),
+            }
         }
+        // Nobody has to press anything twice (m110): a newer version that is known comes down
+        // in the background, its notes are fetched beside it, and the popup says both.
+        self.start_automatic_download(ctx);
+        self.start_notes_fetch(ctx);
+        self.poll_notes();
         self.people_window(ctx);
+        self.update_window(ctx);
+        self.restart_when_due(ctx);
         // The first frame is the first time the monitor is known, and points are not pixels:
         // a 1366x768 Windows laptop at 125% scaling offers about 1093x614 of them, which is
         // less than the default 720-point height. A window taller than the screen puts the
@@ -1916,6 +2175,18 @@ pub(crate) fn ok_colour(dark: bool) -> egui::Color32 {
         DARK_GREEN
     } else {
         GREEN
+    }
+}
+
+/// Why an update did not happen, in the window's words.
+///
+/// Three failures, three sentences, and none of them says "something went wrong": a shop that
+/// is told which of the three it was can act on it -- try again, or go to the page.
+fn failure_text(failure: &update::Failure, lang: Lang) -> &'static str {
+    match failure {
+        update::Failure::Unreachable => lang.t(Key::MsgUpdateFailedDown),
+        update::Failure::Checksum => lang.t(Key::MsgUpdateFailedSum),
+        update::Failure::Local(_) => lang.t(Key::MsgUpdateFailedPlace),
     }
 }
 
