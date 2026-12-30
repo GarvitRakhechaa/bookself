@@ -36,6 +36,9 @@ pub mod bill;
 /// dependency -- see `docs/bill-scope.md`).
 pub mod bill_details;
 pub mod bill_html;
+/// Bill-wise outstanding: which bills are open, due when, and how late -- the engine
+/// behind v0.13.0's chase list.
+pub mod billwise;
 pub mod chart;
 /// The clarification mark: which vouchers have been looked at, and what the paper said --
 /// the engine behind m74.

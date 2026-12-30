@@ -10,6 +10,7 @@
 //! * **JSON** keeps the exact integer paise the engine works in, with no rounding
 //!   step in between.
 
+use crate::billwise::BillWise;
 use crate::error::{BookselfError, Result};
 use crate::items;
 use crate::models::{Company, LedgerBalance, Side, Voucher, VoucherType};
@@ -1115,4 +1116,97 @@ pub fn item_ledger_json(ledger: &ItemLedger) -> Result<String> {
         "item_ledger",
         serde_json::to_value(ledger).map_err(json_error)?,
     )
+}
+
+/// Bill-wise outstanding: one row per open bill, a row for a party's advance, then the
+/// grand total.
+///
+/// This follows the same rule as every other export -- CSV writes plain decimal rupees a
+/// spreadsheet can add up -- and it keeps the columns a shop works down when it chases money:
+/// the bill, the day it was made, the day it was due, how late it is, what is left, and the
+/// day the last rupee landed against it.
+pub fn billwise_csv(book: &BillWise) -> String {
+    let mut out = row(&[
+        "Party",
+        "Bill",
+        "Date",
+        "Due date",
+        "Days",
+        "Overdue",
+        "Amount",
+        "Settled",
+        "Balance",
+        "Settled on",
+        "Kind",
+    ]);
+    out.push_str(&row(&[
+        "As on",
+        &book.as_on,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        book.side.label(),
+    ]));
+    for party in &book.parties {
+        for bill in &party.bills {
+            let kind = if bill.on_account {
+                "on account"
+            } else {
+                "bill"
+            };
+            out.push_str(&row(&[
+                &party.party,
+                &bill.number,
+                &bill.date,
+                &bill.due_date,
+                &bill.days.to_string(),
+                &bill.overdue.to_string(),
+                &money::format_plain(bill.amount),
+                &money::format_plain(bill.settled),
+                &money::format_plain(bill.balance),
+                bill.settled_on.as_deref().unwrap_or(""),
+                kind,
+            ]));
+        }
+        if party.advance > 0 {
+            out.push_str(&row(&[
+                &party.party,
+                "(advance)",
+                &book.as_on,
+                "",
+                "",
+                "",
+                "",
+                "",
+                &money::format_plain(-party.advance),
+                "",
+                "advance",
+            ]));
+        }
+    }
+    out.push_str(&row(&[
+        "Total",
+        "",
+        "",
+        "",
+        "",
+        &money::format_plain(book.overdue),
+        "",
+        "",
+        &money::format_plain(book.total),
+        "",
+        "",
+    ]));
+    out
+}
+
+/// The bill-wise sheet as JSON, paise and all, for a tool that wants the bills rather than
+/// the shape of the page.
+pub fn billwise_json(book: &BillWise) -> Result<String> {
+    envelope_json("billwise", serde_json::to_value(book).map_err(json_error)?)
 }
