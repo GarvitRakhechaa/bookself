@@ -23,7 +23,7 @@ use crate::i18n::{Key, Lang};
 use crate::keys;
 use bookself_core::models::{Company, Side, Voucher, VoucherType};
 use bookself_core::voucher::{
-    self, Discount, GstQuote, JournalInput, LegQuote, Posted, PurchaseInput, SaleInput,
+    self, Charges, Discount, GstQuote, JournalInput, LegQuote, Posted, PurchaseInput, SaleInput,
     TransferInput,
 };
 use bookself_core::{chart, company as companies, dates, items, ledger, money, stock, Result};
@@ -224,6 +224,17 @@ pub struct Entry {
     /// Round the total to the rupee. On by default: a shop bill ends in whole rupees, and
     /// the paisa it moves is on the Round Off ledger either way.
     round_off: bool,
+    /// The charges a bill adds on top of the goods (m103): freight, packing and forwarding,
+    /// testing. They sit **inside** the taxable value, so the GST is charged on them too, and
+    /// they are carried by the engine -- this form only types them. Sale only: a purchase
+    /// whose supplier charged freight is a purchase of a bigger number, and the supplier's
+    /// bill is not this shop's to write.
+    transport: String,
+    packing: String,
+    testing: String,
+    /// The TCS rate as the shopkeeper types it: blank or `0` is none, `0.1` is 0.1%.
+    /// Collected after the tax, on its own ledger, never in the returns (m103).
+    tcs_rate: String,
     /// The currency the bill is **written** in. Empty is rupees, the books' own: a bill in
     /// another currency is posted through the engine's foreign door, its legs in rupees and its
     /// own figures kept beside them (`docs/forex-scope.md`).
@@ -262,6 +273,10 @@ impl Entry {
             discount_kind: DiscountKind::None,
             discount_value: String::new(),
             round_off: true,
+            transport: String::new(),
+            packing: String::new(),
+            testing: String::new(),
+            tcs_rate: String::new(),
             currency: String::new(),
             fx_rate: String::new(),
             narration: String::new(),
@@ -501,6 +516,43 @@ impl Entry {
                     ui.label(lang.t(Key::FieldRoundOff));
                     ui.checkbox(&mut self.round_off, lang.t(Key::MsgRoundOffHint));
                     ui.end_row();
+
+                    // What the bill adds on top of the goods (m103). They go in **before** the
+                    // tax and the TCS **after** it, and the preview under the form shows both
+                    // already worked out by the engine -- nothing on this screen does arithmetic.
+                    if matches!(self.kind, Kind::Sale) {
+                        ui.label(lang.t(Key::FieldTransportCharges));
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.transport)
+                                    .hint_text(lang.t(Key::HintAmount))
+                                    .desired_width(90.0),
+                            );
+                            ui.label(lang.t(Key::FieldPackingCharges));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.packing)
+                                    .hint_text(lang.t(Key::HintAmount))
+                                    .desired_width(90.0),
+                            );
+                        });
+                        ui.end_row();
+
+                        ui.label(lang.t(Key::FieldTestingCharges));
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.testing)
+                                    .hint_text(lang.t(Key::HintAmount))
+                                    .desired_width(90.0),
+                            );
+                            ui.label(lang.t(Key::FieldTcsRate));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.tcs_rate)
+                                    .hint_text("0.1")
+                                    .desired_width(60.0),
+                            );
+                        });
+                        ui.end_row();
+                    }
                 } else {
                     let second_label = ui.label(self.kind.second_label(lang));
                     ui.horizontal(|ui| {
@@ -767,7 +819,9 @@ impl Entry {
                     ..Default::default()
                 },
             ),
-            _ => voucher::quote_sale(
+            // A sale carries the charges and the TCS (m103). The engine works both out, so
+            // the preview and the post cannot disagree about them.
+            _ => voucher::quote_sale_charged(
                 conn,
                 company,
                 &SaleInput {
@@ -780,6 +834,8 @@ impl Entry {
                     date: date.as_deref(),
                     ..Default::default()
                 },
+                self.charges()?,
+                self.tcs_bp()?,
             ),
         }?;
 
@@ -869,6 +925,13 @@ impl Entry {
                 self.amount.clear();
                 self.narration.clear();
                 self.lines.clear();
+                // The charges and the TCS rate belonged to the bill just posted, not to the
+                // next one: a freight figure that silently followed the form would be added
+                // to a customer who never paid it.
+                self.transport.clear();
+                self.packing.clear();
+                self.testing.clear();
+                self.tcs_rate.clear();
                 true
             }
             Err(error) => {
@@ -1015,7 +1078,7 @@ impl Entry {
                 },
                 &lines,
             ),
-            _ => voucher::sale_with_items(
+            _ => voucher::sale_with_items_charged(
                 conn,
                 company,
                 &SaleInput {
@@ -1030,6 +1093,8 @@ impl Entry {
                     ..Default::default()
                 },
                 &lines,
+                self.charges()?,
+                self.tcs_bp()?,
             ),
         }
     }
@@ -1110,6 +1175,14 @@ impl Entry {
                     chart::LEDGER_SGST_OUTPUT,
                     chart::LEDGER_IGST_OUTPUT,
                 );
+                // TCS is a leg of its own, after the tax, on its own liability ledger. It is
+                // read back out of the engine's own quote -- what the total holds that the
+                // value, the tax and the rounding do not -- so the preview balances on exactly
+                // the figures the post will write (m103).
+                let tcs = quote.total - quote.taxable - quote.tax() - quote.round_off;
+                if tcs > 0 {
+                    rows.push((chart::LEDGER_TCS_PAYABLE.to_string(), Side::Credit, tcs));
+                }
             }
             Kind::CreditNote => {
                 rows.push((chart::LEDGER_SALES.to_string(), Side::Debit, quote.taxable));
@@ -1223,6 +1296,29 @@ impl Entry {
                 Ok(Discount::Amount(money::parse_amount(text)?))
             }
         }
+    }
+
+    /// The charges the form is asking for, in the engine's own terms (m103).
+    ///
+    /// A blank box is no charge: a bill is never refused because the shopkeeper has not decided
+    /// yet. A figure that is not money is refused here, while he is still typing.
+    fn charges(&self) -> Result<Charges> {
+        let charges = Charges {
+            transport: charge_box(&self.transport)?,
+            packing: charge_box(&self.packing)?,
+            testing: charge_box(&self.testing)?,
+        };
+        charges.checked()
+    }
+
+    /// The TCS rate the form is asking for, in basis points. Blank is none, which is the
+    /// default and what nearly every bill carries.
+    fn tcs_bp(&self) -> Result<i64> {
+        let text = self.tcs_rate.trim();
+        if text.is_empty() {
+            return Ok(0);
+        }
+        voucher::checked_tcs_rate(percent_to_bp(text)?)
     }
 
     /// What the lines add up to, in paise: the bill's taxable value once there are any.
@@ -1392,6 +1488,14 @@ fn summary(ui: &mut egui::Ui, quote: &GstQuote, lang: Lang) {
             ui.label(lang.t(Key::RowGst));
             ui.monospace(money::format_amount(quote.tax()));
             ui.end_row();
+            // TCS, when the bill collects any: without this line the figures above would not
+            // add up to the total below, and the shopkeeper would be right to doubt it.
+            let tcs = quote.total - quote.taxable - quote.tax() - quote.round_off;
+            if tcs > 0 {
+                ui.label(lang.t(Key::RowTcs));
+                ui.monospace(money::format_amount(tcs));
+                ui.end_row();
+            }
             if quote.round_off != 0 {
                 ui.label(lang.t(Key::RowRoundOff));
                 ui.monospace(signed(quote.round_off));
@@ -1455,6 +1559,15 @@ fn percent_to_bp(text: &str) -> Result<i64> {
             bookself_core::BookselfError::validation(format!("{text:?} is too large a discount"))
         })?;
     Ok(bp)
+}
+
+/// One charge box read as money: blank is nothing, which is what nearly every bill has.
+fn charge_box(text: &str) -> Result<i64> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(0);
+    }
+    money::parse_amount(text)
 }
 
 /// The Dr/Cr legs, debits first, plus the proof that both sides agree.

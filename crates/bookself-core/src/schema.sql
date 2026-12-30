@@ -88,6 +88,17 @@ CREATE TABLE IF NOT EXISTS voucher (
     -- voucher so a reprint says what the first print said.
     discount_paise  INTEGER NOT NULL DEFAULT 0,
     round_off_paise INTEGER NOT NULL DEFAULT 0,
+    -- The charges a bill adds on top of the goods -- freight, packing and forwarding, testing.
+    -- They are part of the value of the supply, so they sit **inside** the taxable value and
+    -- the GST on them is ordinary GST (schema v16, m103). Zero on every other voucher.
+    transport_paise INTEGER NOT NULL DEFAULT 0,
+    pf_paise        INTEGER NOT NULL DEFAULT 0,
+    testing_paise   INTEGER NOT NULL DEFAULT 0,
+    -- TCS -- tax collected at source. A rate in basis points (10 = 0.1%) and the paise it came
+    -- to. Charged **after** the GST, on the TCS Payable ledger, never part of the taxable value
+    -- and never in GSTR-1 or 3B. Zero on every bill that collects none, which is nearly all.
+    tcs_bp          INTEGER NOT NULL DEFAULT 0,
+    tcs_paise       INTEGER NOT NULL DEFAULT 0,
     -- Who a document is addressed to. A money voucher leaves this NULL: its party is a
     -- debtor or creditor leg in `voucher_entry`, and nothing is stored twice.
     party           TEXT,

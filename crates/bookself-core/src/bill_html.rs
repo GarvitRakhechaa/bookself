@@ -45,6 +45,14 @@ pub struct Labels<'a> {
     pub col_amount: &'a str,
     pub gross: &'a str,
     pub less_discount: &'a str,
+    /// What the bill added on top of the goods, inside the taxable value (m103). Printed only
+    /// when the bill carries them -- a row of zeros is not a figure, it is noise.
+    pub transport_charges: &'a str,
+    pub packing_charges: &'a str,
+    pub testing_charges: &'a str,
+    /// "TCS": the row after the tax. The rate is put beside it by [`tcs_label`], because the
+    /// rate is a figure and the word is the language's business.
+    pub tcs: &'a str,
     pub taxable: &'a str,
     pub round_off: &'a str,
     pub rate: &'a str,
@@ -131,6 +139,10 @@ impl Labels<'_> {
             col_amount: "Amount",
             gross: "Gross value",
             less_discount: "Less: discount",
+            transport_charges: "Transport Charges",
+            packing_charges: "P&F / Other Charges",
+            testing_charges: "Testing Charges",
+            tcs: "TCS",
             taxable: "Taxable",
             round_off: "Round off",
             rate: "Rate",
@@ -334,6 +346,20 @@ pub fn to_text(bill: &Bill, labels: &Labels) -> String {
             ),
         );
     }
+    // The charges go on top of the discount and **inside** the taxable value, so they are read
+    // before it -- the paper's own rows have to add up to the figure under them.
+    for (label, amount) in [
+        (labels.transport_charges, bill.charges.transport),
+        (labels.packing_charges, bill.charges.packing),
+        (labels.testing_charges, bill.charges.testing),
+    ] {
+        if amount > 0 {
+            push_line(
+                &mut out,
+                &amount_row(TEXT_WIDTH, label, &text_amount(amount)),
+            );
+        }
+    }
     push_line(
         &mut out,
         &amount_row(TEXT_WIDTH, labels.taxable, &text_amount(bill.taxable)),
@@ -370,6 +396,13 @@ pub fn to_text(bill: &Bill, labels: &Labels) -> String {
                 ),
             );
         }
+    }
+    // TCS after the tax: it is collected on the whole consideration, and it is not GST.
+    if prints_tcs(bill) {
+        push_line(
+            &mut out,
+            &amount_row(TEXT_WIDTH, &tcs_label(bill, labels), &text_amount(bill.tcs)),
+        );
     }
     if bill.round_off != 0 {
         push_line(
@@ -757,6 +790,19 @@ fn quantity_total(milli: i64) -> String {
     format!("{}.{:03}", milli / 1_000, (milli % 1_000).abs())
 }
 
+/// `TCS (0%)`: the row's own name and the rate the bill collected at, which is `0` on nearly
+/// every bill and is printed anyway -- the sample this was built against prints `0.00` there, and
+/// a number that only sometimes has a row is a number nobody can find (m103).
+fn tcs_label(bill: &Bill, labels: &Labels<'_>) -> String {
+    format!("{} ({}%)", labels.tcs, money::rate_text(bill.tcs_bp))
+}
+
+/// True when the bill should print a TCS row at all: a sale always does, at 0.00 when it
+/// collected none; anything else only when it collected some.
+fn prints_tcs(bill: &Bill) -> bool {
+    bill.tcs != 0 || bill.kind == VoucherType::Sale
+}
+
 /// The two blocks at the foot of the goods: who the shop is on paper, and what the bill adds up
 /// to.
 fn bottom(html: &mut String, bill: &Bill, labels: &Labels) {
@@ -825,6 +871,19 @@ fn sums(html: &mut String, bill: &Bill, labels: &Labels) {
             escape(&money::format_paise(bill.discount))
         ));
     }
+    for (label, amount) in [
+        (labels.transport_charges, bill.charges.transport),
+        (labels.packing_charges, bill.charges.packing),
+        (labels.testing_charges, bill.charges.testing),
+    ] {
+        if amount > 0 {
+            html.push_str(&format!(
+                "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
+                escape(label),
+                escape(&money::format_paise(amount))
+            ));
+        }
+    }
     html.push_str(&format!(
         "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
         escape(labels.taxable_amount),
@@ -852,6 +911,13 @@ fn sums(html: &mut String, bill: &Bill, labels: &Labels) {
                 escape(&money::format_paise(row.igst))
             ));
         }
+    }
+    if prints_tcs(bill) {
+        html.push_str(&format!(
+            "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
+            escape(&tcs_label(bill, labels)),
+            escape(&money::format_paise(bill.tcs))
+        ));
     }
     if bill.round_off != 0 {
         html.push_str(&format!(
@@ -1070,6 +1136,15 @@ pub fn to_thermal(bill: &Bill, labels: &Labels) -> String {
             &format!("-{}", money::format_paise(bill.discount)),
         );
     }
+    for (label, amount) in [
+        (labels.transport_charges, bill.charges.transport),
+        (labels.packing_charges, bill.charges.packing),
+        (labels.testing_charges, bill.charges.testing),
+    ] {
+        if amount > 0 {
+            thermal_row(&mut html, label, &money::format_paise(amount));
+        }
+    }
     thermal_row(
         &mut html,
         labels.taxable,
@@ -1100,6 +1175,13 @@ pub fn to_thermal(bill: &Bill, labels: &Labels) -> String {
                 &money::format_paise(row.igst),
             );
         }
+    }
+    if prints_tcs(bill) {
+        thermal_row(
+            &mut html,
+            &tcs_label(bill, labels),
+            &money::format_paise(bill.tcs),
+        );
     }
     if bill.round_off != 0 {
         thermal_row(
@@ -1371,6 +1453,9 @@ mod tests {
             discount: 0,
             taxable: 0,
             round_off: 0,
+            charges: crate::voucher::Charges::NONE,
+            tcs_bp: 0,
+            tcs: 0,
             tax_rows: Vec::new(),
             tax_total: 0,
             total: 0,
@@ -1396,7 +1481,7 @@ mod tests {
         Bill {
             seller: Seller {
                 name: "Assent Steel".to_string(),
-                gstin: Some("27AABCCIS91GZR".to_string()),
+                gstin: Some("27AABCCIS91G1ZR".to_string()),
                 state_code: Some("27".to_string()),
                 address: Some("15, Patel Mansion, Mumbai-400004".to_string()),
                 phone: Some("7874603008".to_string()),
@@ -1415,7 +1500,7 @@ mod tests {
             },
             buyer: Buyer {
                 name: "Innovative Automation".to_string(),
-                gstin: Some("27AABCCIS91GZR".to_string()),
+                gstin: Some("27AABCCIS91G1ZR".to_string()),
                 state_code: Some("27".to_string()),
                 registered: true,
                 address: Some("Shed 108, Bhoor Road, Pune 412205".to_string()),
@@ -1440,6 +1525,9 @@ mod tests {
             discount: 0,
             taxable: 115_000,
             round_off: 0,
+            charges: crate::voucher::Charges::NONE,
+            tcs_bp: 0,
+            tcs: 0,
             tax_rows: vec![crate::bill::TaxRow {
                 rate_bp: 1_800,
                 taxable: 115_000,

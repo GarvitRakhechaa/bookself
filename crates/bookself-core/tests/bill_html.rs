@@ -290,5 +290,14 @@ fn hindi_labels() -> Labels<'static> {
         in_words: "शब्दों में",
         check_before_printing: "छापने से पहले देख लें",
         print: "यह बिल छापें",
+        // The buyer and ship-to boxes the paper grew in m102. These two are the words the app
+        // itself prints (its own table, `BillBuyerBox` and `BillShipTo`), so the test and a
+        // Hindi shop cannot drift apart.
+        bill_to_party: "(खरीदार) बिल किसके नाम",
+        ship_to_party: "माल किसे भेजना है",
+        // The rest of the block across the top and the sums under the goods are new enough that
+        // this list has not been translated word by word yet: they print in English, which is
+        // what the app does for anything a language has not been given a word for.
+        ..Labels::english()
     }
 }

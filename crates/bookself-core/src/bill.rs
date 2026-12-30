@@ -73,7 +73,7 @@ pub struct Buyer {
     /// on the paper, because goods go where the buyer is unless the shop says otherwise.
     pub ship_to: Option<String>,
     /// The buyer's PAN: typed on the party master, or read off the GSTIN -- characters three
-    /// to twelve of `27AABCCIS91GZR` are `AABCCIS91G`.
+    /// to twelve of `27AABCCIS91G1ZR` are `AABCCIS91G`.
     pub pan: Option<String>,
 }
 
@@ -135,8 +135,18 @@ pub struct Bill {
     /// Not a ledger leg -- it is money the shop never asked for, not money it spent.
     pub discount: i64,
     /// Paise; the taxable value, straight from the sales (or purchase) leg. This is the
-    /// figure the tax was charged on, so it is the gross value less the discount.
+    /// figure the tax was charged on: the gross value less the discount, **plus the charges**
+    /// the bill added (m103) -- which is why the paper prints them above the tax.
     pub taxable: i64,
+    /// Paise the bill added on top of the goods: freight, packing and forwarding, testing.
+    /// Zero on nearly every bill. Inside `taxable`, so the tax on them is ordinary GST.
+    pub charges: crate::voucher::Charges,
+    /// The TCS rate the bill collected at, in basis points, and the paise it came to. Not part
+    /// of `taxable` and not GST: money the buyer pays the shop to deposit for the government.
+    /// `0` and `0` on nearly every bill -- and the paper still prints the row, at 0.00, because
+    /// a form number that only sometimes appears is a form the shopkeeper cannot trust (m103).
+    pub tcs_bp: i64,
+    pub tcs: i64,
     /// Paise the rounded total moved, positive when it was rounded up. This one is a leg,
     /// on the Round Off ledger.
     pub round_off: i64,
@@ -261,16 +271,32 @@ impl Bill {
             ));
         }
 
-        // What the bill took off the top and what the rounding moved, as the post wrote
-        // them. A books file from before them reports zero and zero, which is true.
-        let (discount, round_off): (i64, i64) = conn.query_row(
-            "SELECT discount_paise, round_off_paise FROM voucher WHERE id = ?1",
+        // What the bill took off the top, what it added on top and what the rounding moved, as
+        // the post wrote them. A books file from before them reports zeros, which is true.
+        let (discount, round_off, charges, tcs_bp, tcs) = conn.query_row(
+            "SELECT discount_paise, round_off_paise,
+                    transport_paise, pf_paise, testing_paise, tcs_bp, tcs_paise
+             FROM voucher WHERE id = ?1",
             params![voucher_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    crate::voucher::Charges {
+                        transport: row.get(2)?,
+                        packing: row.get(3)?,
+                        testing: row.get(4)?,
+                    },
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            },
         )?;
 
         let taxable = trading_value(conn, &voucher, kind)?;
-        let gross = taxable + discount;
+        // The goods alone: the taxable value has the charges inside it, so they come back out
+        // for this line -- and the paper's own rows put them back above the tax.
+        let gross = taxable - charges.total() + discount;
         let (cgst, sgst, igst) = tax_legs(&voucher.entries);
         let tax_total = cgst + sgst + igst;
         let rate_bp = gstr1::rate_for(taxable, cgst, sgst, igst);
@@ -350,6 +376,9 @@ impl Bill {
             gross,
             discount,
             taxable,
+            charges,
+            tcs_bp,
+            tcs,
             round_off,
             tax_rows,
             tax_total,
@@ -556,7 +585,8 @@ pub fn seller_of(conn: &Connection, company_id: i64) -> Result<Seller> {
 /// The PAN inside a GSTIN, when there is one.
 ///
 /// A GSTIN is fifteen characters: a two-digit state code, then the ten-character PAN, then the
-/// entity number, a `Z` and a check digit. `27AABCCIS91GZR` therefore carries `AABCCIS91G`.
+/// entity number, a `Z` and a check digit. `27AABCCIS91G1ZR` therefore carries `AABCCIS91G` --
+/// and `27AABCCIS91GZR`, which is fourteen characters, carries nothing at all.
 /// A shop that has typed its buyer's GSTIN has already given the paper the PAN, so asking for
 /// it twice would only be a way to get it wrong once.
 pub(crate) fn pan_from_gstin(gstin: Option<&str>) -> Option<String> {
@@ -600,7 +630,7 @@ mod tests {
     fn the_pan_a_bill_prints_is_typed_or_it_is_the_middle_of_the_gstin() {
         // A GSTIN is state(2) + PAN(10) + entity, Z and a check digit.
         assert_eq!(
-            pan_from_gstin(Some("27AABCCIS91GZR")).as_deref(),
+            pan_from_gstin(Some("27AABCCIS91G1ZR")).as_deref(),
             Some("AABCCIS91G")
         );
         assert_eq!(

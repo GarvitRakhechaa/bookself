@@ -108,8 +108,70 @@ impl Discount {
     }
 }
 
-/// What a bill remembers besides its legs: the discount it took and the paisa its round-off
-/// moved. Both zero on every voucher that is not a bill.
+/// Money a bill adds on top of the goods: the freight it charged for, the packing and
+/// forwarding the customer asked for, the testing the goods had to pass.
+///
+/// These are **not** a separate tax and they are not income of their own: they are part of the
+/// value of the supply, so they are added to the taxable value **before** the tax. That is what
+/// an Indian invoice does and what the sample this was built against shows -- 1,27,145.00 of
+/// goods plus 1,271.45 of charges is 1,28,416.45 of taxable value, taxed at 9% + 9%.
+///
+/// They ride on the trading ledger instead of ledgers of their own, deliberately: every report
+/// in this build reads the sales leg as turnover, and a rupee of freight credited elsewhere
+/// would have to be added back by hand in the trial balance, the GST summary, the returns, the
+/// ratios and the cash flow -- five places to forget it in. One sum posted once is the version
+/// that cannot disagree with itself. Giving each its own ledger later is a change in
+/// [`Charges`] and in the two `sale` functions, and nothing else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Charges {
+    /// Paise of freight the bill charged.
+    pub transport: i64,
+    /// Paise of packing and forwarding the bill charged.
+    pub packing: i64,
+    /// Paise for testing the bill charged.
+    pub testing: i64,
+}
+
+impl Charges {
+    /// No charges at all: what nearly every bill carries.
+    pub const NONE: Charges = Charges {
+        transport: 0,
+        packing: 0,
+        testing: 0,
+    };
+
+    /// Paise; what the three add up to.
+    pub fn total(&self) -> i64 {
+        self.transport + self.packing + self.testing
+    }
+
+    /// True when the bill added nothing on top of the goods.
+    pub fn is_none(&self) -> bool {
+        *self == Charges::NONE
+    }
+
+    /// Refuses a negative charge **by name**, so the shopkeeper is told which box is wrong:
+    /// money a bill takes off is a discount, and a discount has its own box.
+    pub fn checked(&self) -> Result<Charges> {
+        for (box_, amount) in [
+            ("transport", self.transport),
+            ("packing", self.packing),
+            ("testing", self.testing),
+        ] {
+            if amount < 0 {
+                return Err(BookselfError::validation(format!(
+                    "{box_} charges cannot be negative ({}): money taken off a bill is a \
+                     discount, and a discount has its own box",
+                    crate::money::format_amount(amount)
+                )));
+            }
+        }
+        Ok(*self)
+    }
+}
+
+/// What a bill remembers besides its legs: the discount it took, the charges it added, the TCS
+/// it collected and the paisa its round-off moved. All zero on every voucher that is not a bill.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Adjust {
     /// Paise taken off the top before the tax. Not a leg: see [`Discount`].
@@ -117,6 +179,13 @@ pub struct Adjust {
     /// Paise between the exact total and the rounded one; positive when the total was
     /// rounded up. This one **is** a leg, on the Round Off ledger.
     pub round_off: i64,
+    /// Paise added on top of the goods, inside the taxable value: see [`Charges`].
+    pub charges: Charges,
+    /// The TCS rate the bill collected at, in basis points, as it was typed. Kept so a reprint
+    /// says the rate the first print did -- the rate itself is not money and is never converted.
+    pub tcs_bp: i64,
+    /// Paise of TCS, on the [`chart::LEDGER_TCS_PAYABLE`] ledger. Not income, not GST.
+    pub tcs: i64,
 }
 
 impl Adjust {
@@ -124,6 +193,9 @@ impl Adjust {
     pub const NONE: Adjust = Adjust {
         discount: 0,
         round_off: 0,
+        charges: Charges::NONE,
+        tcs_bp: 0,
+        tcs: 0,
     };
 }
 
@@ -135,34 +207,70 @@ struct Totals {
     /// Paise; what the goods are worth before the discount.
     gross: i64,
     discount: i64,
-    /// Paise; what the tax is charged on: gross less the discount.
+    /// Paise; what the tax is charged on: gross less the discount, **plus the charges** (m103),
+    /// because they are part of the value of the supply.
     taxable: i64,
+    /// Paise of charges inside `taxable`. Zero on nearly every bill.
+    charges: i64,
     tax: i64,
+    /// Paise of TCS, collected after the tax. Zero on nearly every bill.
+    tcs: i64,
     round_off: i64,
-    /// Paise; taxable + tax + round-off. What the party owes or is owed.
+    /// Paise; taxable + tax + TCS + round-off. What the party owes or is owed.
     total: i64,
 }
 
 /// Gross in, the whole bill out. Refuses a bill of nothing and a discount that eats it.
 fn totals_of(gross: i64, discount: &Discount, gst_rate_bp: i64, round_off: bool) -> Result<Totals> {
+    totals_with(gross, discount, gst_rate_bp, round_off, Charges::NONE, 0)
+}
+
+/// The same arithmetic, for a bill that adds charges and collects TCS (m103).
+///
+/// The order is the whole point, and it is the order an Indian invoice is read in:
+///
+/// 1. the goods, less the discount -- what the goods alone are worth;
+/// 2. **plus the charges** -- because freight and packing are part of the value of the supply;
+/// 3. the tax, on that whole figure;
+/// 4. **plus TCS**, on what the buyer is billed (value + tax), because TCS is collected on the
+///    consideration paid, and it is not GST;
+/// 5. the rounding, on the end of it.
+///
+/// Doing (2) after (3) would leave the charge untaxed, and doing (4) before (3) would tax the
+/// TCS. The sample this was built against is the test: 1,27,145.00 + 1,271.45 = 1,28,416.45,
+/// 9% + 9% of it is 11,557.48 twice, and 1,51,531.41 rounds to 1,51,531.00.
+fn totals_with(
+    gross: i64,
+    discount: &Discount,
+    gst_rate_bp: i64,
+    round_off: bool,
+    charges: Charges,
+    tcs_bp: i64,
+) -> Result<Totals> {
     if gross <= 0 {
         return Err(BookselfError::validation(
             "amount must be greater than zero",
         ));
     }
+    let charges = charges.checked()?;
+    let tcs_bp = checked_tcs_rate(tcs_bp)?;
     let discount = discount.resolve(gross)?;
-    let taxable = gross - discount;
-    if taxable <= 0 {
+    let goods = gross - discount;
+    if goods <= 0 {
         return Err(BookselfError::validation(format!(
             "the discount leaves nothing to bill on {} -- a bill needs an amount to tax",
             crate::money::format_amount(gross)
         )));
     }
+    // The charges are inside the taxable value, so they are taxed with the goods.
+    let taxable = goods + charges.total();
     // The door every bill's rate comes through: sale, purchase, both notes and the
     // window's own preview all reach the arithmetic here and nowhere else.
     let gst_rate_bp = checked_gst_rate(gst_rate_bp)?;
     let tax = tax_for(taxable, gst_rate_bp);
-    let exact = taxable + tax;
+    // And TCS after the tax, on the whole consideration the buyer pays.
+    let tcs = tcs_for(taxable + tax, tcs_bp);
+    let exact = taxable + tax + tcs;
     let total = if round_off {
         crate::money::round_to_rupee(exact)
     } else {
@@ -172,10 +280,41 @@ fn totals_of(gross: i64, discount: &Discount, gst_rate_bp: i64, round_off: bool)
         gross,
         discount,
         taxable,
+        charges: charges.total(),
         tax,
+        tcs,
         round_off: total - exact,
         total,
     })
+}
+
+/// The TCS rates this build will post at: none, or up to 5%.
+///
+/// TCS is 0.1% under s.206C(1H) for most shops; the ceiling here is a guard against a typed
+/// decimal point, not a reading of the law. A shop that needs a rate outside it is doing
+/// something this build has not been taught, and it is told so rather than given a wrong number.
+pub fn checked_tcs_rate(rate_bp: i64) -> Result<i64> {
+    if (0..=500).contains(&rate_bp) {
+        Ok(rate_bp)
+    } else {
+        Err(BookselfError::validation(format!(
+            "a TCS rate of {}% is not one this app posts at: leave it blank for no TCS, or \
+             enter a rate up to 5%",
+            crate::money::rate_text(rate_bp)
+        )))
+    }
+}
+
+/// TCS on what the buyer is billed, to the paisa, half up -- the same rounding as the tax.
+///
+/// Nothing to collect at 0%, which is the default and what nearly every bill carries, so the
+/// call costs nothing and leaves no leg behind.
+pub fn tcs_for(base: i64, rate_bp: i64) -> i64 {
+    if base <= 0 || rate_bp <= 0 {
+        return 0;
+    }
+    let numerator = i128::from(base) * i128::from(rate_bp) + 5_000;
+    (numerator / 10_000) as i64
 }
 
 /// The round-off leg, on the side that keeps the voucher balanced.
@@ -393,15 +532,30 @@ fn insert(
 /// -- and then the voucher keeps rupees, because `discount_paise` is read by the printed bill
 /// and by table 12 of the return, and both of those are rupee documents
 /// (docs/forex-scope.md, F2).
-fn adjust_in_rupees(totals: &Totals, plan: Option<&fx::Plan>) -> Result<Adjust> {
+fn adjust_in_rupees(
+    totals: &Totals,
+    charges: Charges,
+    tcs_bp: i64,
+    plan: Option<&fx::Plan>,
+) -> Result<Adjust> {
     match plan {
         Some(plan) => Ok(Adjust {
             discount: plan.convert(totals.discount)?,
             round_off: plan.convert(totals.round_off)?,
+            charges: Charges {
+                transport: plan.convert(charges.transport)?,
+                packing: plan.convert(charges.packing)?,
+                testing: plan.convert(charges.testing)?,
+            },
+            tcs_bp,
+            tcs: plan.convert(totals.tcs)?,
         }),
         None => Ok(Adjust {
             discount: totals.discount,
             round_off: totals.round_off,
+            charges,
+            tcs_bp,
+            tcs: totals.tcs,
         }),
     }
 }
@@ -482,7 +636,7 @@ fn insert_rows(
         }
         if adjust != Adjust::NONE {
             return Err(BookselfError::validation(format!(
-                "a {} takes no discount and no round-off: nothing has been sold yet",
+                "a {} takes no discount, no charges and no round-off: nothing has been sold yet",
                 kind.as_str().replace('_', " ")
             )));
         }
@@ -562,8 +716,9 @@ fn insert_rows(
     conn.execute(
         "INSERT INTO voucher
              (company_id, voucher_type, number, date, narration, created_at,
-              discount_paise, round_off_paise, party, currency, fx_rate_micro, fx_total)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+              discount_paise, round_off_paise, transport_paise, pf_paise, testing_paise,
+              tcs_bp, tcs_paise, party, currency, fx_rate_micro, fx_total)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             company.id,
             kind.as_str(),
@@ -573,6 +728,14 @@ fn insert_rows(
             db::now_iso(),
             adjust.discount,
             adjust.round_off,
+            // The charges and the TCS are columns, not legs (m103): the legs already carry the
+            // money inside the sales and the TCS Payable line, and these five are what the paper
+            // reads back so a reprint says what the first print said.
+            adjust.charges.transport,
+            adjust.charges.packing,
+            adjust.charges.testing,
+            adjust.tcs_bp,
+            adjust.tcs,
             party,
             fx.currency,
             fx.rate_micro,
@@ -939,7 +1102,26 @@ pub fn sale_with_items(
     input: &SaleInput<'_>,
     item_lines: &[stock::NewLine<'_>],
 ) -> Result<Posted> {
-    sale_shared(conn, company, input, item_lines, None, None)
+    sale_with_items_charged(conn, company, input, item_lines, Charges::NONE, 0)
+}
+
+/// The same sale, with the charges and the TCS the bill carries (m103).
+///
+/// `charges` are added inside the taxable value and taxed with the goods; `tcs_bp` is collected
+/// after the tax, on the party's whole bill, and posted to [`chart::LEDGER_TCS_PAYABLE`] under
+/// Duties & Taxes. At `Charges::NONE` and `0` this is exactly [`sale_with_items`], which is what
+/// makes the plain screen and the charged one one arithmetic.
+pub fn sale_with_items_charged(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    item_lines: &[stock::NewLine<'_>],
+    charges: Charges,
+    tcs_bp: i64,
+) -> Result<Posted> {
+    sale_shared(
+        conn, company, input, item_lines, None, None, charges, tcs_bp,
+    )
 }
 
 /// A sale written in another currency, posted in rupees.
@@ -961,9 +1143,23 @@ pub fn sale_in_currency(
     rate_micro: i64,
 ) -> Result<Posted> {
     let (code, plan) = fx_plan(conn, currency, rate_micro)?;
-    sale_shared(conn, company, input, &[], Some(code.as_str()), Some(&plan))
+    sale_shared(
+        conn,
+        company,
+        input,
+        &[],
+        Some(code.as_str()),
+        Some(&plan),
+        Charges::NONE,
+        0,
+    )
 }
 
+// Eight arguments, and every one of them is a different question about the same bill: who is
+// posting, for whom, at what rate, in which currency, with which charges. Bundling them would
+// only move the list into a struct on the line above. `insert_rows` carries the same allowance for
+// the same reason.
+#[allow(clippy::too_many_arguments)]
 fn sale_shared(
     conn: &Connection,
     company: &Company,
@@ -971,7 +1167,19 @@ fn sale_shared(
     item_lines: &[stock::NewLine<'_>],
     currency: Option<&str>,
     plan: Option<&fx::Plan>,
+    charges: Charges,
+    tcs_bp: i64,
 ) -> Result<Posted> {
+    // A bill in another currency carries the charges in *its* money and the paper prints them
+    // there, while the legs under it are rupees: that needs the charge figures converted one at
+    // a time and the paisa they leave over put somewhere honest. Until it is done properly the
+    // shop is told, rather than given a bill whose charges do not add up (m103 scope).
+    if plan.is_some() && !charges.is_none() {
+        return Err(BookselfError::validation(
+            "charges are carried on a rupee bill only for now: enter the bill in rupees, or \
+             add the freight to the item rate",
+        ));
+    }
     let party = input.party.trim();
     if party.is_empty() {
         return Err(BookselfError::validation(
@@ -980,12 +1188,14 @@ fn sale_shared(
     }
     let items = stock::prepare(conn, company, item_lines, stock::Flow::Out)?;
     // The lines add up to what the goods are worth before the bill's discount; the discount
-    // comes off the top and the tax is charged on what is left.
-    let totals = totals_of(
+    // comes off the top, the charges go on top of that, and the tax is charged on the whole.
+    let totals = totals_with(
         items.taxable(input.taxable)?,
         &input.discount,
         input.gst_rate_bp,
         input.round_off,
+        charges,
+        tcs_bp,
     )?;
 
     let mut notes = Vec::new();
@@ -1057,6 +1267,32 @@ fn sale_shared(
         lines.push(line);
     }
 
+    // TCS: money the shop collects for the government, so a credit to a liability ledger of its
+    // own and nothing to do with the GST legs above. It sits **after** them on the paper and
+    // after them here, and no report in this build reads it as turnover or as tax (m103).
+    if totals.tcs > 0 {
+        let (tcs_ledger, created) = ledger::ensure(
+            conn,
+            company.id,
+            chart::LEDGER_TCS_PAYABLE,
+            chart::GROUP_DUTIES,
+            None,
+            None,
+        )?;
+        if created {
+            notes.push(format!(
+                "created new ledger {:?} under {}",
+                chart::LEDGER_TCS_PAYABLE,
+                chart::GROUP_DUTIES
+            ));
+        }
+        lines.push(Line {
+            ledger_id: tcs_ledger.id,
+            side: Side::Credit,
+            amount: totals.tcs,
+        });
+    }
+
     // The bill's own figures become rupees here, and nowhere else: one rate for the whole
     // voucher, the paisa the rounding leaves over to Round Off.
     let mut fx: Fx<'_> = Fx::NONE;
@@ -1078,7 +1314,7 @@ fn sale_shared(
         input.number,
         &lines,
         &items.rows,
-        adjust_in_rupees(&totals, plan)?,
+        adjust_in_rupees(&totals, charges, tcs_bp, plan)?,
         None,
         fx,
     )?;
@@ -1126,6 +1362,8 @@ pub fn sale_with_items_in_currency(
         item_lines,
         Some(code.as_str()),
         Some(&plan),
+        Charges::NONE,
+        0,
     )
 }
 
@@ -1317,7 +1555,7 @@ fn purchase_shared(
         input.number,
         &lines,
         &items.rows,
-        adjust_in_rupees(&totals, plan)?,
+        adjust_in_rupees(&totals, Charges::NONE, 0, plan)?,
         None,
         fx,
     )?;
@@ -1475,7 +1713,7 @@ fn credit_note_shared(
         input.number,
         &lines,
         &items.rows,
-        adjust_in_rupees(&totals, plan)?,
+        adjust_in_rupees(&totals, Charges::NONE, 0, plan)?,
         None,
         fx,
     )?;
@@ -1632,7 +1870,7 @@ fn debit_note_shared(
         input.number,
         &lines,
         &items.rows,
-        adjust_in_rupees(&totals, plan)?,
+        adjust_in_rupees(&totals, Charges::NONE, 0, plan)?,
         None,
         fx,
     )?;
@@ -2182,12 +2420,21 @@ pub fn post_lines(
 /// discount line as the bill it came from.
 pub fn adjust_of(conn: &Connection, voucher_id: i64) -> Result<Adjust> {
     conn.query_row(
-        "SELECT discount_paise, round_off_paise FROM voucher WHERE id = ?1",
+        "SELECT discount_paise, round_off_paise, transport_paise, pf_paise, testing_paise,
+                tcs_bp, tcs_paise
+         FROM voucher WHERE id = ?1",
         params![voucher_id],
         |row| {
             Ok(Adjust {
                 discount: row.get(0)?,
                 round_off: row.get(1)?,
+                charges: Charges {
+                    transport: row.get(2)?,
+                    packing: row.get(3)?,
+                    testing: row.get(4)?,
+                },
+                tcs_bp: row.get(5)?,
+                tcs: row.get(6)?,
             })
         },
     )
@@ -2218,7 +2465,9 @@ fn flow_for(kind: VoucherType) -> stock::Flow {
 /// and the stock movement are checked exactly as they are when a shopkeeper presses a button.
 ///
 /// `adjust` is carried as **columns only** -- [`insert`] is handed [`Adjust::NONE`] -- because
-/// the round-off leg is already in `lines`, and adding it again would double it.
+/// the round-off leg is already in `lines`, and adding it again would double it. The discount,
+/// the charges and the TCS rate are not legs at all: they are figures the paper reads back, and
+/// they are written straight to their columns.
 #[allow(clippy::too_many_arguments)]
 pub fn replay(
     conn: &Connection,
@@ -2277,10 +2526,24 @@ pub fn replay(
         fx,
     )?;
 
+    // What the bill remembers besides its legs. It is written after the rows for the reason the
+    // doc above gives: the lines were posted with `Adjust::NONE`, and only the columns carry the
+    // discount, the charges, the TCS rate and the paisa the rounding moved.
     if adjust != Adjust::NONE {
         target.execute(
-            "UPDATE voucher SET discount_paise = ?1, round_off_paise = ?2 WHERE id = ?3",
-            params![adjust.discount, adjust.round_off, voucher.id],
+            "UPDATE voucher SET discount_paise = ?1, round_off_paise = ?2, transport_paise = ?3,
+                    pf_paise = ?4, testing_paise = ?5, tcs_bp = ?6, tcs_paise = ?7
+             WHERE id = ?8",
+            params![
+                adjust.discount,
+                adjust.round_off,
+                adjust.charges.transport,
+                adjust.charges.packing,
+                adjust.charges.testing,
+                adjust.tcs_bp,
+                adjust.tcs,
+                voucher.id
+            ],
         )?;
     }
     if let Some(open) = tx {
@@ -2599,6 +2862,20 @@ impl GstQuote {
 /// using [`SaleInput::place_of_supply`] as the state — and the ledger is created by
 /// [`sale`], not here.
 pub fn quote_sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -> Result<GstQuote> {
+    quote_sale_charged(conn, company, input, Charges::NONE, 0)
+}
+
+/// The same preview, for a bill that adds charges and collects TCS (m103).
+///
+/// The screen must promise exactly what the post will write, so both go through
+/// [`totals_with`]: the charges show up inside the taxable value and the TCS after the tax.
+pub fn quote_sale_charged(
+    conn: &Connection,
+    company: &Company,
+    input: &SaleInput<'_>,
+    charges: Charges,
+    tcs_bp: i64,
+) -> Result<GstQuote> {
     let party = input.party.trim();
     if party.is_empty() {
         return Err(BookselfError::validation(
@@ -2622,6 +2899,8 @@ pub fn quote_sale(conn: &Connection, company: &Company, input: &SaleInput<'_>) -
         input.round_off,
         party_state.as_deref(),
         input.place_of_supply,
+        charges,
+        tcs_bp,
     )
 }
 
@@ -2654,6 +2933,8 @@ pub fn quote_purchase(
         input.round_off,
         supplier_state.as_deref(),
         input.place_of_supply,
+        Charges::NONE,
+        0,
     )
 }
 
@@ -2716,6 +2997,10 @@ pub fn quote_at_rate(
     Ok(converted)
 }
 
+// Nine, for the same reason: the goods, the discount, the rate, the rounding, the two states that
+// decide CGST against IGST, the charges and the TCS. Every one is a figure the caller has just
+// worked out, and there is no struct they belong to yet.
+#[allow(clippy::too_many_arguments)]
 fn quote(
     company: &Company,
     gross: i64,
@@ -2724,10 +3009,12 @@ fn quote(
     round_off: bool,
     party_state: Option<&str>,
     place_of_supply: Option<&str>,
+    charges: Charges,
+    tcs_bp: i64,
 ) -> Result<GstQuote> {
     // The same arithmetic the post does, so the screen cannot promise a figure the books
-    // will not take.
-    let totals = totals_of(gross, discount, gst_rate_bp, round_off)?;
+    // will not take -- charges and TCS included (m103).
+    let totals = totals_with(gross, discount, gst_rate_bp, round_off, charges, tcs_bp)?;
     let mut notes = Vec::new();
     let (cgst, sgst, igst) = if totals.tax == 0 {
         (0, 0, 0)

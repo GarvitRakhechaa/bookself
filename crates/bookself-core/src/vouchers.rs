@@ -24,7 +24,7 @@ use crate::items;
 use crate::masters::MastersCompany;
 use crate::models::{Company, Side, VoucherType};
 use crate::stock;
-use crate::voucher::{self, Adjust, Fx, LineInput};
+use crate::voucher::{self, Adjust, Charges, Fx, LineInput};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +74,22 @@ pub struct FileVoucher {
     /// Paise taken off the top before the tax, and the paisa the total was rounded by.
     pub discount: i64,
     pub round_off: i64,
+    /// Paise of charges the bill added on top of the goods -- freight, packing, testing -- which
+    /// are inside its taxable value (m103). Zero on every file written before they existed, and
+    /// on nearly every voucher in the files written after: hence the defaults, so an older file
+    /// still reads.
+    #[serde(default)]
+    pub transport: i64,
+    #[serde(default)]
+    pub packing: i64,
+    #[serde(default)]
+    pub testing: i64,
+    /// The TCS rate the bill collected at and the paise it came to. Zero and zero on nearly
+    /// every voucher, which is why they carry defaults too.
+    #[serde(default)]
+    pub tcs_bp: i64,
+    #[serde(default)]
+    pub tcs: i64,
     pub entries: Vec<FileEntry>,
     pub items: Vec<FileItem>,
     /// The currency the bill was written in, if it was not rupees, and what one unit was worth
@@ -147,6 +163,11 @@ impl Vouchers {
                 party: posted.party,
                 discount: adjust.discount,
                 round_off: adjust.round_off,
+                transport: adjust.charges.transport,
+                packing: adjust.charges.packing,
+                testing: adjust.charges.testing,
+                tcs_bp: adjust.tcs_bp,
+                tcs: adjust.tcs,
                 entries,
                 items,
                 currency: posted.currency,
@@ -423,6 +444,15 @@ pub fn import(conn: &Connection, company: &Company, document: &Vouchers) -> Resu
             Adjust {
                 discount: file.discount,
                 round_off: file.round_off,
+                // Old files carry no charges and no TCS, and their defaults read as what they
+                // were: a bill that added nothing on top and collected nothing after.
+                charges: Charges {
+                    transport: file.transport,
+                    packing: file.packing,
+                    testing: file.testing,
+                },
+                tcs_bp: file.tcs_bp,
+                tcs: file.tcs,
             },
             // A bill written in another currency arrives with its own figures, and they are
             // carried as columns only: the legs in the file are already rupees, and nothing is

@@ -103,6 +103,12 @@ pub const LEDGER_IGST_INPUT: &str = "IGST Input";
 /// Where the odd paisa of a rounded bill goes. Seeded with every company (`STANDARD_LEDGERS`
 /// below), and created on demand for a books file that somehow lost it.
 pub const LEDGER_ROUND_OFF: &str = "Round Off";
+/// Where TCS goes: money a shop collects from its buyer to hand to the government, so a
+/// liability, not income. Created the first time a bill collects any (m103) rather than handed
+/// to every company on day one, the way Round Off is -- a shop that never collects TCS has no
+/// business reading a ledger it has never touched. It is **not** a GST ledger and no return in
+/// this build reads it.
+pub const LEDGER_TCS_PAYABLE: &str = "TCS Payable";
 /// The group the round-off ledger sits under, the way Tally files it.
 pub const GROUP_INDIRECT_EXPENSES: &str = "Indirect Expenses";
 

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 15;
+pub const SCHEMA_VERSION: i32 = 16;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -222,6 +222,25 @@ fn migrate(conn: &Connection) -> Result<()> {
             table_exists(conn, "bill_details").unwrap_or(false),
             "schema.sql must create `bill_details` before migrate runs"
         );
+    }
+    if version < 16 {
+        // Charges and TCS on a bill (m103). Columns only: a bill posted before them keeps its
+        // zeros, which read as "this bill carried neither" -- and that is what it did.
+        add_column_if_missing(
+            conn,
+            "voucher",
+            "transport_paise",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        add_column_if_missing(conn, "voucher", "pf_paise", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_if_missing(
+            conn,
+            "voucher",
+            "testing_paise",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        add_column_if_missing(conn, "voucher", "tcs_bp", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_if_missing(conn, "voucher", "tcs_paise", "INTEGER NOT NULL DEFAULT 0")?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
