@@ -10,13 +10,21 @@ use crate::i18n::{Key, Lang};
 use crate::print;
 use bookself_core::bill::Bill;
 use bookself_core::bill_details::{self, BillDetails};
-use bookself_core::bill_html::Copy;
+use bookself_core::bill_html::{Copy, Sheet};
+use bookself_core::db;
 use bookself_core::models::{Company, VoucherSummary, VoucherType};
 use bookself_core::money;
 use bookself_core::users::{Need, Role};
 use bookself_core::voucher::{self, VoucherFilter};
 use eframe::egui;
 use rusqlite::Connection;
+
+/// The `app_meta` key that remembers the paper the shop prints its bills on (m109).
+///
+/// A setting, not a voucher field: a shop buys one box of paper at a time, and every bill of
+/// the day goes on the same sheet. Stored like the theme and the language, so it survives a
+/// restart and belongs to the books folder rather than to the machine.
+const PAPER_KEY: &str = "paper";
 
 /// How many rows one page asks for. The day book of a small business fits well inside
 /// this; a bigger range is a report, not a list.
@@ -66,6 +74,10 @@ pub struct Vouchers {
     credit_days: String,
     /// Which of the three copies the next print is.
     copy: Copy,
+    /// A4 or A5: the paper this shop prints its bills on.
+    paper: Sheet,
+    /// Read once from `app_meta`: until it is, `paper` is the default and not the shop's.
+    paper_loaded: bool,
 }
 
 impl Vouchers {
@@ -94,6 +106,8 @@ impl Vouchers {
             eway: String::new(),
             credit_days: String::new(),
             copy: Copy::Original,
+            paper: Sheet::default(),
+            paper_loaded: false,
         }
     }
 
@@ -112,6 +126,16 @@ impl Vouchers {
         lang: Lang,
         role: Role,
     ) -> bool {
+        if !self.paper_loaded {
+            // An absent or unreadable setting is A4, the paper bills were always written on.
+            self.paper = db::meta_get(conn, PAPER_KEY)
+                .ok()
+                .flatten()
+                .as_deref()
+                .and_then(Sheet::from_code)
+                .unwrap_or_default();
+            self.paper_loaded = true;
+        }
         if self.loaded_for != Some(company.id) {
             self.selected = None;
             self.reason.clear();
@@ -193,6 +217,22 @@ impl Vouchers {
                     .hint_text(lang.t(Key::HintSearch))
                     .desired_width(240.0),
             );
+            ui.separator();
+            // The paper sits beside the list, not in Settings: the shopkeeper decides it with
+            // the bills in front of them, and the next print uses it.
+            ui.label(lang.t(Key::FieldPaper));
+            let mut paper = self.paper;
+            egui::ComboBox::from_id_salt("bill-paper")
+                .selected_text(paper_label(paper, lang))
+                .show_ui(ui, |ui| {
+                    for sheet in Sheet::ALL {
+                        ui.selectable_value(&mut paper, sheet, paper_label(sheet, lang));
+                    }
+                });
+            if paper != self.paper {
+                self.paper = paper;
+                let _ = db::meta_set(conn, PAPER_KEY, paper.code());
+            }
         });
         ui.add_space(6.0);
 
@@ -204,6 +244,10 @@ impl Vouchers {
             .iter()
             .filter(|row| matches_search(row, &needle, lang))
             .collect();
+        // What a stack would print: the rows on screen, minus the cancelled ones and the money
+        // vouchers, which have no bill. Same filter, same search, same page as the list -- a
+        // shopkeeper who narrowed the list expects the paper to match what they see.
+        let stack = paper_rows(&shown);
         let mut selected = self.selected;
 
         if rows.is_empty() {
@@ -269,6 +313,16 @@ impl Vouchers {
             ));
         }
         self.selected = selected;
+
+        if !stack.is_empty() {
+            ui.horizontal(|ui| {
+                let button = format!("{} ({})", lang.t(Key::ActionPrintAllBills), stack.len());
+                if ui.button(button).clicked() {
+                    self.print_stack(conn, company, &stack, lang);
+                }
+                ui.label(lang.t(Key::MsgPrintAllNote));
+            });
+        }
 
         ui.separator();
         let chosen = self.selected.and_then(|id| {
@@ -360,9 +414,63 @@ impl Vouchers {
         let Some(bill) = self.bill_of(conn, company, id, lang) else {
             return;
         };
-        match print::write_bill_copy(&bill, &print::labels(lang), self.copy) {
+        match print::write_bill_copy_on(&bill, &print::labels(lang), self.copy, self.paper) {
             Ok(path) => {
                 let mut line = format!("{} {}", lang.t(Key::MsgBillWritten), path.display());
+                if let Err(error) = print::open_in_browser(&path) {
+                    // The file is written either way: the shopkeeper can still open it.
+                    line.push_str(&format!(" -- {error}"));
+                }
+                self.outcome = Some(line);
+            }
+            Err(error) => {
+                self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
+            }
+        }
+    }
+
+    /// Write every bill on screen as one file and hand it to the browser (m109).
+    ///
+    /// One file, one bill to a page. A shop that closed the day with eight bills presses one
+    /// button instead of eight, and the name of the file says which days are inside it, so the
+    /// stack can be found again tomorrow. The engine still builds each bill on its own: a
+    /// cancelled voucher or a money voucher cannot slip into a stack that the single print
+    /// would have refused.
+    fn print_stack(
+        &mut self,
+        conn: &Connection,
+        company: &Company,
+        stack: &[(i64, VoucherType)],
+        lang: Lang,
+    ) {
+        let mut bills = Vec::with_capacity(stack.len());
+        for (id, _) in stack {
+            match self.bill_of(conn, company, *id, lang) {
+                Some(bill) => bills.push(bill),
+                // `bill_of` has already said why in the status line.
+                None => return,
+            }
+        }
+        // The range the file is named after is the range of bills inside it, not the range in
+        // the date boxes: a whole-year list that holds one day's bills is one day's paper.
+        let from = bills
+            .iter()
+            .map(|bill| bill.date.as_str())
+            .min()
+            .unwrap_or("");
+        let to = bills
+            .iter()
+            .map(|bill| bill.date.as_str())
+            .max()
+            .unwrap_or("");
+        match print::write_stack(&bills, &print::labels(lang), self.paper, from, to) {
+            Ok(path) => {
+                let mut line = format!(
+                    "{} {} ({})",
+                    lang.t(Key::MsgPrintAllWritten),
+                    path.display(),
+                    bills.len()
+                );
                 if let Err(error) = print::open_in_browser(&path) {
                     // The file is written either way: the shopkeeper can still open it.
                     line.push_str(&format!(" -- {error}"));
@@ -674,6 +782,25 @@ fn has_paper(kind: VoucherType) -> bool {
     )
 }
 
+/// Which of the rows on screen a stack would print, in the order the list shows them.
+///
+/// A cancelled voucher is out of the books and a money voucher never had a bill, so neither can
+/// reach the paper: the stack is the single print, repeated, and the single print refuses both.
+fn paper_rows(rows: &[&VoucherSummary]) -> Vec<(i64, VoucherType)> {
+    rows.iter()
+        .filter(|row| !row.is_cancelled() && has_paper(row.voucher_type))
+        .map(|row| (row.id, row.voucher_type))
+        .collect()
+}
+
+/// What a paper is called in the picker: "A4", "A5".
+fn paper_label(sheet: Sheet, lang: Lang) -> &'static str {
+    match sheet {
+        Sheet::A4 => lang.t(Key::PaperA4),
+        Sheet::A5 => lang.t(Key::PaperA5),
+    }
+}
+
 /// The type column, in the same words as the entry tabs.
 pub(crate) fn type_label(kind: VoucherType, lang: Lang) -> &'static str {
     match kind {
@@ -723,5 +850,64 @@ fn optional(value: &str) -> Option<String> {
         None
     } else {
         Some(trimmed.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_paper_picker_speaks_both_languages() {
+        for lang in Lang::ALL {
+            let a4 = paper_label(Sheet::A4, *lang);
+            let a5 = paper_label(Sheet::A5, *lang);
+            assert!(!a4.trim().is_empty(), "A4 has no name in {lang:?}");
+            assert!(!a5.trim().is_empty(), "A5 has no name in {lang:?}");
+            assert_ne!(a4, a5, "two papers must not read the same in {lang:?}");
+        }
+        // The code the books keep is the one `Sheet::from_code` reads back.
+        assert_eq!(Sheet::from_code(Sheet::A5.code()), Some(Sheet::A5));
+        assert_eq!(PAPER_KEY, "paper", "the key other books already hold");
+    }
+
+    fn summary(kind: VoucherType, cancelled: bool) -> VoucherSummary {
+        VoucherSummary {
+            id: 1,
+            voucher_type: kind,
+            number: "SAL-0001".to_string(),
+            date: "2026-04-01".to_string(),
+            narration: String::new(),
+            total: 10_000,
+            cancelled_at: if cancelled {
+                Some("2026-04-02T10:00:00".to_string())
+            } else {
+                None
+            },
+            cancel_reason: if cancelled {
+                Some("wrong rate".to_string())
+            } else {
+                None
+            },
+        }
+    }
+
+    #[test]
+    fn the_paper_never_carries_a_cancelled_bill_or_a_money_voucher() {
+        let sale = summary(VoucherType::Sale, false);
+        let cancelled = summary(VoucherType::Sale, true);
+        let receipt = summary(VoucherType::Receipt, false);
+        let purchase = summary(VoucherType::Purchase, false);
+        let rows = vec![&sale, &cancelled, &receipt, &purchase];
+
+        let stack = paper_rows(&rows);
+        assert_eq!(
+            stack.len(),
+            2,
+            "one sale and one purchase print; the cancelled sale and the receipt do not"
+        );
+        assert_eq!(stack[0].1, VoucherType::Sale);
+        assert_eq!(stack[1].1, VoucherType::Purchase);
+        assert!(paper_rows(&[]).is_empty(), "an empty list prints nothing");
     }
 }

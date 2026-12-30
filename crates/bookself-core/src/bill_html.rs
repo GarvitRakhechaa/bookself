@@ -501,22 +501,116 @@ pub fn to_html(bill: &Bill, labels: &Labels) -> String {
 /// the sums, and the terms at the foot. Every figure is [`Bill`]'s; this function lays out and
 /// nothing else.
 pub fn to_html_copy(bill: &Bill, labels: &Labels, copy: Copy) -> String {
-    let mut html = String::with_capacity(7_000);
-    html.push_str("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
-    html.push_str(&format!(
-        "<title>{}</title>\n",
-        escape(&format!("{} {}", bill.number, bill.seller.name))
-    ));
-    html.push_str(STYLE);
-    html.push_str("</head>\n<body>\n<div class=\"sheet\">\n");
+    to_html_copy_on(bill, labels, copy, Sheet::A4)
+}
 
-    letterhead(&mut html, bill, labels);
-    title_bar(&mut html, bill, labels, copy);
-    top_block(&mut html, bill, labels);
-    parties(&mut html, bill, labels);
-    goods(&mut html, bill, labels);
-    bottom(&mut html, bill, labels);
-    closing(&mut html, bill, labels);
+/// The same sheet on the paper the shop chose (m109).
+pub fn to_html_copy_on(bill: &Bill, labels: &Labels, copy: Copy, sheet: Sheet) -> String {
+    let mut html = String::with_capacity(7_000);
+    head(
+        &mut html,
+        &format!("{} {}", bill.number, bill.seller.name),
+        sheet,
+    );
+    html.push_str("<div class=\"sheet\">\n");
+    sheet_body(&mut html, bill, labels, copy);
+    print_button(&mut html, labels);
+    html.push_str("</div>\n</body>\n</html>\n");
+    html
+}
+
+/// The sheet on the paper the shop chose, as the original.
+pub fn to_html_on(bill: &Bill, labels: &Labels, sheet: Sheet) -> String {
+    to_html_copy_on(bill, labels, Copy::Original, sheet)
+}
+
+/// Every bill of one range as one file, one bill to a page (m109).
+///
+/// A shop that closed the day with eight bills does not press eight buttons: this is the file
+/// that goes to the printer once, with one print button for the lot and a page break between
+/// the bills. Each page is the sheet it would have been on its own -- same letterhead, same
+/// figures, same terms -- because it is the same function that writes it.
+pub fn to_html_stack(bills: &[Bill], labels: &Labels, sheet: Sheet) -> String {
+    let mut html = String::with_capacity(9_000 + bills.len() * 5_000);
+    head(&mut html, &stack_title(bills, labels), sheet);
+    html.push_str("<div class=\"sheet\">\n");
+    print_button(&mut html, labels);
+    for bill in bills {
+        html.push_str("<section class=\"bill\">\n");
+        sheet_body(&mut html, bill, labels, Copy::Original);
+        html.push_str("</section>\n");
+    }
+    html.push_str("</div>\n</body>\n</html>\n");
+    html
+}
+
+/// What the stack is called, in the browser's tab: the shop, and the range it covers.
+fn stack_title(bills: &[Bill], labels: &Labels) -> String {
+    match (bills.first(), bills.last()) {
+        (Some(first), Some(last)) if first.date == last.date => {
+            format!("{} {}", first.seller.name, first.date)
+        }
+        (Some(first), Some(last)) => {
+            format!("{} {} - {}", first.seller.name, first.date, last.date)
+        }
+        // Nothing to print: the tab still has to say something true.
+        _ => labels.print.to_string(),
+    }
+}
+
+/// The name a stack is written under, from the range it covers. A single day says one date,
+/// because that is how a shop asks for it: "the bills of the 30th".
+pub fn stack_file_name(from: &str, to: &str) -> String {
+    let from = file_safe(from);
+    let to = file_safe(to);
+    match (from.is_empty(), to.is_empty(), from == to) {
+        (true, true, _) => "bills.html".to_string(),
+        (true, false, _) => format!("bills-to-{to}.html"),
+        (false, true, _) => format!("bills-{from}.html"),
+        (false, false, true) => format!("bills-{from}.html"),
+        (false, false, false) => format!("bills-{from}-to-{to}.html"),
+    }
+}
+
+/// Nothing a person typed can leave a path: a date is `YYYY-MM-DD`, and anything that is not
+/// is replaced rather than trusted.
+fn file_safe(text: &str) -> String {
+    text.trim()
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// The head of every sheet: the title in the tab, the style, and the paper it is for.
+fn head(html: &mut String, title: &str, sheet: Sheet) {
+    html.push_str("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
+    html.push_str(&format!("<title>{}</title>\n", escape(title)));
+    html.push_str(STYLE);
+    if sheet == Sheet::A5 {
+        // A second stylesheet, not a different one: the bill's rules are written once, and A5
+        // only says "the same page, half the area". A4 cannot regress because its own rules are
+        // not touched.
+        html.push_str(A5_STYLE);
+    }
+    html.push_str("</head>\n<body>\n");
+}
+
+/// Everything on the sheet that is not the button: the bill itself.
+fn sheet_body(html: &mut String, bill: &Bill, labels: &Labels, copy: Copy) {
+    letterhead(html, bill, labels);
+    title_bar(html, bill, labels, copy);
+    top_block(html, bill, labels);
+    parties(html, bill, labels);
+    goods(html, bill, labels);
+    bottom(html, bill, labels);
+    closing(html, bill, labels);
 
     if let Some(line) = foreign_line(bill, labels, &money::format_paise(bill.total)) {
         html.push_str(&format!("<div class=\"fx\">{}</div>\n", escape(&line)));
@@ -534,15 +628,14 @@ pub fn to_html_copy(bill: &Bill, labels: &Labels, copy: Copy) -> String {
         }
         html.push_str("</ul>\n</div>\n");
     }
+}
 
-    // Screen only: the one thing to do with this page.
+/// Screen only: the one thing to do with this page.
+fn print_button(html: &mut String, labels: &Labels) {
     html.push_str(&format!(
         "<div class=\"no-print\"><button onclick=\"window.print()\">{}</button></div>\n",
         escape(labels.print)
     ));
-
-    html.push_str("</div>\n</body>\n</html>\n");
-    html
 }
 
 /// The shop's own head: its name, what it deals in, where it is, how to reach it.
@@ -1415,10 +1508,79 @@ button {
   margin-top: 6mm; padding: 2mm 6mm; font-size: 13px; cursor: pointer;
   border: 1px solid #111; background: #111; color: #fff; border-radius: 2px;
 }
+/* One day's bills in one file: one bill to a page (m109). Nothing to see on a single sheet,
+   because a single sheet has no sibling to break away from. */
+.bill + .bill { page-break-before: always; break-before: page; }
 @media print {
   body { padding: 0; }
   .no-print { display: none !important; }
 }
+</style>
+"#;
+
+/// The paper a bill is printed on.
+///
+/// Two sizes and no more. A4 is the filed copy that goes in a customer's folder; A5 is half of
+/// it, for the small printer some counters keep beside the till. The choice is the shop's and is
+/// kept with the books (`app_meta`, key `paper`), so it travels with the file rather than with
+/// the machine -- the same reason the language and the theme do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sheet {
+    /// The full sheet: the default, and what every bill printed before m109 was.
+    #[default]
+    A4,
+    /// Half the sheet, for the smaller printer.
+    A5,
+}
+
+impl Sheet {
+    pub const ALL: [Sheet; 2] = [Sheet::A4, Sheet::A5];
+
+    /// What the books file stores. A code, not a name: the words are the window's business.
+    pub fn code(self) -> &'static str {
+        match self {
+            Sheet::A4 => "a4",
+            Sheet::A5 => "a5",
+        }
+    }
+
+    pub fn from_code(text: &str) -> Option<Self> {
+        let text = text.trim();
+        Sheet::ALL
+            .into_iter()
+            .find(|sheet| sheet.code().eq_ignore_ascii_case(text))
+    }
+}
+
+/// The A5 half of the stylesheet: every rule that has to change, and nothing that has not.
+///
+/// `@page` takes the smaller paper and a tighter margin; the type goes down about a fifth,
+/// because the same words have to fit in half the area. The body's own padding is a screen
+/// nicety and is kept out of the print rule, so the browser's margin is the only margin on
+/// paper -- the same way A4 behaves.
+const A5_STYLE: &str = r#"<style>
+@page { size: A5; margin: 8mm; }
+body { font-size: 9.5px; }
+@media screen { body { padding: 4mm; } }
+.sheet { max-width: 132mm; }
+h1 { font-size: 13px; margin-bottom: 2.5mm; }
+.head { gap: 5mm; padding-bottom: 2mm; }
+.shop-name { font-size: 12.5px; }
+.buyer-name { font-size: 11px; }
+.items { margin-top: 2.5mm; }
+th, td { padding: 1mm 1.4mm; }
+th { font-size: 9px; }
+.totals .tax-head td { font-size: 9px; }
+.tagline, .shop-addr, .shop-contact { font-size: 9.5px; }
+.doc-title { font-size: 12.5px; }
+.copies { width: 50mm; font-size: 9px; }
+.block td.k { width: 20mm; }
+.nums, .bottom td.who, .note, .notes { font-size: 9px; }
+.items-foot { font-size: 9px; }
+.terms td.tc { width: 58%; font-size: 9px; }
+.prop { margin-top: 8mm; font-size: 9px; }
+.footer { margin-top: 4mm; }
+button { margin-top: 4mm; padding: 1.5mm 4mm; font-size: 11px; }
 </style>
 "#;
 
@@ -1662,6 +1824,96 @@ mod tests {
             to_html(&bill, &labels).contains("&#9746; Original for Recipient"),
             "a plain print is the original"
         );
+    }
+
+    #[test]
+    fn the_paper_is_a_code_the_books_can_keep() {
+        assert_eq!(Sheet::A4.code(), "a4");
+        assert_eq!(Sheet::A5.code(), "a5");
+        assert_eq!(Sheet::from_code("a5"), Some(Sheet::A5));
+        assert_eq!(Sheet::from_code(" A5 "), Some(Sheet::A5));
+        assert_eq!(Sheet::from_code("a4"), Some(Sheet::A4));
+        assert_eq!(Sheet::from_code("letter"), None);
+        assert_eq!(Sheet::from_code(""), None);
+        // A books file that has never chosen one prints on the paper it always did.
+        assert_eq!(Sheet::default(), Sheet::A4);
+        let codes: Vec<&str> = Sheet::ALL.iter().map(|sheet| sheet.code()).collect();
+        assert_eq!(codes, vec!["a4", "a5"]);
+    }
+
+    #[test]
+    fn a5_is_the_same_bill_on_half_the_paper() {
+        let bill = a_full_bill();
+        let labels = Labels::english();
+        let a4 = to_html_on(&bill, &labels, Sheet::A4);
+        let a5 = to_html_on(&bill, &labels, Sheet::A5);
+
+        assert!(a4.contains("size: A4"), "the A4 sheet declares its paper");
+        assert!(a5.contains("size: A5"), "the A5 sheet declares its paper");
+        // A5 is a second stylesheet after the first, so the smaller paper has to come last:
+        // first wins would print the halved type on a full sheet.
+        assert!(
+            a5.rfind("size: A5") > a5.rfind("size: A4"),
+            "the smaller paper must be declared last"
+        );
+
+        // The same document, smaller: every figure and every word is still there.
+        assert!(a4.contains(&bill.number) && a5.contains(&bill.number));
+        let total = money::format_paise(bill.total);
+        assert!(a4.contains(&total) && a5.contains(&total));
+        assert!(a4.contains(labels.print) && a5.contains(labels.print));
+        assert_ne!(a4, a5);
+        // And A4 is byte for byte what it was before there was a choice.
+        assert_eq!(a4, to_html(&bill, &labels));
+    }
+
+    #[test]
+    fn a_ranges_bills_are_one_file_with_a_page_break_between_them() {
+        let labels = Labels::english();
+        let first = a_full_bill();
+        let mut second = a_full_bill();
+        second.number = "SAL-0008".to_string();
+        let html = to_html_stack(&[first.clone(), second.clone()], &labels, Sheet::A4);
+
+        assert_eq!(html.matches("<section class=\"bill\">").count(), 2);
+        assert!(html.contains(&first.number) && html.contains(&second.number));
+        // One button for the lot, not one per page.
+        assert_eq!(html.matches("window.print()").count(), 1);
+        // The break itself, in the stylesheet the sheets share.
+        assert!(html.contains(".bill + .bill { page-break-before: always; break-before: page; }"));
+        // The same paper as a single bill would have been printed on.
+        assert!(html.contains("size: A4"));
+        assert_eq!(
+            to_html_stack(std::slice::from_ref(&first), &labels, Sheet::A5)
+                .matches("size: A5")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_stack_of_nothing_is_an_empty_page_and_not_a_panic() {
+        let html = to_html_stack(&[], &Labels::english(), Sheet::A4);
+        assert!(!html.contains("<section class=\"bill\">"));
+        assert!(html.contains("</html>"), "the page is still a page");
+        assert_eq!(html.matches("window.print()").count(), 1);
+    }
+
+    #[test]
+    fn the_stack_is_named_after_the_range_it_covers() {
+        assert_eq!(
+            stack_file_name("2026-12-30", "2026-12-30"),
+            "bills-2026-12-30.html"
+        );
+        assert_eq!(
+            stack_file_name("2026-04-01", "2026-12-30"),
+            "bills-2026-04-01-to-2026-12-30.html"
+        );
+        assert_eq!(stack_file_name("", ""), "bills.html");
+        assert_eq!(stack_file_name("2026-12-30", ""), "bills-2026-12-30.html");
+        // Nothing typed into a date box reaches a path.
+        let nasty = stack_file_name("../../etc/passwd", "");
+        assert!(!nasty.contains('/') && !nasty.contains(".."), "{nasty}");
     }
 
     #[test]

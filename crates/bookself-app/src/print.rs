@@ -12,7 +12,7 @@
 use crate::i18n::{Key, Lang};
 use bookself_core::appdirs;
 use bookself_core::bill::Bill;
-use bookself_core::bill_html::{self, Copy, Labels};
+use bookself_core::bill_html::{self, Copy, Labels, Sheet};
 use bookself_core::document_html::{self, DocLabels, DocumentPaper};
 use std::path::{Path, PathBuf};
 
@@ -148,8 +148,11 @@ pub fn write_bill(bill: &Bill, labels: &Labels) -> std::io::Result<PathBuf> {
 /// transporter, the triplicate for the shop's file. The figures are the voucher's either way;
 /// only the ticked box changes, and the file name carries the copy so the three do not
 /// overwrite each other in the folder.
+///
+/// The A4 shortcuts below are the sheet on the paper bills were always written on; the shop's
+/// own choice goes through `write_bill_copy_on`.
 pub fn write_bill_copy(bill: &Bill, labels: &Labels, copy: Copy) -> std::io::Result<PathBuf> {
-    write_bill_copy_to(&bills_dir(), bill, labels, copy)
+    write_bill_copy_on(bill, labels, copy, Sheet::A4)
 }
 
 /// The same, into a folder the caller names.
@@ -159,9 +162,66 @@ pub fn write_bill_copy_to(
     labels: &Labels,
     copy: Copy,
 ) -> std::io::Result<PathBuf> {
+    write_bill_copy_to_on(dir, bill, labels, copy, Sheet::A4)
+}
+
+/// The sheet as one particular copy, on the paper the shop chose (m109).
+///
+/// A5 is not a second kind of document: it is the same sheet, and the same file name, because a
+/// shop has one printer for bills and changes its paper, not its mind. Printing the same bill
+/// twice on two papers leaves the second one in the folder, which is what reprinting has always
+/// meant.
+pub fn write_bill_copy_on(
+    bill: &Bill,
+    labels: &Labels,
+    copy: Copy,
+    sheet: Sheet,
+) -> std::io::Result<PathBuf> {
+    write_bill_copy_to_on(&bills_dir(), bill, labels, copy, sheet)
+}
+
+/// The same, into a folder the caller names.
+pub fn write_bill_copy_to_on(
+    dir: &Path,
+    bill: &Bill,
+    labels: &Labels,
+    copy: Copy,
+    sheet: Sheet,
+) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(bill_html::copy_file_name(bill, copy));
-    std::fs::write(&path, bill_html::to_html_copy(bill, labels, copy))?;
+    std::fs::write(&path, bill_html::to_html_copy_on(bill, labels, copy, sheet))?;
+    Ok(path)
+}
+
+/// Every bill of a range as one file, one bill to a page (m109).
+///
+/// A shop that closed the day with eight bills presses one button, not eight: the file is named
+/// after the range it covers, and the browser prints it as a stack with a page break between the
+/// bills. The paper is the one the shop chose for a single bill -- a stack is not a different
+/// kind of paper, it is more of it.
+pub fn write_stack(
+    bills: &[Bill],
+    labels: &Labels,
+    sheet: Sheet,
+    from: &str,
+    to: &str,
+) -> std::io::Result<PathBuf> {
+    write_stack_to(&bills_dir(), bills, labels, sheet, from, to)
+}
+
+/// The same, into a folder the caller names.
+pub fn write_stack_to(
+    dir: &Path,
+    bills: &[Bill],
+    labels: &Labels,
+    sheet: Sheet,
+    from: &str,
+    to: &str,
+) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(bill_html::stack_file_name(from, to));
+    std::fs::write(&path, bill_html::to_html_stack(bills, labels, sheet))?;
     Ok(path)
 }
 
@@ -541,6 +601,56 @@ mod tests {
             "the sheet has to say what it is not"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_paper_choice_reaches_the_file_and_not_only_the_screen() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let bill = a_bill();
+        let words = labels(Lang::En);
+        let a5 = write_bill_copy_to_on(dir.path(), &bill, &words, Copy::Original, Sheet::A5)
+            .expect("written on A5");
+        let sheet = std::fs::read_to_string(&a5).expect("read back");
+        assert!(
+            sheet.contains("size: A5"),
+            "the file must say which paper it is for"
+        );
+        assert!(sheet.contains(&bill.number));
+
+        let a4 = write_bill_copy_to_on(dir.path(), &bill, &words, Copy::Original, Sheet::A4)
+            .expect("written on A4");
+        assert_eq!(
+            a5, a4,
+            "one bill, one file name: the paper is the shop's setting, not a second document"
+        );
+        let sheet = std::fs::read_to_string(&a4).expect("read back");
+        assert!(sheet.contains("size: A4"));
+        assert!(!sheet.contains("size: A5"));
+    }
+
+    #[test]
+    fn a_days_bills_are_written_as_one_file() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut second = a_bill();
+        second.number = "SAL-0008".to_string();
+        let bills = vec![a_bill(), second];
+        let path = write_stack_to(
+            dir.path(),
+            &bills,
+            &labels(Lang::En),
+            Sheet::A4,
+            "2026-04-01",
+            "2026-04-01",
+        )
+        .expect("written");
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("bills-2026-04-01.html")
+        );
+        let html = std::fs::read_to_string(&path).expect("read back");
+        assert_eq!(html.matches("<section class=\"bill\">").count(), 2);
+        assert!(html.contains("SAL-0008"));
+        assert_eq!(html.matches("window.print()").count(), 1);
     }
 
     #[test]

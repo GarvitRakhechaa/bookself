@@ -744,6 +744,11 @@ strings! {
     ActionUpdateLater => "Later",
     MsgUpdateKeepWork => "Press Later if a bill is open: it is installed the next time Bookself starts.",
     ActionUpdateRetry => "Try again",
+    FieldPaper => "Paper",
+    PaperA5 => "A5 (half sheet)",
+    ActionPrintAllBills => "Print all bills on screen",
+    MsgPrintAllNote => "one file, one bill to a page",
+    MsgPrintAllWritten => "All bills written to",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1393,6 +1398,11 @@ hindi! {
     ActionUpdateLater => "बाद में",
     MsgUpdateKeepWork => "बिल खुला है तो बाद में दबाएँ: अगली बार बुकसेल्फ खुलते ही यह लग जाएगा।",
     ActionUpdateRetry => "फिर कोशिश करें",
+    FieldPaper => "कागज़",
+    PaperA5 => "A5 (आधा पन्ना)",
+    ActionPrintAllBills => "स्क्रीन के सारे बिल छापें",
+    MsgPrintAllNote => "एक फ़ाइल, हर बिल एक पन्ने पर",
+    MsgPrintAllWritten => "सारे बिल यहाँ लिखे गए",
 }
 
 impl Lang {
