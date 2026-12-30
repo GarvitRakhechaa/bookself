@@ -71,6 +71,13 @@ pub(crate) enum Action {
     NewVoucher,
     /// Post what is in the form.
     Post,
+    /// Fill the screen the window is on, or put it back where it was.
+    ///
+    /// Windows' own `Win+Shift+Left/Right` moves a window between monitors, and it does not
+    /// always land: a window whose size was set for one monitor can sit half on the seam and
+    /// refuse to cross. One chord that maximises on whatever screen the window's top-left
+    /// corner is on gets it unstuck and is right for a shop counter either way.
+    FillScreen,
 }
 
 /// One line of the map: the chord, the key it is read from, what it does, and its own words.
@@ -98,7 +105,7 @@ pub(crate) struct Line {
 
 /// The whole map, in the order it is read on screen: help first, then going places, then the
 /// two things a shop does all day.
-pub(crate) const MAP: [Line; 8] = [
+pub(crate) const MAP: [Line; 9] = [
     Line {
         keys: Key::KeysF1,
         mods: Mods {
@@ -161,6 +168,16 @@ pub(crate) const MAP: [Line; 8] = [
         what: Key::ShortcutPost,
     },
     Line {
+        keys: Key::KeysF11,
+        mods: Mods {
+            ctrl: false,
+            alt: false,
+        },
+        key: egui::Key::F11,
+        action: Some(Action::FillScreen),
+        what: Key::ShortcutFillScreen,
+    },
+    Line {
         keys: Key::KeysF12,
         mods: Mods {
             ctrl: false,
@@ -189,12 +206,13 @@ pub(crate) const MAP: [Line; 8] = [
 ///
 /// A key that is not here is a key the window never hears, which is why the test in this file
 /// checks that every line of [`MAP`] is in it.
-pub(crate) const PROBED: [egui::Key; 16] = [
+pub(crate) const PROBED: [egui::Key; 17] = [
     egui::Key::F1,
     egui::Key::Escape,
     egui::Key::K,
     egui::Key::N,
     egui::Key::S,
+    egui::Key::F11,
     egui::Key::F12,
     egui::Key::Tab,
     egui::Key::Num1,
@@ -346,6 +364,18 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f11_is_the_chord_that_fills_the_screen() {
+        // The way out of a window stuck on the seam between two monitors: one chord, read
+        // from the map like every other, that maximises the window on the screen it is on.
+        assert_eq!(
+            action(Mods::new(false, false), egui::Key::F11),
+            Some(Action::FillScreen)
+        );
+        // And it is not a chord that does something else with a modifier held.
+        assert_eq!(action(Mods::new(true, false), egui::Key::F11), None);
+    }
 
     #[test]
     fn every_line_of_the_map_is_a_key_the_window_listens_for() {

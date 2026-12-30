@@ -43,6 +43,19 @@ pub struct Seller {
     pub email: Option<String>,
     /// Terms, bank details, a thank-you -- whatever the shop prints above the fold.
     pub footer: Option<String>,
+    /// The line under the shop's name: what it deals in. Printed on a tax invoice, and the
+    /// first thing a buyer reads, so it belongs to the shop and not to the paper.
+    pub tagline: Option<String>,
+    /// The shop's own PAN. Beside the GSTIN it is what makes a bill a document an accountant
+    /// files, and the prefix of a GSTIN *is* a PAN -- which is why the paper can fall back to
+    /// one when the shop never typed the other.
+    pub pan: Option<String>,
+    pub bank_name: Option<String>,
+    pub bank_account: Option<String>,
+    pub bank_ifsc: Option<String>,
+    pub bank_branch: Option<String>,
+    /// One term per line. Numbering them is the paper's job.
+    pub terms: Option<String>,
 }
 
 /// Who the bill is against.
@@ -53,6 +66,15 @@ pub struct Buyer {
     pub state_code: Option<String>,
     /// True when the buyer is registered, which is what makes this a B2B bill.
     pub registered: bool,
+    /// Where the buyer is, from the party master. A bill-to block without it is a bill a
+    /// transporter will not carry.
+    pub address: Option<String>,
+    /// Where the goods go, when that is not the same place. Falls back to [`Self::address`]
+    /// on the paper, because goods go where the buyer is unless the shop says otherwise.
+    pub ship_to: Option<String>,
+    /// The buyer's PAN: typed on the party master, or read off the GSTIN -- characters three
+    /// to twelve of `27AABCCIS91GZR` are `AABCCIS91G`.
+    pub pan: Option<String>,
 }
 
 /// One line of goods on the paper.
@@ -135,6 +157,16 @@ pub struct Bill {
     /// Everything the paper should confess to: a missing GSTIN, lines with no HSN, an
     /// item taxed at another rate than the bill charged.
     pub notes: Vec<String>,
+    /// The block across the top of a tax invoice: the buyer's PO, the challan, the
+    /// transporter, the lorry receipt, the e-way bill and the credit days. Empty when the
+    /// shop has never filled it in, and an empty block prints as dashes.
+    pub details: crate::bill_details::BillDetails,
+    /// The date the money is due: the bill's own date plus the credit days, worked out rather
+    /// than stored, so the two cannot disagree. `None` on a cash bill.
+    pub due: Option<String>,
+    /// Milli-units: how much went out of the shop, added up across the lines that have a
+    /// quantity. Zero on a lump-sum bill, which is the truth about a bill nobody itemised.
+    pub total_quantity: i64,
 }
 
 impl Bill {
@@ -215,6 +247,12 @@ impl Bill {
             gstin: party.gstin.clone(),
             state_code: party.state_code.clone(),
             registered: party.gstin.is_some(),
+            pan: party
+                .pan
+                .clone()
+                .or_else(|| pan_from_gstin(party.gstin.as_deref())),
+            address: party.address.clone(),
+            ship_to: party.ship_to.clone(),
         };
         if !buyer.registered {
             notes.push(format!(
@@ -260,6 +298,7 @@ impl Bill {
         }
 
         let (lines, itemised) = lines_of(conn, &voucher, gross, &mut notes)?;
+        let total_quantity = lines.iter().filter_map(|line| line.quantity).sum();
         // Only an itemised bill can be wrong about a particular item: a lump-sum line has no
         // HSN to be missing and no rate of its own to disagree with.
         if itemised {
@@ -290,6 +329,15 @@ impl Bill {
             voucher.fx_total,
         );
 
+        // The block across the top, and the due date worked out from it. A shop that has
+        // never filled the block in gets an empty one, which prints as dashes -- not a bill
+        // with a wrong date on it.
+        let details = crate::bill_details::get(conn, voucher_id)?.unwrap_or_default();
+        let due = match details.payment_days {
+            Some(days) => crate::bill_details::due_date(&voucher.date, days).ok(),
+            None => None,
+        };
+
         Ok(Self {
             seller,
             buyer,
@@ -310,6 +358,9 @@ impl Bill {
             fx,
             intra_state: igst == 0,
             notes,
+            details,
+            due,
+            total_quantity,
         })
     }
 }
@@ -492,7 +543,33 @@ pub fn seller_of(conn: &Connection, company_id: i64) -> Result<Seller> {
         phone: fresh.phone,
         email: fresh.email,
         footer: fresh.bill_footer,
+        tagline: fresh.tagline,
+        pan: fresh.pan,
+        bank_name: fresh.bank_name,
+        bank_account: fresh.bank_account,
+        bank_ifsc: fresh.bank_ifsc,
+        bank_branch: fresh.bank_branch,
+        terms: fresh.terms,
     })
+}
+
+/// The PAN inside a GSTIN, when there is one.
+///
+/// A GSTIN is fifteen characters: a two-digit state code, then the ten-character PAN, then the
+/// entity number, a `Z` and a check digit. `27AABCCIS91GZR` therefore carries `AABCCIS91G`.
+/// A shop that has typed its buyer's GSTIN has already given the paper the PAN, so asking for
+/// it twice would only be a way to get it wrong once.
+pub(crate) fn pan_from_gstin(gstin: Option<&str>) -> Option<String> {
+    let gstin = gstin?.trim();
+    if gstin.len() != 15 {
+        return None;
+    }
+    let pan = gstin.get(2..12)?;
+    if pan.chars().all(|ch| ch.is_ascii_alphanumeric()) {
+        Some(pan.to_ascii_uppercase())
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -517,6 +594,27 @@ mod tests {
         assert!(is_tax_ledger(chart::LEDGER_IGST_INPUT));
         assert!(!is_tax_ledger(chart::LEDGER_SALES));
         assert!(!is_tax_ledger("CGST Output (old)"));
+    }
+
+    #[test]
+    fn the_pan_a_bill_prints_is_typed_or_it_is_the_middle_of_the_gstin() {
+        // A GSTIN is state(2) + PAN(10) + entity, Z and a check digit.
+        assert_eq!(
+            pan_from_gstin(Some("27AABCCIS91GZR")).as_deref(),
+            Some("AABCCIS91G")
+        );
+        assert_eq!(
+            pan_from_gstin(Some(" 08ABCDE1234F1Z5 ")).as_deref(),
+            Some("ABCDE1234F"),
+            "spaces are not part of it"
+        );
+        assert_eq!(pan_from_gstin(None), None, "no GSTIN, no PAN");
+        assert_eq!(pan_from_gstin(Some("08ABCDE1234")), None, "not a GSTIN");
+        assert_eq!(
+            pan_from_gstin(Some("08ABCDE1234F1Z")),
+            None,
+            "fourteen characters is not a GSTIN"
+        );
     }
 
     #[test]

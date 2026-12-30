@@ -9,6 +9,8 @@ use crate::calendar;
 use crate::i18n::{Key, Lang};
 use crate::print;
 use bookself_core::bill::Bill;
+use bookself_core::bill_details::{self, BillDetails};
+use bookself_core::bill_html::Copy;
 use bookself_core::models::{Company, VoucherSummary, VoucherType};
 use bookself_core::money;
 use bookself_core::users::{Need, Role};
@@ -47,6 +49,23 @@ pub struct Vouchers {
     /// Which company the rows belong to: switching company reloads and clears the box.
     loaded_for: Option<i64>,
     dirty: bool,
+
+    // ---- the block across the top of the paper ----
+    /// The voucher whose block is in the boxes below. `None` until one is picked, and different
+    /// from `selected` only for the frame in which a new row was clicked.
+    details_for: Option<i64>,
+    po_no: String,
+    po_date: String,
+    challan_no: String,
+    challan_date: String,
+    transport: String,
+    lr_no: String,
+    lr_date: String,
+    vehicle: String,
+    eway: String,
+    credit_days: String,
+    /// Which of the three copies the next print is.
+    copy: Copy,
 }
 
 impl Vouchers {
@@ -63,6 +82,18 @@ impl Vouchers {
             outcome: None,
             loaded_for: None,
             dirty: true,
+            details_for: None,
+            po_no: String::new(),
+            po_date: String::new(),
+            challan_no: String::new(),
+            challan_date: String::new(),
+            transport: String::new(),
+            lr_no: String::new(),
+            lr_date: String::new(),
+            vehicle: String::new(),
+            eway: String::new(),
+            credit_days: String::new(),
+            copy: Copy::Original,
         }
     }
 
@@ -305,6 +336,9 @@ impl Vouchers {
                         self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
                     }
                 }
+                if has_paper(chosen.kind) {
+                    self.details_ui(ui, conn, chosen.id, lang);
+                }
             }
         }
 
@@ -324,7 +358,7 @@ impl Vouchers {
         let Some(bill) = self.bill_of(conn, company, id, lang) else {
             return;
         };
-        match print::write_bill(&bill, &print::labels(lang)) {
+        match print::write_bill_copy(&bill, &print::labels(lang), self.copy) {
             Ok(path) => {
                 let mut line = format!("{} {}", lang.t(Key::MsgBillWritten), path.display());
                 if let Err(error) = print::open_in_browser(&path) {
@@ -336,6 +370,179 @@ impl Vouchers {
             Err(error) => {
                 self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
             }
+        }
+    }
+
+    /// The block a tax invoice carries, and which copy to print.
+    ///
+    /// None of it moves a rupee, so it is written by its own door (`bill_details::save`) and
+    /// not by the voucher: the reports never see it, the paper always does. It sits folded
+    /// away under the print buttons, because a shop that does not bill a company should never
+    /// have to look at it.
+    fn details_ui(&mut self, ui: &mut egui::Ui, conn: &Connection, id: i64, lang: Lang) {
+        if self.details_for != Some(id) {
+            self.load_details(conn, id);
+        }
+        let mut save = false;
+        ui.collapsing(lang.t(Key::HeadingBillDetails), |ui| {
+            ui.label(lang.t(Key::MsgBillDetailsNote));
+            ui.add_space(4.0);
+            egui::Grid::new("voucher-bill-details")
+                .num_columns(4)
+                .spacing([10.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label(lang.t(Key::BillPoNo));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.po_no)
+                            .hint_text(lang.t(Key::BillPoNo))
+                            .desired_width(150.0),
+                    );
+                    ui.label(lang.t(Key::BillPoDate));
+                    // Every typed date in this window has the grid beside it.
+                    calendar::date_field(ui, "bill-po-date", lang, &mut self.po_date, "", 110.0);
+                    ui.end_row();
+
+                    ui.label(lang.t(Key::BillChallanNo));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.challan_no)
+                            .hint_text(lang.t(Key::BillChallanNo))
+                            .desired_width(150.0),
+                    );
+                    ui.label(lang.t(Key::BillChallanDate));
+                    calendar::date_field(
+                        ui,
+                        "bill-challan-date",
+                        lang,
+                        &mut self.challan_date,
+                        "",
+                        110.0,
+                    );
+                    ui.end_row();
+
+                    ui.label(lang.t(Key::BillTransport));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.transport)
+                            .hint_text(lang.t(Key::BillTransport))
+                            .desired_width(150.0),
+                    );
+                    ui.label(lang.t(Key::BillVehicle));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.vehicle)
+                            .hint_text(lang.t(Key::BillVehicle))
+                            .desired_width(110.0),
+                    );
+                    ui.end_row();
+
+                    ui.label(lang.t(Key::BillLrNo));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.lr_no)
+                            .hint_text(lang.t(Key::BillLrNo))
+                            .desired_width(150.0),
+                    );
+                    ui.label(lang.t(Key::BillLrDate));
+                    calendar::date_field(ui, "bill-lr-date", lang, &mut self.lr_date, "", 110.0);
+                    ui.end_row();
+
+                    ui.label(lang.t(Key::BillEway));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.eway)
+                            .hint_text(lang.t(Key::BillEway))
+                            .desired_width(150.0),
+                    );
+                    ui.label(lang.t(Key::FieldCreditDays));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.credit_days)
+                            .hint_text(lang.t(Key::HintCreditDays))
+                            .desired_width(110.0),
+                    );
+                    ui.end_row();
+                });
+
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.button(lang.t(Key::ActionSaveBillDetails)).clicked() {
+                    save = true;
+                }
+                ui.separator();
+                ui.label(lang.t(Key::FieldCopy));
+                egui::ComboBox::from_id_salt("bill-copy")
+                    .selected_text(self.copy.label(&print::labels(lang)))
+                    .show_ui(ui, |ui| {
+                        for one in Copy::ALL {
+                            ui.selectable_value(
+                                &mut self.copy,
+                                one,
+                                one.label(&print::labels(lang)),
+                            );
+                        }
+                    });
+            });
+        });
+        if save {
+            self.save_details(conn, id, lang);
+        }
+    }
+
+    /// Fill the boxes from what the books hold for this voucher.
+    fn load_details(&mut self, conn: &Connection, id: i64) {
+        self.details_for = Some(id);
+        let details = bill_details::get(conn, id)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        self.po_no = details.po_no.unwrap_or_default();
+        self.po_date = details.po_date.unwrap_or_default();
+        self.challan_no = details.challan_no.unwrap_or_default();
+        self.challan_date = details.challan_date.unwrap_or_default();
+        self.transport = details.transport.unwrap_or_default();
+        self.lr_no = details.lr_no.unwrap_or_default();
+        self.lr_date = details.lr_date.unwrap_or_default();
+        self.vehicle = details.vehicle.unwrap_or_default();
+        self.eway = details.eway_bill.unwrap_or_default();
+        self.credit_days = match details.payment_days {
+            Some(days) => days.to_string(),
+            None => String::new(),
+        };
+    }
+
+    /// Write the block for the voucher in the boxes.
+    ///
+    /// A credit-days box with a word in it is refused here, in the window's own words, because
+    /// the engine would only be able to say "invalid digit found in string" -- and a date that
+    /// is not a date is refused by the engine, which is where a challan date is checked.
+    fn save_details(&mut self, conn: &Connection, id: i64, lang: Lang) {
+        let credit_days = match self.credit_days.trim() {
+            "" => None,
+            text => match text.parse::<i64>() {
+                Ok(days) => Some(days),
+                Err(_) => {
+                    self.outcome = Some(format!(
+                        "{}: {}",
+                        lang.t(Key::FieldCreditDays),
+                        lang.t(Key::HintCreditDays)
+                    ));
+                    return;
+                }
+            },
+        };
+        let details = BillDetails {
+            po_no: given(&self.po_no),
+            po_date: given(&self.po_date),
+            challan_no: given(&self.challan_no),
+            challan_date: given(&self.challan_date),
+            transport: given(&self.transport),
+            lr_no: given(&self.lr_no),
+            lr_date: given(&self.lr_date),
+            vehicle: given(&self.vehicle),
+            eway_bill: given(&self.eway),
+            payment_days: credit_days,
+        };
+        match bill_details::save(conn, id, &details) {
+            Ok(()) => {
+                self.outcome = Some(lang.t(Key::MsgBillDetailsSaved).to_string());
+                self.load_details(conn, id);
+            }
+            Err(error) => self.outcome = Some(error.to_string()),
         }
     }
 
@@ -437,6 +644,19 @@ impl Vouchers {
 impl Default for Vouchers {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Box text as the block wants it: the words, or nothing when the box is empty.
+///
+/// An empty box is not an empty string on the paper -- it is a dash, which is what the engine
+/// stores (`bill_details::save` trims, and a blank becomes no row at all).
+fn given(text: &str) -> Option<String> {
+    let clean = text.trim();
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean.to_string())
     }
 }
 

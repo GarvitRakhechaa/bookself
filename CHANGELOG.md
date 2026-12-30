@@ -8,6 +8,70 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **The size arithmetic, and the test that was wrong about it.** The first cut of the window-size
+  test asserted that a 125%-scaled 1366x768 laptop would keep the window's full width and only
+  lose height. It does not: 92% of 1093 points is 1005.56, which is *less* than the 1040 the
+  window asks for, so the width is cut too. The code was right and the test was wrong, which is
+  the good way round for a test to fail -- it is now one test that asserts both sides are cut and
+  that what comes out fits inside the screen and above the minimum.
+
+- **A window that opens whole on one screen.** On a two-monitor counter the window used to open
+  *at the seam*: half of it on each screen, the dashboard cards cut at the edge, the "People"
+  window landing over the join as well. Three things were wrong together. The window opened at
+  whatever size was remembered (or at 720 points, which is taller than a 125%-scaled laptop can
+  show), it was **not** placed in the middle of anything, and it had **no vertical scroll**, so
+  the half that did fit could not be scrolled to reach the rest.
+
+  Now it **opens centred on the primary screen, cut to 92% of that screen** -- and when the size
+  had to be cut, it is put back in the middle, because resizing keeps a window's top-left corner
+  and that is exactly how a window ends up hanging over the seam. The middle is worked out
+  against the primary monitor, which is the monitor the window opens on, so no monitor layout has
+  to be guessed. Screens that are forms rather than tables scroll (see below), so nothing is
+  unreachable when the window is short.
+
+- **A window that has to cross between two monitors, and a way out when it will not.** Two
+  screens at 1920x1080, one at 125% and one at 100%, is the ordinary shop counter and the worst
+  case for a window: the same window is 1536x864 *points* on one and 1920x1080 on the other, so
+  every crossing makes Windows rescale it. That part is the operating system and a toolkit cannot
+  talk it out of it -- but two things here were making it worse.
+
+  The window wrote its size into the books file **while it was being dragged** -- two SQLite
+  writes every couple of seconds, on the same thread that is following the pointer -- which is
+  the catch-then-jump a hand feels at the seam. It now waits until the drag has ended, and the
+  size is kept once, afterwards.
+
+  And there is now a way out of a window that has settled half on the seam and refuses to move:
+  **F11 fills the screen the window is on and puts it back**. It is a chord on the key map like
+  every other (`keys::MAP`), so it is on the F1 list and a test holds the map and the reader
+  together. Windows' own `Win+Shift+Left/Right` still does the moving -- note that `Win+L`
+  only locks the machine and never moves a window.
+
+- **The window fits the screen it opens on, and a tall screen scrolls.** Both sizes here are
+  egui *points*, and points are not pixels: a 1366x768 Windows laptop at 125% scaling -- which is
+  how they ship -- offers about 1093x614 of them, less than the 720-point window this app asked
+  for and less than any size it remembered from a bigger monitor. The status bar, where every
+  message the app writes appears, sat below the bottom edge. The window is now **cut to 92% of
+  the monitor** on the first frame, which is the first frame that knows the monitor, and never
+  below the smallest size it can be dragged back from; a size that already fits is left exactly
+  alone, and so is every later drag (the remembered size is still remembered).
+
+  The seven screens that are **forms rather than tables** -- the voucher form, My shop, Settings,
+  the returns worksheet, Import/export, the dashboard and the trial balance with the add-ledger
+  form under it -- now **scroll**. Until this patch a 614-point-high screen clipped the bottom of
+  each of them with no way to reach it: the Post button, the save button, the last field. The
+  screens that scroll their own table are deliberately left alone, because two scroll areas on
+  one screen steal the wheel from each other.
+
+  The **status bar** now keeps the message readable: the books file is cut to its own name with
+  the whole path on hover, and the version sits at the right edge, so a file three folders deep
+  can no longer push a "Saved" off the line.
+
+- **A bill opens in the browser without `cmd.exe` in the way.** On Windows the sheet was opened
+  through `cmd /C start`, so the path went through a command interpreter first: a folder named
+  `Ram & Sons`, or one written in Devanagari, could be split or mangled before the browser saw
+  it. `rundll32 url.dll,FileProtocolHandler` is handed the path as a single argument and opens it
+  with whatever the machine uses for `.html`.
+
 - **The fields a tax invoice needs, and the table for what is not accounting.** A Tally-style
   invoice carries a block the goods never touch: the buyer's order and its date, the challan the
   bill was made from, the transporter, the lorry receipt, the truck, the e-way bill, the credit
@@ -30,7 +94,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (asserted by winding a file back to v14 and reopening it). Nothing prints differently yet --
   the paper is the next patch -- and no arithmetic changed.
 
-- **The calendar is on every date field the shop types into.**- **The calendar is on every date field the shop types into.** m97 put a month grid beside the
+- **The calendar is on every date field the shop types into.** m97 put a month grid beside the
   financial year box; this puts the same grid everywhere a date is typed by hand, because a date
   is the one thing in the window that has to be remembered exactly: **the entry form's date**, a
   document's date, the voucher list's from/to, a report's from/to, the chart's "as on", the edit

@@ -18,6 +18,17 @@ pub struct Shop {
     phone: String,
     email: String,
     footer: String,
+    /// The letterhead: the line under the name, the shop's PAN, the bank a buyer pays into, and
+    /// the terms that print at the foot. A second block on the same screen because it is the
+    /// same question -- what does our paper say -- and a separate write because it is a
+    /// separate door in the engine (`company::update_letterhead`).
+    tagline: String,
+    pan: String,
+    bank_name: String,
+    bank_account: String,
+    bank_ifsc: String,
+    bank_branch: String,
+    terms: String,
     /// The last thing the engine said, kept next to the form.
     outcome: Option<String>,
     /// Which company the fields were filled from, so switching company refills them.
@@ -31,6 +42,13 @@ impl Shop {
             phone: String::new(),
             email: String::new(),
             footer: String::new(),
+            tagline: String::new(),
+            pan: String::new(),
+            bank_name: String::new(),
+            bank_account: String::new(),
+            bank_ifsc: String::new(),
+            bank_branch: String::new(),
+            terms: String::new(),
             outcome: None,
             loaded_for: None,
         }
@@ -54,6 +72,26 @@ impl Shop {
         self.phone = firm.phone.clone().unwrap_or_default();
         self.email = firm.email.clone().unwrap_or_default();
         self.footer = firm.bill_footer.clone().unwrap_or_default();
+        self.tagline = firm.tagline.clone().unwrap_or_default();
+        self.pan = firm.pan.clone().unwrap_or_default();
+        self.bank_name = firm.bank_name.clone().unwrap_or_default();
+        self.bank_account = firm.bank_account.clone().unwrap_or_default();
+        self.bank_ifsc = firm.bank_ifsc.clone().unwrap_or_default();
+        self.bank_branch = firm.bank_branch.clone().unwrap_or_default();
+        self.terms = firm.terms.clone().unwrap_or_default();
+    }
+
+    /// The letterhead the form is asking to be written.
+    fn letterhead(&self) -> company::Letterhead<'_> {
+        company::Letterhead {
+            tagline: Some(self.tagline.as_str()),
+            pan: Some(self.pan.as_str()),
+            bank_name: Some(self.bank_name.as_str()),
+            bank_account: Some(self.bank_account.as_str()),
+            bank_ifsc: Some(self.bank_ifsc.as_str()),
+            bank_branch: Some(self.bank_branch.as_str()),
+            terms: Some(self.terms.as_str()),
+        }
     }
 
     /// What the form is asking to be written.
@@ -147,6 +185,76 @@ impl Shop {
                 ui.end_row();
             });
 
+        ui.add_space(10.0);
+        ui.heading(lang.t(Key::HeadingLetterhead));
+        ui.add_space(4.0);
+
+        // The letterhead a tax invoice carries: the line under the name, the PAN beside the
+        // GSTIN, the bank the money comes back to, and the terms at the foot. A shop that
+        // sells over the counter can leave all of it blank; a shop that bills a company
+        // cannot, and this is the only place it is typed.
+        egui::Grid::new("shop-letterhead")
+            .num_columns(2)
+            .spacing([12.0, 8.0])
+            .show(ui, |ui| {
+                ui.strong(lang.t(Key::FieldTagline));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.tagline)
+                        .hint_text(lang.t(Key::HintTagline))
+                        .desired_width(420.0),
+                );
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldShopPan));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.pan)
+                        .hint_text(lang.t(Key::HintPan))
+                        .desired_width(200.0),
+                );
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldBankName));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.bank_name)
+                        .hint_text(lang.t(Key::HintBankName))
+                        .desired_width(280.0),
+                );
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldBankAccount));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.bank_account)
+                        .hint_text(lang.t(Key::HintBankAccount))
+                        .desired_width(280.0),
+                );
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldBankIfsc));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.bank_ifsc)
+                        .hint_text(lang.t(Key::HintBankIfsc))
+                        .desired_width(180.0),
+                );
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldBankBranch));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.bank_branch)
+                        .hint_text(lang.t(Key::HintBankBranch))
+                        .desired_width(280.0),
+                );
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldTerms));
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.terms)
+                        .hint_text(lang.t(Key::HintTerms))
+                        .desired_rows(4)
+                        .desired_width(420.0),
+                );
+                ui.end_row();
+            });
+
         ui.add_space(8.0);
         if ui.button(lang.t(Key::ActionSaveDetails)).clicked() {
             save = true;
@@ -157,6 +265,17 @@ impl Shop {
             self.outcome = Some(lang.t(Key::MsgNotAllowed).to_string());
         }
         if save && !blocked {
+            // The letterhead first: a refused PAN should stop the save, and the address and the
+            // phone are already written by then -- which is the order that loses nothing,
+            // because a letterhead is what a bill cannot do without.
+            let letter = match company::update_letterhead(conn, firm.id, &self.letterhead()) {
+                Ok(saved) => saved,
+                Err(error) => {
+                    self.outcome = Some(error.to_string());
+                    return written;
+                }
+            };
+            self.refresh(&letter);
             match company::update_bill_details(conn, firm.id, &self.details()) {
                 Ok(saved) => {
                     // The engine trims and may blank a field: show what it kept, so the

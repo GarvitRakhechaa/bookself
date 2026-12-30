@@ -40,14 +40,27 @@ use eframe::egui;
 use rusqlite::Connection;
 use std::path::PathBuf;
 
+/// The size the window asks for, in egui points, before the monitor is known.
+const DEFAULT_WIDTH: f32 = 1040.0;
+const DEFAULT_HEIGHT: f32 = 720.0;
+
+/// The smallest window that still shows the bar and a table. Below this a window cannot be
+/// dragged back into shape, so no screen size is allowed to shrink it further.
+const MIN_WIDTH: f32 = 760.0;
+const MIN_HEIGHT: f32 = 520.0;
+
 /// Open the window. Called by the `bookself` binary.
 pub fn run() -> Result<(), eframe::Error> {
     // Before the window: a crash while the window is opening deserves a note too.
     diagnostics::install_hook();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1040.0, 720.0])
-            .with_min_inner_size([760.0, 520.0]),
+            .with_inner_size([DEFAULT_WIDTH, DEFAULT_HEIGHT])
+            .with_min_inner_size([MIN_WIDTH, MIN_HEIGHT]),
+        // Centred on the primary monitor, in the middle of the screen: a window that opens
+        // at the seam between two monitors is a window half on each, which is what a shop
+        // with two screens used to get.
+        centered: true,
         ..Default::default()
     };
     let title = Lang::default().t(Key::AppName);
@@ -206,6 +219,9 @@ pub struct Books {
     show_help: bool,
     /// The window remembers its size in the books file, like everything else.
     window: WindowSize,
+    /// True once the window has been cut down to the monitor it opened on. Only the first
+    /// frame can know the monitor, and the shopkeeper's own dragging must win afterwards.
+    fitted: bool,
 }
 
 impl Books {
@@ -260,6 +276,7 @@ impl Books {
             settings: Settings::new(),
             show_help: false,
             window: WindowSize::default(),
+            fitted: false,
         };
         match db::init(&books.path) {
             Ok(conn) => {
@@ -413,6 +430,28 @@ impl Books {
             }
             Err(error) => self.status = error.to_string(),
         }
+    }
+
+    /// The bottom line: what just happened, and which file it happened in.
+    ///
+    /// The file is cut to its own name, with the whole path on hover, and the version sits at
+    /// the right edge. A books file three folders deep used to push the message -- the part a
+    /// shopkeeper actually reads -- off the line.
+    fn status_bar(&self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(self.status.as_str());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(format!("v{}", env!("CARGO_PKG_VERSION")));
+                ui.separator();
+                let name = self
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_else(|| self.path.display().to_string());
+                ui.label(name)
+                    .on_hover_text(self.path.display().to_string());
+            });
+        });
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -679,6 +718,14 @@ impl Books {
                     self.goto.reset();
                 }
                 Action::Screen(screen) => self.screen = screen,
+                // Maximise on the screen the window is on, or put it back. This is the way
+                // out of a window stuck half on the seam between two monitors.
+                Action::FillScreen => {
+                    let filled = ctx
+                        .input(|input| input.viewport().maximized)
+                        .unwrap_or(false);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!filled));
+                }
                 Action::NewVoucher => self.screen = Screen::Entry,
                 // The voucher form asks the same table itself: posting needs the form's own
                 // state, which the window does not hold.
@@ -798,6 +845,13 @@ impl Books {
         let Some(conn) = self.conn.as_ref() else {
             return;
         };
+        // Not while a hand is on the title bar. A window dragged across the seam between two
+        // monitors changes size on every frame as the scale factor changes, and writing to the
+        // books file in the middle of that is a hitch in the drag itself -- the window catches,
+        // then jumps. The size is worth keeping only once the drag has ended.
+        if ctx.input(|input| input.pointer.any_down()) {
+            return;
+        }
         let rect = ctx.input(|input| input.content_rect());
         let size = (rect.width().round() as i32, rect.height().round() as i32);
         if Some(size) == self.window.saved || size.0 < 320 || size.1 < 240 {
@@ -1155,10 +1209,7 @@ impl eframe::App for Books {
         // with one hand at the counter still gets one name in the log, and a shop with three
         // gets three people who can be told apart afterwards.
         if self.session.is_none() {
-            egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-                ui.label(self.status.as_str());
-                ui.label(self.path.display().to_string());
-            });
+            egui::TopBottomPanel::bottom("status").show(ctx, |ui| self.status_bar(ui));
             egui::CentralPanel::default().show(ctx, |ui| self.login_panel(ui));
             return;
         }
@@ -1168,15 +1219,41 @@ impl eframe::App for Books {
             .map(|user| user.role)
             .unwrap_or(Role::Operator);
         self.people_window(ctx);
+        // The first frame is the first time the monitor is known, and points are not pixels:
+        // a 1366x768 Windows laptop at 125% scaling offers about 1093x614 of them, which is
+        // less than the default 720-point height. A window taller than the screen puts the
+        // status bar -- where every message is written -- below the bottom edge, so the size
+        // is cut down once, here, and the shopkeeper's own dragging wins from then on.
+        if !self.fitted {
+            self.fitted = true;
+            let monitor = ctx.input(|input| input.viewport().monitor_size);
+            let wanted = self
+                .window
+                .wanted
+                .unwrap_or(egui::vec2(DEFAULT_WIDTH, DEFAULT_HEIGHT));
+            let fitted = fitted_size(wanted, monitor);
+            if fitted != wanted {
+                self.window.wanted = Some(fitted);
+                // Resizing a window keeps its top-left corner, so a window that was centred
+                // and then grown -- or one remembered from a bigger monitor -- ends up hanging
+                // off the right edge and over the seam. It is put back in the middle.
+                //
+                // The middle is worked out against the primary monitor, which is where
+                // `centered: true` opened the window, so its origin is the desktop origin.
+                if let Some(monitor) = monitor {
+                    self.window.wanted_at = Some(centred_at(monitor, fitted));
+                }
+            }
+        }
         if let Some(size) = self.window.wanted.take() {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
         }
+        if let Some(at) = self.window.wanted_at.take() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(at.x, at.y)));
+        }
         egui::TopBottomPanel::top("top").show(ctx, |ui| self.top_bar(ui));
         egui::TopBottomPanel::top("nav").show(ctx, |ui| self.nav_bar(ui));
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.label(self.status.as_str());
-            ui.label(self.path.display().to_string());
-        });
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| self.status_bar(ui));
         egui::SidePanel::left("ledgers")
             .default_width(280.0)
             .show(ctx, |ui| self.ledgers_panel(ui));
@@ -1187,13 +1264,19 @@ impl eframe::App for Books {
             }
             match self.screen {
                 Screen::Entry => {
-                    let posted = match self.current.clone() {
-                        Some(company) => match self.conn.as_ref() {
-                            Some(conn) => self.entry.ui(ui, conn, &company, self.lang),
+                    // A form, not a table: it can be taller than a laptop screen, so the panel
+                    // scrolls for it. Screens that scroll their own table are left alone --
+                    // two scroll areas on one screen steal the wheel from each other.
+                    let posted = egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| match self.current.clone() {
+                            Some(company) => match self.conn.as_ref() {
+                                Some(conn) => self.entry.ui(ui, conn, &company, self.lang),
+                                None => false,
+                            },
                             None => false,
-                        },
-                        None => false,
-                    };
+                        })
+                        .inner;
                     if posted {
                         self.reload();
                     }
@@ -1222,12 +1305,18 @@ impl eframe::App for Books {
                     }
                 }
                 Screen::Exchange => {
-                    let changed = match (self.current.clone(), self.conn.as_ref()) {
-                        (Some(company), Some(conn)) => {
-                            self.exchange.ui(ui, conn, &company, self.lang, role)
-                        }
-                        _ => false,
-                    };
+                    // A form, not a table: it can be taller than a laptop screen, so the panel
+                    // scrolls for it. Screens that scroll their own table are left alone --
+                    // two scroll areas on one screen steal the wheel from each other.
+                    let changed = egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| match (self.current.clone(), self.conn.as_ref()) {
+                            (Some(company), Some(conn)) => {
+                                self.exchange.ui(ui, conn, &company, self.lang, role)
+                            }
+                            _ => false,
+                        })
+                        .inner;
                     // An import wrote into the books: everything on screen is stale.
                     if changed {
                         self.reload();
@@ -1325,18 +1414,37 @@ impl eframe::App for Books {
                     }
                 }
                 Screen::Shop => {
-                    let written = match (self.current.clone(), self.conn.as_ref()) {
-                        (Some(firm), Some(conn)) => self.shop.ui(ui, conn, &firm, self.lang, role),
-                        _ => false,
-                    };
+                    // A form, not a table: it can be taller than a laptop screen, so the panel
+                    // scrolls for it. Screens that scroll their own table are left alone --
+                    // two scroll areas on one screen steal the wheel from each other.
+                    let written = egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| match (self.current.clone(), self.conn.as_ref()) {
+                            (Some(firm), Some(conn)) => {
+                                self.shop.ui(ui, conn, &firm, self.lang, role)
+                            }
+                            _ => false,
+                        })
+                        .inner;
                     if written {
                         self.reload();
                     }
                 }
                 Screen::Settings => {
-                    let chosen =
-                        self.settings
-                            .ui(ui, self.lang, self.path.as_path(), self.font.as_deref());
+                    // A form, not a table: it can be taller than a laptop screen, so the panel
+                    // scrolls for it. Screens that scroll their own table are left alone --
+                    // two scroll areas on one screen steal the wheel from each other.
+                    let chosen = egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            self.settings.ui(
+                                ui,
+                                self.lang,
+                                self.path.as_path(),
+                                self.font.as_deref(),
+                            )
+                        })
+                        .inner;
                     if let Some(lang) = chosen {
                         self.set_language(lang);
                     }
@@ -1354,26 +1462,51 @@ impl eframe::App for Books {
                     }
                 }
                 Screen::Returns => {
-                    if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
-                    {
-                        self.returns.ui(ui, conn, &company, self.lang);
-                    }
+                    // A form, not a table: it can be taller than a laptop screen, so the panel
+                    // scrolls for it. Screens that scroll their own table are left alone --
+                    // two scroll areas on one screen steal the wheel from each other.
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            if let (Some(company), Some(conn)) =
+                                (self.current.clone(), self.conn.as_ref())
+                            {
+                                self.returns.ui(ui, conn, &company, self.lang);
+                            }
+                        });
                 }
-                Screen::Dashboard => self.dashboard(ui),
+                Screen::Dashboard => {
+                    // A form, not a table: it can be taller than a laptop screen, so the panel
+                    // scrolls for it. Screens that scroll their own table are left alone --
+                    // two scroll areas on one screen steal the wheel from each other.
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.dashboard(ui));
+                }
                 Screen::Books => {
-                    ui.horizontal(|ui| {
-                        ui.heading(self.lang.t(Key::ReportTrialBalance));
-                        ui.separator();
-                        ui.checkbox(&mut self.group_view, self.lang.t(Key::FieldGroupSummary));
-                    });
-                    ui.add_space(4.0);
-                    if self.group_view {
-                        self.group_summary_table(ui);
-                    } else {
-                        self.trial_balance_table(ui);
-                    }
-                    ui.add_space(8.0);
-                    self.add_ledger_form(ui);
+                    // A form, not a table: it can be taller than a laptop screen, so the panel
+                    // scrolls for it. Screens that scroll their own table are left alone --
+                    // two scroll areas on one screen steal the wheel from each other.
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.heading(self.lang.t(Key::ReportTrialBalance));
+                                ui.separator();
+                                ui.checkbox(
+                                    &mut self.group_view,
+                                    self.lang.t(Key::FieldGroupSummary),
+                                );
+                            });
+                            ui.add_space(4.0);
+                            if self.group_view {
+                                self.group_summary_table(ui);
+                            } else {
+                                self.trial_balance_table(ui);
+                            }
+                            ui.add_space(8.0);
+                            self.add_ledger_form(ui);
+                        });
                 }
                 Screen::Chart => {
                     let clicked = match (self.current.clone(), self.conn.as_ref()) {
@@ -1416,6 +1549,9 @@ fn card(ui: &mut egui::Ui, label: &str, value: &str) {
 struct WindowSize {
     /// A size read from the books file, applied on the first frame.
     wanted: Option<egui::Vec2>,
+    /// Where to put the window when that size had to be cut down: the middle of the screen
+    /// it opened on, so a resized window cannot be left hanging over the seam.
+    wanted_at: Option<egui::Vec2>,
     /// What this run last wrote, so a drag does not write on every frame.
     saved: Option<(i32, i32)>,
     last_write: Option<std::time::Instant>,
@@ -1837,5 +1973,95 @@ impl Books {
                 }
             });
         self.people.open = open;
+    }
+}
+
+/// Where the middle of the screen is, for a window of this size.
+///
+/// The desktop's origin is the primary monitor's top-left, and that is the monitor the window
+/// opens on (`centered: true`), so this needs no monitor layout: half the screen less half the
+/// window, and never a negative corner.
+fn centred_at(monitor: egui::Vec2, size: egui::Vec2) -> egui::Vec2 {
+    ((monitor - size) / 2.0).max(egui::Vec2::ZERO)
+}
+
+/// A window size that fits the screen it opens on.
+///
+/// Both numbers are egui points, and points are not pixels: a 1366x768 Windows laptop at 125%
+/// scaling offers about 1093x614 of them. A size remembered from a bigger monitor -- or the
+/// default -- is therefore cut to 92% of the monitor, which leaves the taskbar its room, and
+/// never below the window's own minimum, because a window smaller than that cannot be dragged
+/// back into shape. Nothing is cut when the monitor is unknown or already big enough.
+fn fitted_size(wanted: egui::Vec2, monitor: Option<egui::Vec2>) -> egui::Vec2 {
+    let Some(monitor) = monitor else {
+        return wanted;
+    };
+    let ceiling = monitor * 0.92;
+    egui::vec2(
+        wanted.x.min(ceiling.x.max(MIN_WIDTH)),
+        wanted.y.min(ceiling.y.max(MIN_HEIGHT)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn closed(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    #[test]
+    fn the_middle_of_the_screen_is_half_the_difference() {
+        let at = centred_at(egui::vec2(1536.0, 864.0), egui::vec2(1040.0, 720.0));
+        assert!(closed(at.x, 248.0), "{}", at.x);
+        assert!(closed(at.y, 72.0), "{}", at.y);
+
+        // A window wider than the screen has nowhere to be centred; it goes to the corner
+        // rather than to a negative position, which Windows would take literally.
+        assert_eq!(
+            centred_at(egui::vec2(800.0, 600.0), egui::vec2(1000.0, 900.0)),
+            egui::Vec2::ZERO
+        );
+    }
+
+    #[test]
+    fn a_monitor_nobody_knows_leaves_the_size_alone() {
+        let wanted = egui::vec2(1040.0, 720.0);
+        assert_eq!(fitted_size(wanted, None), wanted);
+    }
+
+    #[test]
+    fn a_big_monitor_leaves_the_size_alone() {
+        let wanted = egui::vec2(1040.0, 720.0);
+        let fitted = fitted_size(wanted, Some(egui::vec2(1920.0, 1040.0)));
+        assert_eq!(fitted, wanted);
+    }
+
+    #[test]
+    fn a_laptop_at_one_and_a_quarter_scaling_gets_both_sides_cut_and_then_fits() {
+        // 1366x768 at 125%: what is left for a window in egui points. Both sides come out
+        // smaller than the window asked for -- 92% of 1093 is 1005.56, which is less than the
+        // 1040 the window wants, so the width is cut as well. The first version of this test
+        // said the width would survive, and the test was wrong, not the arithmetic.
+        let monitor = egui::vec2(1093.0, 614.0);
+        let fitted = fitted_size(egui::vec2(1040.0, 720.0), Some(monitor));
+        assert!(closed(fitted.x, 1093.0 * 0.92), "{}", fitted.x);
+        assert!(closed(fitted.y, 614.0 * 0.92), "{}", fitted.y);
+        // What matters: the window now fits inside the screen with room for the taskbar.
+        assert!(fitted.x <= monitor.x && fitted.y <= monitor.y);
+        assert!(fitted.x >= MIN_WIDTH && fitted.y >= MIN_HEIGHT);
+    }
+
+    #[test]
+    fn a_small_screen_cuts_both_sides_but_never_below_the_minimum() {
+        let fitted = fitted_size(egui::vec2(1400.0, 900.0), Some(egui::vec2(1024.0, 768.0)));
+        assert!(closed(fitted.x, 1024.0 * 0.92), "{}", fitted.x);
+        assert!(closed(fitted.y, 768.0 * 0.92), "{}", fitted.y);
+
+        // A screen smaller than the window's own minimum keeps the minimum: a window that
+        // fits but cannot be resized back is worse than one that hangs off the edge.
+        let tiny = fitted_size(egui::vec2(1040.0, 720.0), Some(egui::vec2(400.0, 300.0)));
+        assert_eq!(tiny, egui::vec2(MIN_WIDTH, MIN_HEIGHT));
     }
 }

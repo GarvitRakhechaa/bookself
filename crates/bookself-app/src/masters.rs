@@ -36,6 +36,11 @@ pub struct Masters {
     opening: String,
     gstin: String,
     state: String,
+    /// What a bill prints about this party: where it is, where the goods go, and its PAN.
+    /// Empty on a ledger nobody has filled in, which is most of them.
+    address: String,
+    ship_to: String,
+    pan: String,
     outcome: Option<String>,
     /// The masters files sitting in the exports folder, newest name last.
     files: Vec<PathBuf>,
@@ -55,6 +60,9 @@ impl Masters {
             opening: String::new(),
             gstin: String::new(),
             state: String::new(),
+            address: String::new(),
+            ship_to: String::new(),
+            pan: String::new(),
             outcome: None,
             files: Vec::new(),
             chosen: 0,
@@ -253,6 +261,36 @@ impl Masters {
                         .desired_width(80.0),
                 );
                 ui.end_row();
+
+                // What prints on a bill about this party. Not asked for when a ledger is made
+                // up on the fly during a posting -- `ledger::ensure` does not know an address
+                // from a hole in the ground -- but asked for here, where a person is looking
+                // at the master.
+                ui.label(lang.t(Key::FieldPartyAddress));
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.address)
+                        .hint_text(lang.t(Key::HintPartyAddress))
+                        .desired_rows(2)
+                        .desired_width(320.0),
+                );
+                ui.end_row();
+
+                ui.label(lang.t(Key::FieldShipTo));
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.ship_to)
+                        .hint_text(lang.t(Key::HintShipTo))
+                        .desired_rows(2)
+                        .desired_width(320.0),
+                );
+                ui.end_row();
+
+                ui.label(lang.t(Key::FieldPartyPan));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.pan)
+                        .hint_text(lang.t(Key::HintPan))
+                        .desired_width(160.0),
+                );
+                ui.end_row();
             });
 
         ui.add_space(4.0);
@@ -345,8 +383,25 @@ impl Masters {
 
         match result {
             Ok(row) => {
-                self.outcome = Some(format!("{} {}", lang.t(Key::MsgLedgerSaved), row.name));
-                true
+                // The paper fields are written after the ledger exists, through their own door:
+                // they are not part of a ledger -- the posting path never sees them -- and a
+                // refused PAN has to be refused here rather than printed on a bill.
+                let paper = ledger::PartyPaper {
+                    address: Some(self.address.as_str()),
+                    ship_to: Some(self.ship_to.as_str()),
+                    pan: Some(self.pan.as_str()),
+                };
+                match ledger::set_party_paper(conn, row.id, &paper) {
+                    Ok(_) => {
+                        self.outcome =
+                            Some(format!("{} {}", lang.t(Key::MsgLedgerSaved), row.name));
+                        true
+                    }
+                    Err(error) => {
+                        self.outcome = Some(error.to_string());
+                        false
+                    }
+                }
             }
             Err(error) => {
                 self.outcome = Some(error.to_string());
@@ -370,6 +425,9 @@ impl Masters {
         self.opening.clear();
         self.gstin.clear();
         self.state.clear();
+        self.address.clear();
+        self.ship_to.clear();
+        self.pan.clear();
         if self.group.is_empty() {
             self.group = self
                 .groups
@@ -386,6 +444,9 @@ impl Masters {
         self.opening = money::format_plain(row.opening_balance);
         self.gstin = row.gstin.clone().unwrap_or_default();
         self.state = row.state_code.clone().unwrap_or_default();
+        self.address = row.address.clone().unwrap_or_default();
+        self.ship_to = row.ship_to.clone().unwrap_or_default();
+        self.pan = row.pan.clone().unwrap_or_default();
     }
 
     fn refresh(&mut self, conn: &Connection, company: &Company) {

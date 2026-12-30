@@ -3,8 +3,8 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-29 · **tag:** `v0.11.0` · **schema:** v15 · **tests:** 650 with the
-window and 624 without (`cargo test` decides: engine 411, core unit 119, app 91, integration 28
+**Last updated:** 2026-12-29 · **tag:** `v0.11.0` · **schema:** v15 · **tests:** 655 with the
+window and 625 without (`cargo test` decides: engine 411, core unit 119, app 91, integration 28
 -- diagnostics 1, i18n 9, window 11 -- and 1 doc test; the five bar tests, the calendar's ten
 and the window's eleven only build with `gui` / `kittest` on, which is the 26 between the two
 figures)
@@ -456,6 +456,28 @@ this order, because the paper cannot print what the engine does not hold.
       numbered terms, and `For : <shop>` with the proprietor's line.
 - [ ] **m101** -- charges: transport, packing & forwarding and testing, added before the tax, plus
       TCS at 0%, which changes what a bill totals. After the paper, because it changes sums.
+
+## Stage L - a window a shop can use (3 / 3)
+
+- [x] **m100** -- the window fits the screen it opens on. Points are not pixels: a 1366x768
+      laptop at 125% gives about 1093x614 points, less than the 720 the window asked for, so the
+      status bar opened below the edge. The size is cut to 92% of the monitor on the first frame
+      (never below the minimum it can be dragged back from), the seven form screens scroll so
+      nothing is unreachable on a short screen, the status bar keeps its message and puts the
+      file name beside the version, and a bill opens in the browser through `rundll32` instead of
+      `cmd /C start`, so a folder named `Ram & Sons` or one in Devanagari opens. Four tests on
+      the size arithmetic; no figure anywhere moved.
+- [x] **m101** -- a window that has to cross between two monitors. The size is no longer written
+      to the books file mid-drag (the catch-then-jump at the seam), and **F11 fills the screen the
+      window is on and puts it back**, which is the way out of a window stuck half on the seam.
+      One chord on the key map like every other, so it is on the F1 list and the map test covers
+      it.
+- [x] **m102** -- a window that opens whole on one screen: centred on the primary monitor, cut to
+      92% of it, and put back in the middle when the cut was needed (resizing keeps the top-left
+      corner, which is how the window used to end up over the seam). Two tests on the arithmetic.
+- [ ] **m103** -- the rest of the polish pass: the outcome line beside each save button coloured
+      by what it says (a refusal read as easily as a success), and the same field order and
+      button place on every form.
 
 ## How this file gets updated
 

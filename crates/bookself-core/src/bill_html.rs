@@ -16,7 +16,7 @@
 //! rate the bill did not charge) print on the screen and **not** on the paper: a customer
 //! has no business reading them, and the shopkeeper reads them before pressing Print.
 
-use crate::bill::Bill;
+use crate::bill::{pan_from_gstin, Bill};
 use crate::items::quantity_text;
 use crate::models::VoucherType;
 use crate::money;
@@ -59,6 +59,55 @@ pub struct Labels<'a> {
     pub in_words: &'a str,
     pub check_before_printing: &'a str,
     pub print: &'a str,
+
+    // ---- the block across the top of a tax invoice ----
+    /// "Original for Recipient" -- the copy the buyer claims the credit on.
+    pub copy_original: &'a str,
+    pub copy_duplicate: &'a str,
+    pub copy_triplicate: &'a str,
+    pub mobile: &'a str,
+    pub email: &'a str,
+    pub po_no: &'a str,
+    pub po_date: &'a str,
+    pub challan_no: &'a str,
+    pub challan_date: &'a str,
+    pub transport: &'a str,
+    pub lr_no: &'a str,
+    pub lr_date: &'a str,
+    pub vehicle: &'a str,
+    pub eway_bill: &'a str,
+    pub payment_term: &'a str,
+    pub due: &'a str,
+    /// "Days", as in "30 Days".
+    pub days: &'a str,
+    pub bill_to_party: &'a str,
+    pub ship_to_party: &'a str,
+    pub pan: &'a str,
+
+    // ---- the goods table ----
+    pub sr: &'a str,
+    pub gst_rate: &'a str,
+    pub per: &'a str,
+    pub eoe: &'a str,
+    pub total_qty: &'a str,
+
+    // ---- the sums ----
+    pub taxable_amount: &'a str,
+    pub cgst_amount: &'a str,
+    pub sgst_amount: &'a str,
+    pub igst_amount: &'a str,
+    pub grand_total: &'a str,
+
+    // ---- the bottom of the sheet ----
+    pub bank_details: &'a str,
+    pub account_no: &'a str,
+    pub ifsc: &'a str,
+    pub branch: &'a str,
+    pub amount_in_words: &'a str,
+    pub note: &'a str,
+    pub terms: &'a str,
+    pub for_shop: &'a str,
+    pub proprietor: &'a str,
 }
 
 impl Labels<'_> {
@@ -94,6 +143,45 @@ impl Labels<'_> {
             in_words: "In words",
             check_before_printing: "Check before printing",
             print: "Print this bill",
+            copy_original: "Original for Recipient",
+            copy_duplicate: "Duplicate for Supplier/Transporter",
+            copy_triplicate: "Triplicate for Supplier",
+            mobile: "Mobile No.",
+            email: "Email Id",
+            po_no: "P.O. No.",
+            po_date: "P.O. Date",
+            challan_no: "Challan No.",
+            challan_date: "Challan Date",
+            transport: "Transport Name",
+            lr_no: "L.R. No.",
+            lr_date: "L.R. Date",
+            vehicle: "Vehicle No.",
+            eway_bill: "E-Way Bill No.",
+            payment_term: "Payment Term",
+            due: "Due",
+            days: "Days",
+            bill_to_party: "(Buyer) Bill to Party",
+            ship_to_party: "Ship to Party",
+            pan: "PAN No.",
+            sr: "Sr",
+            gst_rate: "GST",
+            per: "Per",
+            eoe: "E. & O.E.",
+            total_qty: "Total Qty",
+            taxable_amount: "Taxable Amount",
+            cgst_amount: "CGST Amount",
+            sgst_amount: "SGST Amount",
+            igst_amount: "IGST Amount",
+            grand_total: "Grand Total",
+            bank_details: "Company Bank Details",
+            account_no: "A/C",
+            ifsc: "IFSC Code",
+            branch: "Branch",
+            amount_in_words: "Amount in words",
+            note: "Note",
+            terms: "Terms & Conditions",
+            for_shop: "For",
+            proprietor: "Proprietor / Auth Sign.",
         }
     }
 
@@ -115,6 +203,15 @@ impl Labels<'_> {
 /// as a page instead of downloading it.
 pub fn file_name(bill: &Bill) -> String {
     format!("{}-{}.html", bill.number, bill.date)
+}
+
+/// The file name of one copy: `SAL-0001-2026-04-01-original.html`.
+///
+/// The copy is in the name so that printing three copies makes three files instead of one
+/// file replaced twice: the duplicate a transporter is carrying must not be overwritten by the
+/// triplicate the shop keeps.
+pub fn copy_file_name(bill: &Bill, copy: Copy) -> String {
+    format!("{}-{}-{}.html", bill.number, bill.date, copy.code())
 }
 
 /// The same bill for a 58 mm roll: `SAL-0001-2026-04-01-58mm.html`.
@@ -318,8 +415,60 @@ pub fn to_text(bill: &Bill, labels: &Labels) -> String {
 }
 
 /// The whole sheet, as one string to write to disk.
+/// Which of the three copies the reader is holding.
+///
+/// A tax invoice is printed three times and handed to three people: the buyer claims the input
+/// credit on the **original**, the transporter carries the **duplicate**, and the shop files the
+/// **triplicate**. The paper says which one it is, in a column of three boxes with one ticked.
+/// Nothing else about the sheet changes -- it is one voucher, one set of figures, three sheets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Copy {
+    /// For the buyer.
+    #[default]
+    Original,
+    /// For the transporter or the supplier's file.
+    Duplicate,
+    /// For the shop's own file.
+    Triplicate,
+}
+
+impl Copy {
+    /// Every copy, in the order the boxes print.
+    pub const ALL: [Copy; 3] = [Copy::Original, Copy::Duplicate, Copy::Triplicate];
+
+    /// The word in the file name, which is ASCII and never translated: a folder of bills is
+    /// read by a person and sorted by a machine.
+    pub fn code(self) -> &'static str {
+        match self {
+            Copy::Original => "original",
+            Copy::Duplicate => "duplicate",
+            Copy::Triplicate => "triplicate",
+        }
+    }
+
+    /// What this copy is called on the paper.
+    pub fn label<'a>(self, labels: &Labels<'a>) -> &'a str {
+        match self {
+            Copy::Original => labels.copy_original,
+            Copy::Duplicate => labels.copy_duplicate,
+            Copy::Triplicate => labels.copy_triplicate,
+        }
+    }
+}
+
+/// The sheet as it has always been printed: the original, for the buyer.
 pub fn to_html(bill: &Bill, labels: &Labels) -> String {
-    let mut html = String::with_capacity(6_000);
+    to_html_copy(bill, labels, Copy::Original)
+}
+
+/// The sheet, saying which copy it is.
+///
+/// The order on the paper is the order a shop reads it: who is selling, what kind of document
+/// this is and which copy, the block of numbers across the top, the two parties, the goods,
+/// the sums, and the terms at the foot. Every figure is [`Bill`]'s; this function lays out and
+/// nothing else.
+pub fn to_html_copy(bill: &Bill, labels: &Labels, copy: Copy) -> String {
+    let mut html = String::with_capacity(7_000);
     html.push_str("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
     html.push_str(&format!(
         "<title>{}</title>\n",
@@ -328,209 +477,16 @@ pub fn to_html(bill: &Bill, labels: &Labels) -> String {
     html.push_str(STYLE);
     html.push_str("</head>\n<body>\n<div class=\"sheet\">\n");
 
-    html.push_str(&format!("<h1>{}</h1>\n", escape(labels.title(bill.kind))));
-
-    // The shop, on the left; the bill's own number and date on the right.
-    html.push_str("<div class=\"head\">\n<div class=\"shop\">\n");
-    html.push_str(&format!(
-        "<div class=\"shop-name\">{}</div>\n",
-        escape(&bill.seller.name)
-    ));
-    if let Some(address) = &bill.seller.address {
-        html.push_str(&format!(
-            "<div class=\"muted address\">{}</div>\n",
-            escape(address)
-        ));
-    }
-    let mut contact: Vec<String> = Vec::new();
-    if let Some(phone) = &bill.seller.phone {
-        contact.push(escape(phone));
-    }
-    if let Some(email) = &bill.seller.email {
-        contact.push(escape(email));
-    }
-    if !contact.is_empty() {
-        html.push_str(&format!(
-            "<div class=\"muted\">{}</div>\n",
-            contact.join(" · ")
-        ));
-    }
-    if let Some(gstin) = &bill.seller.gstin {
-        html.push_str(&format!(
-            "<div class=\"muted\">{}: {}</div>\n",
-            escape(labels.gstin),
-            escape(gstin)
-        ));
-    }
-    html.push_str("</div>\n<div class=\"meta\">\n");
-    html.push_str(&format!(
-        "<div><span class=\"muted\">{}: </span><strong>{}</strong></div>\n",
-        escape(labels.invoice_no),
-        escape(&bill.number)
-    ));
-    html.push_str(&format!(
-        "<div><span class=\"muted\">{}: </span>{}</div>\n",
-        escape(labels.date),
-        escape(&bill.date)
-    ));
-    html.push_str("</div>\n</div>\n");
-
-    // Who it is against.
-    html.push_str("<div class=\"buyer\">\n");
-    html.push_str(&format!(
-        "<div class=\"muted\">{}</div>\n<div class=\"buyer-name\">{}</div>\n",
-        escape(labels.bill_to),
-        escape(&bill.buyer.name)
-    ));
-    if let Some(gstin) = &bill.buyer.gstin {
-        html.push_str(&format!(
-            "<div class=\"muted\">{}: {}</div>\n",
-            escape(labels.gstin),
-            escape(gstin)
-        ));
-    }
-    if let Some(state) = &bill.buyer.state_code {
-        html.push_str(&format!(
-            "<div class=\"muted\">{}: {}</div>\n",
-            escape(labels.state),
-            escape(state)
-        ));
-    }
-    html.push_str("</div>\n");
-
-    // The goods.
-    html.push_str("<table class=\"items\">\n<thead><tr>");
-    html.push_str("<th class=\"num\">#</th>");
-    html.push_str(&format!("<th>{}</th>", escape(labels.col_description)));
-    html.push_str(&format!("<th>{}</th>", escape(labels.col_hsn)));
-    html.push_str(&format!(
-        "<th class=\"num\">{}</th>",
-        escape(labels.col_qty)
-    ));
-    html.push_str(&format!("<th>{}</th>", escape(labels.col_unit)));
-    html.push_str(&format!(
-        "<th class=\"num\">{}</th>",
-        escape(labels.col_rate)
-    ));
-    html.push_str(&format!(
-        "<th class=\"num\">{}</th>",
-        escape(labels.col_amount)
-    ));
-    html.push_str("</tr></thead>\n<tbody>\n");
-    for (index, line) in bill.lines.iter().enumerate() {
-        html.push_str("<tr>");
-        html.push_str(&format!("<td class=\"num\">{}</td>", index + 1));
-        html.push_str(&format!("<td>{}</td>", escape(&line.description)));
-        html.push_str(&format!(
-            "<td>{}</td>",
-            line.hsn.as_deref().map(escape).unwrap_or_else(dash)
-        ));
-        html.push_str(&format!(
-            "<td class=\"num\">{}</td>",
-            line.quantity
-                .map(|qty| escape(&quantity_text(qty)))
-                .unwrap_or_else(dash)
-        ));
-        html.push_str(&format!(
-            "<td>{}</td>",
-            line.unit.as_deref().map(escape).unwrap_or_else(dash)
-        ));
-        html.push_str(&format!(
-            "<td class=\"num\">{}</td>",
-            line.rate
-                .map(|rate| escape(&money::format_paise(rate)))
-                .unwrap_or_else(dash)
-        ));
-        html.push_str(&format!(
-            "<td class=\"num\">{}</td>",
-            escape(&money::format_paise(line.amount))
-        ));
-        html.push_str("</tr>\n");
-    }
-    html.push_str("</tbody>\n</table>\n");
-
-    // The figures: the gross value, the discount, the taxable value, the tax rate-wise, the
-    // round-off, the total. A bill that gave no discount and moved no paisa prints exactly
-    // the three rows it always printed.
-    html.push_str("<table class=\"totals\">\n");
-    if bill.discount > 0 {
-        html.push_str(&format!(
-            "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
-            escape(labels.gross),
-            escape(&money::format_paise(bill.gross))
-        ));
-        html.push_str(&format!(
-            "<tr><td>{}</td><td class=\"num\">-{}</td></tr>\n",
-            escape(labels.less_discount),
-            escape(&money::format_paise(bill.discount))
-        ));
-    }
-    html.push_str(&format!(
-        "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
-        escape(labels.taxable),
-        escape(&money::format_paise(bill.taxable))
-    ));
-    if !bill.tax_rows.is_empty() {
-        html.push_str("<tr class=\"tax-head\">");
-        html.push_str(&format!("<td>{}</td>", escape(labels.rate)));
-        if bill.intra_state {
-            html.push_str(&format!("<td class=\"num\">{}</td>", escape(labels.cgst)));
-            html.push_str(&format!("<td class=\"num\">{}</td>", escape(labels.sgst)));
-        } else {
-            html.push_str(&format!("<td class=\"num\">{}</td>", escape(labels.igst)));
-        }
-        html.push_str("</tr>\n");
-        for row in &bill.tax_rows {
-            html.push_str("<tr>");
-            html.push_str(&format!(
-                "<td>{}%</td>",
-                escape(&money::rate_text(row.rate_bp))
-            ));
-            if bill.intra_state {
-                html.push_str(&format!(
-                    "<td class=\"num\">{}</td>",
-                    escape(&money::format_paise(row.cgst))
-                ));
-                html.push_str(&format!(
-                    "<td class=\"num\">{}</td>",
-                    escape(&money::format_paise(row.sgst))
-                ));
-            } else {
-                html.push_str(&format!(
-                    "<td class=\"num\">{}</td>",
-                    escape(&money::format_paise(row.igst))
-                ));
-            }
-            html.push_str("</tr>\n");
-        }
-    }
-    if bill.round_off != 0 {
-        html.push_str(&format!(
-            "<tr><td>{}</td><td class=\"num\">{}{}</td></tr>\n",
-            escape(labels.round_off),
-            if bill.round_off > 0 { "+" } else { "-" },
-            escape(&money::format_paise(bill.round_off.abs()))
-        ));
-    }
-    html.push_str(&format!(
-        "<tr class=\"rule\"><td><strong>{}</strong></td><td class=\"num\"><strong>{}</strong></td></tr>\n",
-        escape(labels.total),
-        escape(&money::format_paise(bill.total))
-    ));
-    html.push_str("</table>\n");
+    letterhead(&mut html, bill, labels);
+    title_bar(&mut html, bill, labels, copy);
+    top_block(&mut html, bill, labels);
+    parties(&mut html, bill, labels);
+    goods(&mut html, bill, labels);
+    bottom(&mut html, bill, labels);
+    closing(&mut html, bill, labels);
 
     if let Some(line) = foreign_line(bill, labels, &money::format_paise(bill.total)) {
         html.push_str(&format!("<div class=\"fx\">{}</div>\n", escape(&line)));
-    }
-
-    html.push_str(&format!(
-        "<div class=\"words\">{}: {}</div>\n",
-        escape(labels.in_words),
-        escape(&bill.in_words)
-    ));
-
-    if let Some(footer) = &bill.seller.footer {
-        html.push_str(&format!("<div class=\"footer\">{}</div>\n", escape(footer)));
     }
 
     // Screen only: what the shopkeeper should know before the paper leaves the shop.
@@ -554,6 +510,412 @@ pub fn to_html(bill: &Bill, labels: &Labels) -> String {
 
     html.push_str("</div>\n</body>\n</html>\n");
     html
+}
+
+/// The shop's own head: its name, what it deals in, where it is, how to reach it.
+fn letterhead(html: &mut String, bill: &Bill, labels: &Labels) {
+    html.push_str("<div class=\"letterhead\">\n");
+    html.push_str(&format!(
+        "<div class=\"shop-name\">{}</div>\n",
+        escape(&bill.seller.name)
+    ));
+    if let Some(tagline) = &bill.seller.tagline {
+        html.push_str(&format!(
+            "<div class=\"tagline\">{}</div>\n",
+            escape(tagline)
+        ));
+    }
+    if let Some(address) = &bill.seller.address {
+        html.push_str(&format!(
+            "<div class=\"shop-addr\">{}</div>\n",
+            escape(address)
+        ));
+    }
+    let mut contact: Vec<String> = Vec::new();
+    if let Some(phone) = &bill.seller.phone {
+        contact.push(format!("{} : {}", escape(labels.mobile), escape(phone)));
+    }
+    if let Some(email) = &bill.seller.email {
+        contact.push(format!("{} :- {}", escape(labels.email), escape(email)));
+    }
+    if !contact.is_empty() {
+        html.push_str(&format!(
+            "<div class=\"shop-contact\">{}</div>\n",
+            contact.join(", ")
+        ));
+    }
+    html.push_str("</div>\n");
+}
+
+/// The heading and the three copy boxes beside it.
+fn title_bar(html: &mut String, bill: &Bill, labels: &Labels, copy: Copy) {
+    html.push_str("<table class=\"titlebar\"><tr>\n");
+    html.push_str(&format!(
+        "<td class=\"doc-title\">{}</td>\n",
+        escape(labels.title(bill.kind))
+    ));
+    html.push_str("<td class=\"copies\">\n");
+    for one in Copy::ALL {
+        // A ticked box and an empty one, drawn with entities so this file stays ASCII.
+        let box_char = if one == copy { "&#9746;" } else { "&#9744;" };
+        html.push_str(&format!(
+            "<div>{} {}</div>\n",
+            box_char,
+            escape(one.label(labels))
+        ));
+    }
+    html.push_str("</td>\n</tr></table>\n");
+}
+
+/// One label-and-value cell of the block across the top.
+fn pair(label: &str, value: Option<&str>) -> String {
+    format!(
+        "<td class=\"k\">{}</td><td class=\"v\">{}</td>",
+        escape(label),
+        value.map(escape).unwrap_or_else(dash)
+    )
+}
+
+/// The block a tax invoice carries: numbers the voucher does not hold, printed as dashes when
+/// the shop has never filled them in.
+fn top_block(html: &mut String, bill: &Bill, labels: &Labels) {
+    let details = &bill.details;
+    let term = details
+        .payment_days
+        .map(|days| format!("{days} {}", labels.days));
+    html.push_str("<table class=\"block\">\n");
+    for row in [
+        [
+            (labels.invoice_no, Some(bill.number.as_str())),
+            (labels.date, Some(bill.date.as_str())),
+            (labels.transport, details.transport.as_deref()),
+        ],
+        [
+            (labels.po_no, details.po_no.as_deref()),
+            (labels.po_date, details.po_date.as_deref()),
+            (labels.lr_no, details.lr_no.as_deref()),
+        ],
+        [
+            (labels.challan_no, details.challan_no.as_deref()),
+            (labels.challan_date, details.challan_date.as_deref()),
+            (labels.lr_date, details.lr_date.as_deref()),
+        ],
+        [
+            (labels.payment_term, term.as_deref()),
+            (labels.due, bill.due.as_deref()),
+            (labels.vehicle, details.vehicle.as_deref()),
+        ],
+    ] {
+        html.push_str("<tr>");
+        for (label, value) in row {
+            html.push_str(&pair(label, value));
+        }
+        html.push_str("</tr>\n");
+    }
+    html.push_str("</table>\n");
+}
+
+/// Two boxes side by side: where the bill goes and where the goods go.
+fn parties(html: &mut String, bill: &Bill, labels: &Labels) {
+    let buyer = &bill.buyer;
+    html.push_str("<table class=\"parties\"><tr>\n<td>\n");
+    html.push_str(&format!(
+        "<div class=\"party-head\">{}</div>\n<div class=\"party-name\">{}</div>\n",
+        escape(labels.bill_to_party),
+        escape(&buyer.name)
+    ));
+    if let Some(address) = &buyer.address {
+        html.push_str(&format!(
+            "<div class=\"shop-addr\">{}</div>\n",
+            escape(address)
+        ));
+    }
+    let mut numbers: Vec<String> = Vec::new();
+    if let Some(gstin) = &buyer.gstin {
+        numbers.push(format!("{} : {}", escape(labels.gstin), escape(gstin)));
+    }
+    if let Some(state) = &buyer.state_code {
+        numbers.push(format!("{} : {}", escape(labels.state), escape(state)));
+    }
+    if !numbers.is_empty() {
+        html.push_str(&format!(
+            "<div class=\"nums\">{}</div>\n",
+            numbers.join(" &nbsp; ")
+        ));
+    }
+    if let Some(pan) = &buyer.pan {
+        html.push_str(&format!(
+            "<div class=\"nums\">{} : {}</div>\n",
+            escape(labels.pan),
+            escape(pan)
+        ));
+    }
+
+    // Where the goods actually go. A shop that has not said gets the buyer's own address,
+    // because that is where the goods go unless somebody writes otherwise.
+    html.push_str("</td>\n<td>\n");
+    html.push_str(&format!(
+        "<div class=\"party-head\">{}</div>\n",
+        escape(labels.ship_to_party)
+    ));
+    let ship_to = buyer.ship_to.as_ref().or(buyer.address.as_ref());
+    match ship_to {
+        Some(address) => html.push_str(&format!(
+            "<div class=\"shop-addr\">{}</div>\n",
+            escape(address)
+        )),
+        None => html.push_str(&format!("<div>{}</div>\n", dash())),
+    }
+    if let Some(state) = &buyer.state_code {
+        html.push_str(&format!(
+            "<div class=\"nums\">{} : {}</div>\n",
+            escape(labels.state),
+            escape(state)
+        ));
+    }
+    if let Some(eway) = &bill.details.eway_bill {
+        html.push_str(&format!(
+            "<div class=\"nums\">{} : {}</div>\n",
+            escape(labels.eway_bill),
+            escape(eway)
+        ));
+    }
+    html.push_str("</td>\n</tr></table>\n");
+}
+
+/// The goods, one row a line, with the tax rate each line was charged at.
+fn goods(html: &mut String, bill: &Bill, labels: &Labels) {
+    html.push_str("<table class=\"items\">\n<thead><tr>");
+    html.push_str(&format!("<th class=\"num\">{}</th>", escape(labels.sr)));
+    html.push_str(&format!("<th>{}</th>", escape(labels.col_description)));
+    html.push_str(&format!("<th>{}</th>", escape(labels.col_hsn)));
+    html.push_str(&format!(
+        "<th class=\"num\">{}</th>",
+        escape(labels.gst_rate)
+    ));
+    html.push_str(&format!(
+        "<th class=\"num\">{}</th>",
+        escape(labels.col_qty)
+    ));
+    html.push_str(&format!(
+        "<th class=\"num\">{}</th>",
+        escape(labels.col_rate)
+    ));
+    html.push_str(&format!("<th>{}</th>", escape(labels.per)));
+    html.push_str(&format!(
+        "<th class=\"num\">{}</th>",
+        escape(labels.col_amount)
+    ));
+    html.push_str("</tr></thead>\n<tbody>\n");
+    for (index, line) in bill.lines.iter().enumerate() {
+        html.push_str("<tr>");
+        html.push_str(&format!("<td class=\"num\">{}</td>", index + 1));
+        html.push_str(&format!("<td>{}</td>", escape(&line.description)));
+        html.push_str(&format!(
+            "<td>{}</td>",
+            line.hsn.as_deref().map(escape).unwrap_or_else(dash)
+        ));
+        html.push_str(&format!(
+            "<td class=\"num\">{}%</td>",
+            escape(&money::rate_text(line.gst_rate_bp))
+        ));
+        html.push_str(&format!(
+            "<td class=\"num\">{}</td>",
+            line.quantity
+                .map(|qty| escape(&quantity_text(qty)))
+                .unwrap_or_else(dash)
+        ));
+        html.push_str(&format!(
+            "<td class=\"num\">{}</td>",
+            line.rate
+                .map(|rate| escape(&money::format_paise(rate)))
+                .unwrap_or_else(dash)
+        ));
+        html.push_str(&format!(
+            "<td>{}</td>",
+            line.unit.as_deref().map(escape).unwrap_or_else(dash)
+        ));
+        html.push_str(&format!(
+            "<td class=\"num\">{}</td>",
+            escape(&money::format_paise(line.amount))
+        ));
+        html.push_str("</tr>\n");
+    }
+    html.push_str("</tbody>\n</table>\n");
+
+    html.push_str(&format!(
+        "<div class=\"items-foot\"><span>{}</span><span>{} : {}</span></div>\n",
+        escape(labels.eoe),
+        escape(labels.total_qty),
+        escape(&quantity_total(bill.total_quantity))
+    ));
+}
+
+/// What went out of the shop, to three decimals the way a quantity is written on a bill:
+/// `330.000`, not `330` and not `0.33`.
+fn quantity_total(milli: i64) -> String {
+    format!("{}.{:03}", milli / 1_000, (milli % 1_000).abs())
+}
+
+/// The two blocks at the foot of the goods: who the shop is on paper, and what the bill adds up
+/// to.
+fn bottom(html: &mut String, bill: &Bill, labels: &Labels) {
+    html.push_str("<table class=\"bottom\"><tr>\n<td class=\"who\">\n");
+    let seller = &bill.seller;
+    if let Some(pan) = seller
+        .pan
+        .clone()
+        .or_else(|| pan_from_gstin(seller.gstin.as_deref()))
+    {
+        html.push_str(&format!(
+            "<div>{} : {}</div>\n",
+            escape(labels.pan),
+            escape(&pan)
+        ));
+    }
+    if let Some(gstin) = &seller.gstin {
+        html.push_str(&format!(
+            "<div>{} : {}</div>\n",
+            escape(labels.gstin),
+            escape(gstin)
+        ));
+    }
+    let mut bank: Vec<String> = Vec::new();
+    if let Some(name) = &seller.bank_name {
+        bank.push(escape(name));
+    }
+    if let Some(account) = &seller.bank_account {
+        bank.push(format!(
+            "{} : {}",
+            escape(labels.account_no),
+            escape(account)
+        ));
+    }
+    if let Some(ifsc) = &seller.bank_ifsc {
+        bank.push(format!("{} : {}", escape(labels.ifsc), escape(ifsc)));
+    }
+    if let Some(branch) = &seller.bank_branch {
+        bank.push(format!("{} : {}", escape(labels.branch), escape(branch)));
+    }
+    if !bank.is_empty() {
+        html.push_str(&format!(
+            "<div class=\"bank-head\">{} :-</div>\n",
+            escape(labels.bank_details)
+        ));
+        html.push_str(&format!("<div>{}</div>\n", bank.join("<br>")));
+    }
+    html.push_str("</td>\n<td class=\"sums\">\n");
+    sums(html, bill, labels);
+    html.push_str("</td>\n</tr></table>\n");
+}
+
+/// The figures: what the goods were worth, the tax rate-wise, the paisa the rounding moved, and
+/// what the buyer pays.
+fn sums(html: &mut String, bill: &Bill, labels: &Labels) {
+    html.push_str("<table class=\"totals\">\n");
+    if bill.discount > 0 {
+        html.push_str(&format!(
+            "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
+            escape(labels.gross),
+            escape(&money::format_paise(bill.gross))
+        ));
+        html.push_str(&format!(
+            "<tr><td>{}</td><td class=\"num\">-{}</td></tr>\n",
+            escape(labels.less_discount),
+            escape(&money::format_paise(bill.discount))
+        ));
+    }
+    html.push_str(&format!(
+        "<tr><td>{}</td><td class=\"num\">{}</td></tr>\n",
+        escape(labels.taxable_amount),
+        escape(&money::format_paise(bill.taxable))
+    ));
+    for row in &bill.tax_rows {
+        if bill.intra_state {
+            html.push_str(&format!(
+                "<tr><td>{} : {}%</td><td class=\"num\">{}</td></tr>\n",
+                escape(labels.cgst_amount),
+                escape(&money::rate_text(row.rate_bp / 2)),
+                escape(&money::format_paise(row.cgst))
+            ));
+            html.push_str(&format!(
+                "<tr><td>{} : {}%</td><td class=\"num\">{}</td></tr>\n",
+                escape(labels.sgst_amount),
+                escape(&money::rate_text(row.rate_bp / 2)),
+                escape(&money::format_paise(row.sgst))
+            ));
+        } else {
+            html.push_str(&format!(
+                "<tr><td>{} : {}%</td><td class=\"num\">{}</td></tr>\n",
+                escape(labels.igst_amount),
+                escape(&money::rate_text(row.rate_bp)),
+                escape(&money::format_paise(row.igst))
+            ));
+        }
+    }
+    if bill.round_off != 0 {
+        html.push_str(&format!(
+            "<tr><td>{}</td><td class=\"num\">{}{}</td></tr>\n",
+            escape(labels.round_off),
+            if bill.round_off > 0 { "+" } else { "-" },
+            escape(&money::format_paise(bill.round_off.abs()))
+        ));
+    }
+    html.push_str(&format!(
+        "<tr class=\"rule\"><td><strong>{}</strong></td><td class=\"num\"><strong>{}</strong></td></tr>\n",
+        escape(labels.grand_total),
+        escape(&money::format_paise(bill.total))
+    ));
+    html.push_str("</table>\n");
+}
+
+/// The foot of the sheet: the total in words, the narration, the terms numbered, and the line
+/// the shop signs.
+fn closing(html: &mut String, bill: &Bill, labels: &Labels) {
+    html.push_str(&format!(
+        "<div class=\"words\">{} : ({})</div>\n",
+        escape(labels.amount_in_words),
+        escape(&bill.in_words)
+    ));
+    if !bill.narration.trim().is_empty() {
+        html.push_str(&format!(
+            "<div class=\"note\">{} : {}</div>\n",
+            escape(labels.note),
+            escape(&bill.narration)
+        ));
+    }
+    if let Some(footer) = &bill.seller.footer {
+        html.push_str(&format!("<div class=\"footer\">{}</div>\n", escape(footer)));
+    }
+
+    html.push_str("<table class=\"terms\"><tr>\n<td class=\"tc\">\n");
+    let terms: Vec<&str> = bill
+        .seller
+        .terms
+        .as_deref()
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if !terms.is_empty() {
+        html.push_str(&format!(
+            "<div class=\"tc-head\">{}</div>\n<ol>\n",
+            escape(labels.terms)
+        ));
+        for term in terms {
+            html.push_str(&format!("<li>{}</li>\n", escape(term)));
+        }
+        html.push_str("</ol>\n");
+    }
+    html.push_str("</td>\n<td class=\"sign\">\n");
+    html.push_str(&format!(
+        "<div class=\"for\">{} : {}</div>\n<div class=\"prop\">{}</div>\n",
+        escape(labels.for_shop),
+        escape(&bill.seller.name),
+        escape(labels.proprietor)
+    ));
+    html.push_str("</td>\n</tr></table>\n");
 }
 
 /// What the bill was written in, when it was not rupees: the one line every paper carries.
@@ -933,6 +1295,38 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .words { margin-top: 3mm; font-style: italic; }
 .footer { margin-top: 6mm; border-top: 1px dashed #999; padding-top: 2mm; white-space: pre-line; }
 .notes { margin-top: 6mm; padding: 2mm 3mm; border: 1px solid #b06000; background: #fff8ec; font-size: 11px; }
+.letterhead { text-align: center; }
+.tagline { font-size: 11px; margin-top: 1mm; }
+.shop-addr { font-size: 11px; margin-top: 1mm; white-space: pre-line; }
+.shop-contact { font-size: 11px; margin-top: 1mm; }
+.titlebar { margin-top: 3mm; }
+.titlebar td { vertical-align: middle; }
+.doc-title { font-size: 15px; font-weight: 700; letter-spacing: .06em; text-align: center; }
+.copies { width: 62mm; font-size: 10px; }
+.copies div { white-space: nowrap; }
+.block { margin-top: 0; }
+.block td { padding: 1mm 2mm; }
+.block td.k { width: 24mm; color: #444; }
+.parties td { width: 50%; vertical-align: top; }
+.party-head { font-weight: 700; text-align: center; background: #f4f4f4; }
+.party-name { font-weight: 600; margin-top: 1mm; }
+.nums { font-size: 11px; margin-top: 1mm; }
+.items-foot { display: flex; justify-content: space-between; font-size: 11px; margin-top: 1mm; }
+.bottom { margin-top: 2mm; }
+.bottom td { vertical-align: top; }
+.bottom td.who { width: 52%; font-size: 11px; }
+.bottom td.sums { width: 48%; }
+.bank-head { font-weight: 700; margin-top: 2mm; }
+.totals { width: 100%; margin: 0; }
+.words { font-style: italic; margin-top: 3mm; }
+.note { margin-top: 1mm; font-size: 11px; }
+.terms { margin-top: 3mm; }
+.terms td.tc { width: 62%; vertical-align: top; font-size: 11px; }
+.terms td.sign { width: 38%; vertical-align: top; text-align: center; }
+.tc-head { font-weight: 700; }
+.terms ol { margin: 1mm 0 0; padding-left: 5mm; }
+.for { font-weight: 700; margin-top: 2mm; }
+.prop { margin-top: 14mm; font-size: 11px; }
 .notes-head { font-weight: 700; }
 .notes ul { margin: 1mm 0 0; padding-left: 5mm; }
 button {
@@ -984,8 +1378,202 @@ mod tests {
             fx: None,
             intra_state: true,
             notes: Vec::new(),
+            details: crate::bill_details::BillDetails::default(),
+            due: None,
+            total_quantity: 0,
         };
         assert_eq!(file_name(&bill), "SAL-0007-2026-04-01.html");
+        assert_eq!(
+            copy_file_name(&bill, Copy::Duplicate),
+            "SAL-0007-2026-04-01-duplicate.html",
+            "three copies, three files"
+        );
+    }
+
+    /// A bill with everything a tax invoice carries, so the sheet can be read for it.
+    fn a_full_bill() -> crate::bill::Bill {
+        use crate::bill::{Bill, Buyer, Seller};
+        Bill {
+            seller: Seller {
+                name: "Assent Steel".to_string(),
+                gstin: Some("27AABCCIS91GZR".to_string()),
+                state_code: Some("27".to_string()),
+                address: Some("15, Patel Mansion, Mumbai-400004".to_string()),
+                phone: Some("7874603008".to_string()),
+                email: Some("assentsteel8@gmail.com".to_string()),
+                footer: None,
+                tagline: Some("Stockiest of ferrous and non-ferrous steel".to_string()),
+                pan: None,
+                bank_name: Some("IBBI Bank".to_string()),
+                bank_account: Some("1577102000023302".to_string()),
+                bank_ifsc: Some("IBA00001577".to_string()),
+                bank_branch: Some("Vasai (East)".to_string()),
+                terms: Some(
+                    "Goods once sold will not be taken back.\nSubject to Mumbai jurisdiction."
+                        .to_string(),
+                ),
+            },
+            buyer: Buyer {
+                name: "Innovative Automation".to_string(),
+                gstin: Some("27AABCCIS91GZR".to_string()),
+                state_code: Some("27".to_string()),
+                registered: true,
+                address: Some("Shed 108, Bhoor Road, Pune 412205".to_string()),
+                ship_to: Some("Shed 183, Gut 194, Bhoor Road, Pune 412205".to_string()),
+                pan: None,
+            },
+            kind: VoucherType::Sale,
+            number: "134/2026-27".to_string(),
+            date: "2026-12-24".to_string(),
+            narration: "Steel tubes".to_string(),
+            lines: vec![crate::bill::BillLine {
+                description: "SWRF A105".to_string(),
+                hsn: Some("7307".to_string()),
+                unit: Some("PCS".to_string()),
+                quantity: Some(10_000),
+                rate: Some(11_500),
+                amount: 115_000,
+                gst_rate_bp: 1_800,
+            }],
+            itemised: true,
+            gross: 115_000,
+            discount: 0,
+            taxable: 115_000,
+            round_off: 0,
+            tax_rows: vec![crate::bill::TaxRow {
+                rate_bp: 1_800,
+                taxable: 115_000,
+                cgst: 10_350,
+                sgst: 10_350,
+                igst: 0,
+            }],
+            tax_total: 20_700,
+            total: 135_700,
+            in_words: "Rupees One Thousand Three Hundred Fifty Seven Only".to_string(),
+            fx: None,
+            intra_state: true,
+            notes: Vec::new(),
+            details: crate::bill_details::BillDetails {
+                po_no: Some("PO/26-27/782".to_string()),
+                po_date: Some("2026-12-04".to_string()),
+                challan_no: Some("134/2026-27".to_string()),
+                challan_date: Some("2026-12-24".to_string()),
+                transport: Some("ACPL Transport".to_string()),
+                lr_no: Some("LR-77".to_string()),
+                lr_date: Some("2026-12-25".to_string()),
+                vehicle: Some("MH-04-AB-1234".to_string()),
+                eway_bill: Some("2423 5662 3403".to_string()),
+                payment_days: Some(30),
+            },
+            due: Some("2027-01-23".to_string()),
+            total_quantity: 10_000,
+        }
+    }
+
+    #[test]
+    fn the_block_across_the_top_prints_every_field_the_voucher_does_not_hold() {
+        let html = to_html(&a_full_bill(), &Labels::english());
+        for expected in [
+            "P.O. No.",
+            "PO/26-27/782",
+            "P.O. Date",
+            "Challan No.",
+            "Transport Name",
+            "ACPL Transport",
+            "L.R. No.",
+            "LR-77",
+            "L.R. Date",
+            "Vehicle No.",
+            "MH-04-AB-1234",
+            "E-Way Bill No.",
+            "2423 5662 3403",
+            "Payment Term",
+            "30 Days",
+            "Due",
+            "2027-01-23",
+        ] {
+            assert!(html.contains(expected), "{expected} is not on the sheet");
+        }
+    }
+
+    #[test]
+    fn the_letterhead_terms_bank_and_signature_are_on_the_sheet() {
+        let html = to_html(&a_full_bill(), &Labels::english());
+        for expected in [
+            "Stockiest of ferrous and non-ferrous steel",
+            "IBBI Bank",
+            "1577102000023302",
+            "IBA00001577",
+            "Vasai (East)",
+            "Terms &amp; Conditions",
+            "<li>Goods once sold will not be taken back.</li>",
+            "<li>Subject to Mumbai jurisdiction.</li>",
+            "For : Assent Steel",
+            "Proprietor / Auth Sign.",
+            "Total Qty : 10.000",
+        ] {
+            assert!(html.contains(expected), "{expected} is not on the sheet");
+        }
+    }
+
+    #[test]
+    fn both_parties_print_their_address_and_their_pan() {
+        let html = to_html(&a_full_bill(), &Labels::english());
+        assert!(html.contains("(Buyer) Bill to Party"), "the buyer box");
+        assert!(html.contains("Ship to Party"), "the ship-to box");
+        assert!(
+            html.contains("Shed 183, Gut 194, Bhoor Road, Pune 412205"),
+            "the goods go where the ship-to says"
+        );
+        // The PAN is never typed: it is characters three to twelve of the GSTIN.
+        assert!(
+            html.contains("PAN No. : AABCCIS91G"),
+            "the PAN is read off the GSTIN"
+        );
+    }
+
+    #[test]
+    fn a_party_with_no_ship_to_ships_to_its_own_address() {
+        let mut bill = a_full_bill();
+        bill.buyer.ship_to = None;
+        let html = to_html(&bill, &Labels::english());
+        assert!(html.contains("Shed 108, Bhoor Road, Pune 412205"));
+    }
+
+    #[test]
+    fn a_bill_nobody_filled_in_prints_dashes_and_not_blanks() {
+        let mut bill = a_full_bill();
+        bill.details = crate::bill_details::BillDetails::default();
+        bill.due = None;
+        let html = to_html(&bill, &Labels::english());
+        assert!(html.contains("<td class=\"v\">-</td>"), "a dash, not a gap");
+        assert!(!html.contains("2027-01-23"), "no due date was given");
+    }
+
+    #[test]
+    fn the_copy_that_is_ticked_is_the_copy_asked_for() {
+        let bill = a_full_bill();
+        let labels = Labels::english();
+        let original = to_html_copy(&bill, &labels, Copy::Original);
+        let triplicate = to_html_copy(&bill, &labels, Copy::Triplicate);
+        assert_eq!(
+            original.matches("&#9746;").count(),
+            1,
+            "one box is ticked, never two"
+        );
+        assert_eq!(triplicate.matches("&#9746;").count(), 1);
+        assert!(
+            original.contains("&#9746; Original for Recipient"),
+            "the original is ticked on the original"
+        );
+        assert!(
+            triplicate.contains("&#9746; Triplicate for Supplier"),
+            "and the triplicate on the triplicate"
+        );
+        assert!(
+            to_html(&bill, &labels).contains("&#9746; Original for Recipient"),
+            "a plain print is the original"
+        );
     }
 
     #[test]

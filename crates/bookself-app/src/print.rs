@@ -12,7 +12,7 @@
 use crate::i18n::{Key, Lang};
 use bookself_core::appdirs;
 use bookself_core::bill::Bill;
-use bookself_core::bill_html::{self, Labels};
+use bookself_core::bill_html::{self, Copy, Labels};
 use bookself_core::document_html::{self, DocLabels, DocumentPaper};
 use std::path::{Path, PathBuf};
 
@@ -51,6 +51,45 @@ pub fn labels(lang: Lang) -> Labels<'static> {
         in_words: lang.t(Key::RowInWords),
         check_before_printing: lang.t(Key::MsgCheckBeforePrinting),
         print: lang.t(Key::ActionPrintBill),
+        copy_original: lang.t(Key::BillCopyOriginal),
+        copy_duplicate: lang.t(Key::BillCopyDuplicate),
+        copy_triplicate: lang.t(Key::BillCopyTriplicate),
+        mobile: lang.t(Key::BillMobile),
+        email: lang.t(Key::BillEmail),
+        po_no: lang.t(Key::BillPoNo),
+        po_date: lang.t(Key::BillPoDate),
+        challan_no: lang.t(Key::BillChallanNo),
+        challan_date: lang.t(Key::BillChallanDate),
+        transport: lang.t(Key::BillTransport),
+        lr_no: lang.t(Key::BillLrNo),
+        lr_date: lang.t(Key::BillLrDate),
+        vehicle: lang.t(Key::BillVehicle),
+        eway_bill: lang.t(Key::BillEway),
+        payment_term: lang.t(Key::BillPaymentTerm),
+        due: lang.t(Key::BillDue),
+        days: lang.t(Key::BillDays),
+        bill_to_party: lang.t(Key::BillBuyerBox),
+        ship_to_party: lang.t(Key::BillShipTo),
+        pan: lang.t(Key::BillPan),
+        sr: lang.t(Key::BillSr),
+        gst_rate: lang.t(Key::BillGstColumn),
+        per: lang.t(Key::BillPer),
+        eoe: lang.t(Key::BillEoe),
+        total_qty: lang.t(Key::BillTotalQty),
+        taxable_amount: lang.t(Key::BillTaxableAmount),
+        cgst_amount: lang.t(Key::BillCgstAmount),
+        sgst_amount: lang.t(Key::BillSgstAmount),
+        igst_amount: lang.t(Key::BillIgstAmount),
+        grand_total: lang.t(Key::BillGrandTotal),
+        bank_details: lang.t(Key::BillBankDetails),
+        account_no: lang.t(Key::BillAccountNo),
+        ifsc: lang.t(Key::BillIfsc),
+        branch: lang.t(Key::BillBranch),
+        amount_in_words: lang.t(Key::BillAmountInWords),
+        note: lang.t(Key::BillNote),
+        terms: lang.t(Key::BillTerms),
+        for_shop: lang.t(Key::BillForShop),
+        proprietor: lang.t(Key::BillProprietor),
     }
 }
 
@@ -97,6 +136,29 @@ pub fn documents_dir() -> PathBuf {
 /// corrected version of it, not a second copy beside the old one.
 pub fn write_bill(bill: &Bill, labels: &Labels) -> std::io::Result<PathBuf> {
     write_bill_to(&bills_dir(), bill, labels)
+}
+
+/// Write the A4 sheet as one particular copy of the bill.
+///
+/// A tax invoice goes out in three: the original for the buyer, the duplicate for the
+/// transporter, the triplicate for the shop's file. The figures are the voucher's either way;
+/// only the ticked box changes, and the file name carries the copy so the three do not
+/// overwrite each other in the folder.
+pub fn write_bill_copy(bill: &Bill, labels: &Labels, copy: Copy) -> std::io::Result<PathBuf> {
+    write_bill_copy_to(&bills_dir(), bill, labels, copy)
+}
+
+/// The same, into a folder the caller names.
+pub fn write_bill_copy_to(
+    dir: &Path,
+    bill: &Bill,
+    labels: &Labels,
+    copy: Copy,
+) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(bill_html::copy_file_name(bill, copy));
+    std::fs::write(&path, bill_html::to_html_copy(bill, labels, copy))?;
+    Ok(path)
 }
 
 /// The same, into a folder the caller names: the tests use it, and so would an export
@@ -203,10 +265,13 @@ pub fn write_document_text_to(
 pub fn open_in_browser(path: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "windows")]
     let mut command = {
-        // `start` reads its first quoted argument as the window title, so it is given an
-        // empty one on purpose.
-        let mut command = std::process::Command::new("cmd");
-        command.arg("/C").arg("start").arg("");
+        // No `cmd.exe` in between. Through `cmd /C start` the path went to a command
+        // interpreter, and a folder named `Ram & Sons` -- or one written in Devanagari, which
+        // the shop's own Windows may not read in its console code page -- could be split or
+        // mangled before the browser ever saw it. `rundll32` is handed the path as one
+        // argument and opens it with whatever the machine uses for `.html`.
+        let mut command = std::process::Command::new("rundll32.exe");
+        command.arg("url.dll,FileProtocolHandler");
         command
     };
     #[cfg(target_os = "macos")]
@@ -234,12 +299,22 @@ mod tests {
                 phone: Some("98290 12345".to_string()),
                 email: None,
                 footer: Some("Goods once sold will not be taken back.".to_string()),
+                tagline: None,
+                pan: None,
+                bank_name: None,
+                bank_account: None,
+                bank_ifsc: None,
+                bank_branch: None,
+                terms: None,
             },
             buyer: Buyer {
                 name: "Ram Traders".to_string(),
                 gstin: Some("08AAACR1234F1Z9".to_string()),
                 state_code: Some("08".to_string()),
                 registered: true,
+                address: None,
+                ship_to: None,
+                pan: None,
             },
             kind: VoucherType::Sale,
             number: "SAL-0001".to_string(),
@@ -258,6 +333,9 @@ mod tests {
             fx: None,
             intra_state: true,
             notes: vec!["this bill was never itemised".to_string()],
+            details: bookself_core::bill_details::BillDetails::default(),
+            due: None,
+            total_quantity: 0,
         }
     }
 
@@ -290,6 +368,45 @@ mod tests {
                 ("in_words", labels.in_words),
                 ("check_before_printing", labels.check_before_printing),
                 ("print", labels.print),
+                ("copy_original", labels.copy_original),
+                ("copy_duplicate", labels.copy_duplicate),
+                ("copy_triplicate", labels.copy_triplicate),
+                ("mobile", labels.mobile),
+                ("email", labels.email),
+                ("po_no", labels.po_no),
+                ("po_date", labels.po_date),
+                ("challan_no", labels.challan_no),
+                ("challan_date", labels.challan_date),
+                ("transport", labels.transport),
+                ("lr_no", labels.lr_no),
+                ("lr_date", labels.lr_date),
+                ("vehicle", labels.vehicle),
+                ("eway_bill", labels.eway_bill),
+                ("payment_term", labels.payment_term),
+                ("due", labels.due),
+                ("days", labels.days),
+                ("bill_to_party", labels.bill_to_party),
+                ("ship_to_party", labels.ship_to_party),
+                ("pan", labels.pan),
+                ("sr", labels.sr),
+                ("gst_rate", labels.gst_rate),
+                ("per", labels.per),
+                ("eoe", labels.eoe),
+                ("total_qty", labels.total_qty),
+                ("taxable_amount", labels.taxable_amount),
+                ("cgst_amount", labels.cgst_amount),
+                ("sgst_amount", labels.sgst_amount),
+                ("igst_amount", labels.igst_amount),
+                ("grand_total", labels.grand_total),
+                ("bank_details", labels.bank_details),
+                ("account_no", labels.account_no),
+                ("ifsc", labels.ifsc),
+                ("branch", labels.branch),
+                ("amount_in_words", labels.amount_in_words),
+                ("note", labels.note),
+                ("terms", labels.terms),
+                ("for_shop", labels.for_shop),
+                ("proprietor", labels.proprietor),
             ] {
                 assert!(!text.trim().is_empty(), "{name} is blank in {lang:?}");
             }
@@ -380,6 +497,13 @@ mod tests {
                 phone: None,
                 email: None,
                 footer: None,
+                tagline: None,
+                pan: None,
+                bank_name: None,
+                bank_account: None,
+                bank_ifsc: None,
+                bank_branch: None,
+                terms: None,
             },
             party: "Ram Traders".to_string(),
             kind: VoucherType::DeliveryChallan,
