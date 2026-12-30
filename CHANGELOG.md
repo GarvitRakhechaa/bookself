@@ -8,6 +8,23 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **A window a shop can use, finished (m104).** Four things a person at the counter sees, not
+  things the books hold, so no figure anywhere moved. The program's own name was drawn as a
+  *heading* and so was every screen's title directly under it -- two headings of the same size
+  stacked read as a mistake, so the name is a wordmark now and the only heading on a screen is
+  the screen's. The dashboard's six figures were wrapped to the window's width, which started the
+  second row in a different place on every monitor; they are a grid now, three to a row, each
+  card the same width. The line under the voucher form that says what happened is **green when
+  the voucher posted** and **red when the engine refused**, plain for a note that is neither (the
+  lines that came off a challan): a shopkeeper should not have to read a sentence to the end to
+  know whether his bill was saved, and green and red are the dashboard's own two colours, so the
+  window has one pair of meanings. And the type can be made bigger or smaller -- **`Ctrl +`,
+  `Ctrl -`, `Ctrl 0`** -- three chords on the key map like every other, so all three are on the F1
+  list and the map test holds them. The size is remembered in the books file (`app_meta`, key
+  `zoom`), not on the machine, so a shop that moves its books takes its type size with it; **no
+  schema change**. Steps of 10 percent between 75 and 200, stepped in whole percent, because
+  adding a tenth ten times arrives at 1.9999 and the top of the range then looks unreachable.
+
 - **Charges inside the taxable value, and a TCS that is not GST (m103).** A bill can carry
   transport, packing & forwarding and testing charges. They go in **before** the tax, because they
   are part of the value of the supply: 1,27,145.00 of goods plus 1,271.45 of charges is

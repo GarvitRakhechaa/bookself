@@ -3,8 +3,8 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-30 · **tag:** `v0.11.0` · **schema:** v16 · **tests:** 669 with the
-window and 658 without (`cargo test` decides: app 97, core unit 126, integration 424, diagnostics 1,
+**Last updated:** 2026-12-30 · **tag:** `v0.11.0` · **schema:** v16 · **tests:** 670 with the
+window and 659 without (`cargo test` decides: app 98, core unit 126, integration 424, diagnostics 1,
 i18n 9, window 11, and 1 doc test; the window's eleven only build with `gui` / `kittest` on, which
 is the 11 between the two figures)
 
@@ -459,7 +459,7 @@ this order, because the paper cannot print what the engine does not hold.
       legs, so the screen never computes what the books do not hold. Schema **v16**; the sample
       bill -- 1,27,145 + 1,271.45 -- is a test, to the paisa.
 
-## Stage L - a window a shop can use (3 / 4)
+## Stage L - a window a shop can use (4 / 4)
 
 - [x] **m100** -- the window fits the screen it opens on. Points are not pixels: a 1366x768
       laptop at 125% gives about 1093x614 points, less than the 720 the window asked for, so the
@@ -477,9 +477,17 @@ this order, because the paper cannot print what the engine does not hold.
 - [x] **m102** -- a window that opens whole on one screen: centred on the primary monitor, cut to
       92% of it, and put back in the middle when the cut was needed (resizing keeps the top-left
       corner, which is how the window used to end up over the seam). Two tests on the arithmetic.
-- [ ] **m104** -- the rest of the polish pass: the outcome line beside each save button coloured
-      by what it says (a refusal read as easily as a success), and the same field order and
-      button place on every form.
+- [x] **m104** -- the rest of the polish pass. The program's name stopped being a heading, so
+      the screen's own title is the only heading on a screen; the dashboard's figures became a
+      three-to-a-row grid of equal cards instead of six boxes wrapped to the window's width; the
+      line under the voucher form is green when the voucher posted and red when the engine
+      refused, plain when it is a note rather than either (the dashboard's own two colours, so
+      the window has one pair of meanings); and the type can be made bigger, smaller or back to
+      normal with `Ctrl +`, `Ctrl -`, `Ctrl 0` -- three chords on the key map, so all three are
+      on the F1 list. The size is kept in `app_meta` under `zoom`, in the books file rather than
+      on the machine, stepped in whole percent between 75 and 200 and clamped there; **no schema
+      change**, and one new test on the step arithmetic. The theme (light/dark) is **m105**, kept
+      apart on purpose: polish and theme in one patch is two things to blame for one bug.
 
 ## How this file gets updated
 
