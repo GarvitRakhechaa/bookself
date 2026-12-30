@@ -8,16 +8,13 @@
 //! Nothing here writes: the list is a reading of the books, never a repair.
 
 use crate::drill::Target;
+use crate::gui::{bad_colour, ok_colour};
 use crate::i18n::{Key, Lang};
 use bookself_core::integrity::{self, Exception, Fault, Findings};
 use bookself_core::models::Company;
 use bookself_core::money;
 use eframe::egui;
 use rusqlite::Connection;
-
-/// Green when the books are happy, red when they are not -- the window's own two colours.
-const GREEN: egui::Color32 = egui::Color32::from_rgb(24, 116, 60);
-const RED: egui::Color32 = egui::Color32::from_rgb(176, 42, 24);
 
 pub struct ExceptionsView {
     /// The last run, kept between frames: the doctor is cheap but not free.
@@ -85,8 +82,16 @@ impl ExceptionsView {
         }
 
         let mut target = None;
+        // Green when the books are happy, red when they are not, in the shade the window is
+        // actually drawn in: the doctor's own two words have to be readable on both themes
+        // (m105).
+        let dark = ui.visuals().dark_mode;
         if let Some(findings) = self.findings.as_ref() {
-            let colour = if findings.ok() { GREEN } else { RED };
+            let colour = if findings.ok() {
+                ok_colour(dark)
+            } else {
+                bad_colour(dark)
+            };
             ui.colored_label(
                 colour,
                 lang.doctor_summary(findings.failed(), findings.checks.len()),
@@ -99,7 +104,11 @@ impl ExceptionsView {
             for check in &findings.checks {
                 ui.horizontal(|ui| {
                     ui.colored_label(
-                        if check.ok { GREEN } else { RED },
+                        if check.ok {
+                            ok_colour(dark)
+                        } else {
+                            bad_colour(dark)
+                        },
                         if check.ok {
                             lang.t(Key::MsgCheckOk)
                         } else {

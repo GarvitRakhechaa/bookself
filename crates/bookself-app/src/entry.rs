@@ -702,7 +702,10 @@ impl Entry {
                 ui.label(lang.t(Key::MsgQuoteWaiting));
             }
             Preview::Refused(message) => {
-                ui.colored_label(egui::Color32::from_rgb(176, 42, 24), message.as_str());
+                // The engine refused the voucher before it was posted, so this is the same red
+                // the outcome line uses -- in the shade the window is drawn in (m105).
+                let dark = ui.visuals().dark_mode;
+                ui.colored_label(crate::gui::bad_colour(dark), message.as_str());
             }
             Preview::Goods(quote) => {
                 summary(ui, quote, lang);
@@ -734,9 +737,10 @@ impl Entry {
             // Green when the voucher posted, red when the engine refused, plain when it is
             // neither. The two colours are the ones the dashboard already uses for "the books
             // are happy" and "they are not", so the window has one pair of meanings (m104).
+            let dark = ui.visuals().dark_mode;
             match self.outcome_ok {
-                Some(true) => ui.colored_label(crate::gui::GREEN, outcome),
-                Some(false) => ui.colored_label(crate::gui::RED, outcome),
+                Some(true) => ui.colored_label(crate::gui::ok_colour(dark), outcome),
+                Some(false) => ui.colored_label(crate::gui::bad_colour(dark), outcome),
                 None => ui.label(outcome),
             };
         }
@@ -1631,10 +1635,11 @@ fn draw_legs(ui: &mut egui::Ui, id: &str, rows: &[(String, Side, i64)], lang: La
         lang.t(Key::SideCredit),
         money::format_amount(credit)
     );
+    let dark = ui.visuals().dark_mode;
     let colour = if debit == credit {
-        egui::Color32::from_rgb(24, 116, 60)
+        crate::gui::ok_colour(dark)
     } else {
-        egui::Color32::from_rgb(176, 42, 24)
+        crate::gui::bad_colour(dark)
     };
     ui.colored_label(colour, verdict);
 }

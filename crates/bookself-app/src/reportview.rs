@@ -797,10 +797,8 @@ fn voucher_list_grid(
                 ui.weak(row.narration.as_str());
                 ui.monospace(money::format_amount(row.amount));
                 if row.cancelled {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(176, 42, 24),
-                        lang.t(Key::BadgeCancelled),
-                    );
+                    let dark = ui.visuals().dark_mode;
+                    ui.colored_label(crate::gui::bad_colour(dark), lang.t(Key::BadgeCancelled));
                 } else {
                     ui.label("");
                 }
@@ -1552,10 +1550,11 @@ fn total(ui: &mut egui::Ui, label: &str, amount: i64) {
 }
 
 fn verdict(ui: &mut egui::Ui, fine: bool, text: String) {
+    let dark = ui.visuals().dark_mode;
     let colour = if fine {
-        egui::Color32::from_rgb(24, 116, 60)
+        crate::gui::ok_colour(dark)
     } else {
-        egui::Color32::from_rgb(176, 42, 24)
+        crate::gui::bad_colour(dark)
     };
     ui.colored_label(colour, text);
 }

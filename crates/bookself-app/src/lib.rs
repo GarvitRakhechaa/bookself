@@ -31,6 +31,9 @@ pub mod drill;
 pub mod fonts;
 pub mod i18n;
 pub mod preview;
+/// Light, dark, or whatever this PC is set to -- one setting, kept with the books. Kept away
+/// from egui so the choice and its words can be tested without a window.
+pub mod theme;
 
 /// The egui window, behind the `gui` feature so the default build stays small and the
 /// engine tests never compile egui.

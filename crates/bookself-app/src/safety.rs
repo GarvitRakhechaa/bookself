@@ -150,10 +150,11 @@ impl Safety {
             }
         });
         if let Some(report) = self.checks.as_ref() {
+            let dark = ui.visuals().dark_mode;
             let colour = if report.ok() {
-                egui::Color32::from_rgb(24, 116, 60)
+                crate::gui::ok_colour(dark)
             } else {
-                egui::Color32::from_rgb(176, 42, 24)
+                crate::gui::bad_colour(dark)
             };
             ui.colored_label(colour, report.summary());
             for failed in report.failures() {

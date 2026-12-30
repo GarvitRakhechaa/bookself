@@ -28,6 +28,7 @@ use crate::returns::Returns;
 use crate::safety::{self, Safety};
 use crate::settings::Settings;
 use crate::shop::Shop;
+use crate::theme::Theme;
 use crate::vouchers::Vouchers;
 use crate::wizard::Wizard;
 use bookself_core::models::{Company, Group, Ledger, VoucherType};
@@ -166,6 +167,9 @@ struct NavBar {
 /// Where the chosen language is remembered, beside the window size.
 const LANG_KEY: &str = "lang";
 
+/// Where the window's light/dark choice is remembered (m105), beside the language.
+const THEME_KEY: &str = "theme";
+
 /// Where the window's type size is remembered (m104), beside the language and the size of the
 /// window itself. A shop that moves its books to another machine takes its type size with it,
 /// which is what remembering it in the books file buys over remembering it on the machine.
@@ -185,6 +189,8 @@ const ZOOM_STEP: f32 = 10.0;
 
 pub struct Books {
     lang: Lang,
+    /// Light, dark, or whatever this PC is set to (m105), kept with the books.
+    theme: Theme,
     /// The Devanagari font the window borrowed from the machine, if it found one.
     font: Option<PathBuf>,
     conn: Option<Connection>,
@@ -253,6 +259,7 @@ impl Books {
         let lang = Lang::default();
         let mut books = Self {
             lang,
+            theme: Theme::System,
             font,
             conn: None,
             path,
@@ -306,6 +313,7 @@ impl Books {
                     books.window.wanted = stored_window(conn);
                 }
                 books.load_language();
+                books.load_theme();
                 books.reload();
             }
             Err(error) => books.status = error.to_string(),
@@ -765,6 +773,33 @@ impl Books {
         }
     }
 
+    /// The theme saved with these books, if the file says one this build knows.
+    fn load_theme(&mut self) {
+        let Some(conn) = self.conn.as_ref() else {
+            return;
+        };
+        let saved = db::meta_get(conn, THEME_KEY).ok().flatten();
+        if let Some(theme) = saved.as_deref().and_then(Theme::from_code) {
+            self.theme = theme;
+        }
+    }
+
+    /// Take the theme the Settings screen reports, keep it, and put it on.
+    ///
+    /// The window is repainted from `self.theme` at the top of every frame, so this only has to
+    /// put the choice where the frame will read it -- and write it down, so the next morning
+    /// opens in the same colour. A write that fails is not worth a red line: the window has
+    /// already changed, and the shop can see that it did.
+    fn set_theme(&mut self, theme: Theme) {
+        if self.theme == theme {
+            return;
+        }
+        self.theme = theme;
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = db::meta_set(conn, THEME_KEY, theme.code());
+        }
+    }
+
     /// The type size saved with these books, clamped to what the layout can take.
     fn stored_zoom(&self) -> f32 {
         self.conn
@@ -1097,6 +1132,9 @@ impl Books {
     /// doctor is worried about. Both were computed by `reload`.
     fn dashboard(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
+        // The theme the window is actually drawn in, read once: the two figures below are the
+        // ones a shop looks at first, and they have to stand out in either colour (m105).
+        let dark = ui.visuals().dark_mode;
         ui.heading(lang.t(Key::NavDashboard));
         ui.add_space(4.0);
 
@@ -1158,7 +1196,7 @@ impl Books {
                 ui.add_space(6.0);
                 if snapshot.trial_balance_ok {
                     ui.colored_label(
-                        GREEN,
+                        ok_colour(dark),
                         format!(
                             "{} {}",
                             lang.t(Key::ReportTrialBalance),
@@ -1167,7 +1205,7 @@ impl Books {
                     );
                 } else {
                     ui.colored_label(
-                        RED,
+                        bad_colour(dark),
                         format!(
                             "{} {} ({} / {})",
                             lang.t(Key::ReportTrialBalance),
@@ -1188,7 +1226,11 @@ impl Books {
         ui.heading(lang.t(Key::HeadingExceptions));
         match self.exceptions.as_ref() {
             Some(report) => {
-                let colour = if report.ok() { GREEN } else { RED };
+                let colour = if report.ok() {
+                    ok_colour(dark)
+                } else {
+                    bad_colour(dark)
+                };
                 ui.colored_label(colour, report.summary());
                 for failed in report.failures() {
                     ui.label(format!("{}: {}", failed.name, failed.detail));
@@ -1274,6 +1316,15 @@ impl Books {
 
 impl eframe::App for Books {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // The theme (m105) goes on before anything is drawn, so the login screen and the very
+        // first frame are already in the right colour. egui compares the choice itself, so a
+        // frame in which nothing changed costs nothing, and a press on the Settings screen
+        // changes the window on the frame it was pressed rather than at the next start.
+        ctx.set_theme(match self.theme.dark() {
+            Some(true) => egui::ThemePreference::Dark,
+            Some(false) => egui::ThemePreference::Light,
+            None => egui::ThemePreference::System,
+        });
         self.shortcuts(ctx);
         // Nobody has said who they are: the file will not draw until somebody does. A shop
         // with one hand at the counter still gets one name in the log, and a shop with three
@@ -1510,18 +1561,22 @@ impl eframe::App for Books {
                     // A form, not a table: it can be taller than a laptop screen, so the panel
                     // scrolls for it. Screens that scroll their own table are left alone --
                     // two scroll areas on one screen steal the wheel from each other.
-                    let chosen = egui::ScrollArea::vertical()
+                    let changes = egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             self.settings.ui(
                                 ui,
                                 self.lang,
+                                self.theme,
                                 self.path.as_path(),
                                 self.font.as_deref(),
                             )
                         })
                         .inner;
-                    if let Some(lang) = chosen {
+                    if let Some(theme) = changes.theme {
+                        self.set_theme(theme);
+                    }
+                    if let Some(lang) = changes.lang {
                         self.set_language(lang);
                     }
                 }
@@ -1607,8 +1662,32 @@ impl eframe::App for Books {
 
 /// Every figure on the dashboard is drawn in one of these two colours: green when the
 /// books are happy, red when they are not.
-pub(crate) const GREEN: egui::Color32 = egui::Color32::from_rgb(24, 116, 60);
-pub(crate) const RED: egui::Color32 = egui::Color32::from_rgb(176, 42, 24);
+const GREEN: egui::Color32 = egui::Color32::from_rgb(24, 116, 60);
+const RED: egui::Color32 = egui::Color32::from_rgb(176, 42, 24);
+
+/// The same two meanings for a dark window: lighter, because the two above read as near-black
+/// against a dark background, and a warning nobody can read is not a warning (m105).
+const DARK_GREEN: egui::Color32 = egui::Color32::from_rgb(104, 210, 148);
+const DARK_RED: egui::Color32 = egui::Color32::from_rgb(255, 124, 104);
+
+/// The green a shop reads as "the books are happy", in the shade that stands out on the theme in
+/// front of it. Callers pass `ui.visuals().dark_mode`, which is the theme actually drawn.
+pub(crate) fn ok_colour(dark: bool) -> egui::Color32 {
+    if dark {
+        DARK_GREEN
+    } else {
+        GREEN
+    }
+}
+
+/// The red it reads as "they are not", in the same two shades.
+pub(crate) fn bad_colour(dark: bool) -> egui::Color32 {
+    if dark {
+        DARK_RED
+    } else {
+        RED
+    }
+}
 
 /// The type size one press of a zoom chord asks for, clamped to what the layout can take.
 ///
@@ -2151,6 +2230,17 @@ mod tests {
         // What matters: the window now fits inside the screen with room for the taskbar.
         assert!(fitted.x <= monitor.x && fitted.y <= monitor.y);
         assert!(fitted.x >= MIN_WIDTH && fitted.y >= MIN_HEIGHT);
+    }
+
+    #[test]
+    fn a_verdict_is_the_same_meaning_in_a_different_shade_on_a_dark_window() {
+        // The light theme's green and red are close to black; on a dark window they have to be
+        // the lighter pair, or the figure a shop looks at first is the one it cannot read.
+        assert_ne!(ok_colour(false), ok_colour(true));
+        assert_ne!(bad_colour(false), bad_colour(true));
+        // And the two meanings never share a colour on either theme.
+        assert_ne!(ok_colour(false), bad_colour(false));
+        assert_ne!(ok_colour(true), bad_colour(true));
     }
 
     #[test]

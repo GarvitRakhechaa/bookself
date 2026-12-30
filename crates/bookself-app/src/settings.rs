@@ -8,9 +8,20 @@
 
 use crate::diagnostics;
 use crate::i18n::{Key, Lang};
+use crate::theme::Theme;
 use bookself_core::appdirs;
 use eframe::egui;
 use std::path::Path;
+
+/// What the screen asks the window to change.
+///
+/// The screen owns neither of these: the language needs the Devanagari font and the theme needs
+/// the window itself, so the screen reports the press and the caller keeps the choice.
+#[derive(Default)]
+pub struct Changes {
+    pub lang: Option<Lang>,
+    pub theme: Option<Theme>,
+}
 
 pub struct Settings {
     loaded: bool,
@@ -29,15 +40,17 @@ impl Settings {
         }
     }
 
-    /// Draw the screen. Returns the language the person just picked, if any: the caller
-    /// owns the language (and the font it needs), so the screen only reports the choice.
+    /// Draw the screen. Returns what the person just picked, if anything: the caller owns both
+    /// the language (and the font it needs) and the theme (and the window it repaints), so the
+    /// screen only reports the press.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         lang: Lang,
+        theme: Theme,
         books_path: &Path,
         font: Option<&Path>,
-    ) -> Option<Lang> {
+    ) -> Changes {
         if !self.loaded {
             self.refresh();
         }
@@ -50,6 +63,7 @@ impl Settings {
         let mut open: Option<std::path::PathBuf> = None;
         let mut note = false;
         let mut chosen: Option<Lang> = None;
+        let mut picked_theme: Option<Theme> = None;
 
         ui.heading(lang.t(Key::HeadingSettings));
         ui.add_space(6.0);
@@ -82,6 +96,20 @@ impl Settings {
                     Some(_) => lang.t(Key::MsgLanguageNote),
                     None => lang.t(Key::MsgLanguageNeedsFont),
                 });
+                ui.end_row();
+
+                ui.strong(lang.t(Key::FieldTheme));
+                ui.horizontal(|ui| {
+                    for option in Theme::ALL {
+                        if ui
+                            .selectable_label(option == theme, lang.t(option.label()))
+                            .clicked()
+                        {
+                            picked_theme = Some(option);
+                        }
+                    }
+                });
+                ui.label(lang.t(Key::MsgThemeNote));
                 ui.end_row();
 
                 ui.strong(lang.t(Key::FieldHindiFont));
@@ -155,7 +183,10 @@ impl Settings {
             ui.add_space(6.0);
             ui.label(outcome);
         }
-        chosen
+        Changes {
+            lang: chosen,
+            theme: picked_theme,
+        }
     }
 
     fn refresh(&mut self) {

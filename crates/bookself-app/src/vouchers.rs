@@ -243,8 +243,9 @@ impl Vouchers {
                                 ui.label(short(&row.narration));
                                 ui.monospace(money::format_amount(row.total));
                                 if row.is_cancelled() {
+                                    let dark = ui.visuals().dark_mode;
                                     ui.colored_label(
-                                        egui::Color32::from_rgb(176, 42, 24),
+                                        crate::gui::bad_colour(dark),
                                         lang.t(Key::BadgeCancelled),
                                     );
                                 } else {
@@ -285,8 +286,9 @@ impl Vouchers {
                 ui.label(lang.t(Key::MsgNoVoucherSelected));
             }
             Some(chosen) if chosen.cancelled => {
+                let dark = ui.visuals().dark_mode;
                 ui.colored_label(
-                    egui::Color32::from_rgb(176, 42, 24),
+                    crate::gui::bad_colour(dark),
                     format!(
                         "{} {}: {}",
                         lang.t(Key::BadgeCancelled),

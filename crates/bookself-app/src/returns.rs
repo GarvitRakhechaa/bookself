@@ -119,7 +119,8 @@ impl Returns {
             .map(str::trim)
             .is_some_and(|value| !value.is_empty());
         if !has_gstin {
-            ui.colored_label(colour_bad(), lang.t(Key::MsgNoGstin));
+            let dark = ui.visuals().dark_mode;
+            ui.colored_label(crate::gui::bad_colour(dark), lang.t(Key::MsgNoGstin));
         }
 
         if let Some(numbers) = self.numbers.clone() {
@@ -322,15 +323,11 @@ fn numbers_table(ui: &mut egui::Ui, numbers: &Numbers, lang: Lang) {
             ui.end_row();
         });
     ui.add_space(4.0);
-    ui.colored_label(colour_good(), lang.t(Key::MsgReturnNothingSent));
-}
-
-fn colour_good() -> egui::Color32 {
-    egui::Color32::from_rgb(24, 116, 60)
-}
-
-fn colour_bad() -> egui::Color32 {
-    egui::Color32::from_rgb(176, 42, 24)
+    let dark = ui.visuals().dark_mode;
+    ui.colored_label(
+        crate::gui::ok_colour(dark),
+        lang.t(Key::MsgReturnNothingSent),
+    );
 }
 
 #[cfg(test)]
