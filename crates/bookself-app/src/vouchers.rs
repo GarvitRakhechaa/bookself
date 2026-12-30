@@ -815,6 +815,7 @@ pub(crate) fn type_label(kind: VoucherType, lang: Lang) -> &'static str {
         VoucherType::PurchaseOrder => lang.t(Key::NavPurchaseOrder),
         VoucherType::SalesOrder => lang.t(Key::NavSalesOrder),
         VoucherType::DeliveryChallan => lang.t(Key::NavDeliveryChallan),
+        VoucherType::StockJournal => lang.t(Key::NavStockJournal),
     }
 }
 

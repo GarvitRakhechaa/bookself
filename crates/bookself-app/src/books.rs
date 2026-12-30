@@ -177,6 +177,8 @@ mod tests {
             address: None,
             ship_to: None,
             pan: None,
+            credit_limit: 0,
+            interest_rate: 0,
         };
 
         assert!(is_cash_or_bank(&to_ledger(cash, false)));

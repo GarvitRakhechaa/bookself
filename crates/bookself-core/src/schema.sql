@@ -47,6 +47,11 @@ CREATE TABLE IF NOT EXISTS ledger (
     ship_to         TEXT,                             -- where the goods go, when it is elsewhere
     pan             TEXT,
     created_at      TEXT    NOT NULL,
+    -- A party's credit terms (m113). A limit is a warning the bill screen shows and the
+    -- interest is what the shop charges when it charges it: neither changes a single figure in
+    -- the books by being filled in.
+    credit_limit  INTEGER NOT NULL DEFAULT 0,          -- paise; 0 = no limit set
+    interest_rate INTEGER NOT NULL DEFAULT 0,          -- basis points a year; 1800 = 18%
     UNIQUE (company_id, name)
 );
 
@@ -72,9 +77,11 @@ CREATE TABLE IF NOT EXISTS voucher (
     company_id   INTEGER NOT NULL REFERENCES company(id) ON DELETE CASCADE,
     -- The eight money vouchers, then the three documents (docs/order-scope.md, decision 1).
     -- A money voucher posts ledger legs that balance; a document posts none.
+    -- The stock journal is the fourth kind that posts no legs: goods move, money does not
+    -- (schema v17, m113).
     voucher_type TEXT    NOT NULL CHECK (voucher_type IN (
                      'sale','purchase','payment','receipt','contra','journal','credit_note','debit_note',
-                     'purchase_order','sales_order','delivery_challan')),
+                     'purchase_order','sales_order','delivery_challan','stock_journal')),
     number       TEXT    NOT NULL,
     date         TEXT    NOT NULL,                    -- ISO date
     narration    TEXT    NOT NULL DEFAULT '',

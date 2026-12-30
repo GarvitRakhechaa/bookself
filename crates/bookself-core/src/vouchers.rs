@@ -49,6 +49,10 @@ pub struct FileEntry {
 /// The quantity is **positive** and unsigned on purpose: the voucher type says which way the
 /// goods went (a sale out, a purchase in, a credit note back), exactly as it does on the entry
 /// form. A signed file would be two ways of saying the same thing, and one of them wrong.
+///
+/// The one exception is the **stock journal** (m113): its lines are their own directions, so the
+/// file keeps the sign it was posted with. Reading it back unsigned would flip every outward
+/// line inward and leave the shelf twice as full as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileItem {
     pub item: String,
@@ -148,8 +152,13 @@ impl Vouchers {
                 .iter()
                 .map(|line| FileItem {
                     item: line.item_name.clone(),
-                    // The stock book stores the direction in the sign; the file does not.
-                    quantity: line.quantity.abs(),
+                    // The stock book stores the direction in the sign; the file does not -- except
+                    // on a stock journal, whose lines are their own directions and stay signed.
+                    quantity: if posted.voucher_type.moves_stock_only() {
+                        line.quantity
+                    } else {
+                        line.quantity.abs()
+                    },
                     rate: line.rate,
                     amount: line.amount,
                 })
@@ -281,7 +290,9 @@ impl Vouchers {
                         posted.number
                     )));
                 }
-                if line.quantity <= 0 {
+                // Zero is never a movement. A negative one is only a stock journal's, where the
+                // sign is the line's own direction (m113).
+                if line.quantity == 0 || (!kind.moves_stock_only() && line.quantity < 0) {
                     return Err(BookselfError::validation(format!(
                         "{} {} has a line of {:?} with no quantity; the voucher type says which \
                          way the goods went",
@@ -412,7 +423,7 @@ pub fn import(conn: &Connection, company: &Company, document: &Vouchers) -> Resu
 
         let mut item_lines = Vec::with_capacity(file.items.len());
         for line in &file.items {
-            let worth = items::value_of(line.quantity, line.rate);
+            let worth = items::value_of(line.quantity.abs(), line.rate);
             if worth != line.amount {
                 return Err(BookselfError::validation(format!(
                     "{} {}: the line for {:?} says {} but its quantity and rate make {}. The \

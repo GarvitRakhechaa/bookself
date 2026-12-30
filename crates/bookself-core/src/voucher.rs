@@ -627,7 +627,9 @@ fn insert_rows(
 
     // A document carries goods and no money, so the double-entry rules do not apply to it and
     // the rest of them do not either: no legs, no discount, no round-off, and never no goods.
-    if kind.is_document() {
+    // The stock journal is the same shape for the same reason -- goods move and no rupee does
+    // -- so it takes the same door (m113).
+    if !kind.posts_ledger() {
         if !lines.is_empty() {
             return Err(BookselfError::validation(format!(
                 "a {} carries goods, not ledger lines; it posts no money",
@@ -642,8 +644,7 @@ fn insert_rows(
         }
         if item_lines.is_empty() {
             return Err(BookselfError::validation(format!(
-                "a {} needs at least one item line; a document with no goods on it is not a \
-                 document",
+                "a {} needs at least one item line; a voucher with no goods on it moves nothing",
                 kind.as_str().replace('_', " ")
             )));
         }
@@ -1965,6 +1966,58 @@ pub fn document(
     Ok(Posted { voucher, notes })
 }
 
+/// Fields for a stock journal: a date, what it was for, and a number if the shop is bringing
+/// one back from a file.
+#[derive(Debug, Clone)]
+pub struct StockJournalInput<'a> {
+    pub date: Option<&'a str>,
+    pub narration: &'a str,
+    pub number: Option<&'a str>,
+}
+
+/// Post a stock journal: goods move and no money does.
+///
+/// The lines are **signed** -- positive brings goods in, negative takes them out -- and each one
+/// is valued at the shelf's own moving average rather than at a rate typed on the form: a bag
+/// that broke was worth what the books already said it was worth (m113).
+///
+/// It posts **no ledger leg at all**, which is the whole point: the trial balance, the profit &
+/// loss, the GST returns and the ledgers never see it, because there is nothing to post. The
+/// stock book and the item ledger do see it, and cancelling it puts the goods back exactly as
+/// cancelling a sale does. A short shelf warns and the journal still posts: writing off the last
+/// bag is precisely the moment the books should say the shelf was short.
+pub fn stock_journal(
+    conn: &Connection,
+    company: &Company,
+    input: &StockJournalInput<'_>,
+    lines: &[stock::SignedLine<'_>],
+) -> Result<Posted> {
+    if lines.is_empty() {
+        return Err(BookselfError::validation(
+            "a stock journal needs at least one line: goods that did not move are not a journal",
+        ));
+    }
+    let items = stock::prepare_signed(conn, company, lines)?;
+    let voucher = insert(
+        conn,
+        company,
+        VoucherType::StockJournal,
+        input.date,
+        input.narration,
+        input.number,
+        &[],
+        &items.rows,
+        Adjust::NONE,
+        None,
+        Fx::NONE,
+    )?;
+    // Read after the rows are in, so the note is about the shelf the journal leaves behind --
+    // including the journal's own line, which is the one that can make it short. A sale warns
+    // before it posts because its goods are leaving anyway; a write-off is the movement itself.
+    let notes = stock::shortfalls(conn, &items.rows)?;
+    Ok(Posted { voucher, notes })
+}
+
 /// Bill a delivery challan: the bill that billed it is named on the challan.
 ///
 /// From that moment the **bill** is the document that moves the goods and the challan is a
@@ -2491,7 +2544,22 @@ pub fn replay(
             amount: line.amount,
         });
     }
-    let items = stock::prepare(conn, company, item_lines, flow_for(kind))?;
+    // A stock journal's lines each carry their own sign, and the file keeps it: what stood on
+    // the shelf is what stands there again, so the file's rate is the line's rate and nothing is
+    // re-valued at today's average on the way back in (m113).
+    let items = if kind.moves_stock_only() {
+        let signed: Vec<stock::SignedLine<'_>> = item_lines
+            .iter()
+            .map(|line| stock::SignedLine {
+                item: line.item,
+                quantity: line.quantity,
+                rate: Some(line.rate),
+            })
+            .collect();
+        stock::prepare_signed(conn, company, &signed)?
+    } else {
+        stock::prepare(conn, company, item_lines, flow_for(kind))?
+    };
 
     // Only a document is addressed to somebody; on a money voucher the party is one of its
     // legs, and the column stays empty.

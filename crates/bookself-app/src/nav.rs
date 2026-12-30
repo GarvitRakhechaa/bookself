@@ -114,6 +114,9 @@ pub(crate) const BAR: [Group; 8] = [
             Item::Kind(Kind::Payment),
             Item::Kind(Kind::Contra),
             Item::Kind(Kind::Journal),
+            // The ninth entry form: goods move and no money does. It is a row in this menu, not
+            // a button on the bar -- the bar is eight, and stays eight (m113).
+            Item::Kind(Kind::StockJournal),
         ],
     },
     Group {
@@ -228,13 +231,15 @@ mod tests {
     /// Eight buttons, and no menu so long that it needs a scroll of its own.
     ///
     /// The whole change is about fitting a 1366-wide window; a menu taller than the screen
-    /// would be the same problem standing up.
+    /// would be the same problem standing up. The entry menu holds nine rows since m113 (the
+    /// eight money vouchers and the stock journal, which posts no money but is entered like a
+    /// voucher), so nine is the ceiling -- a tenth would have to be a screen of its own.
     #[test]
     fn the_bar_is_eight_buttons_and_no_menu_is_a_wall() {
         assert_eq!(BAR.len(), 8);
         for group in BAR.iter() {
             assert!(
-                group.items.len() <= 8,
+                group.items.len() <= 9,
                 "a menu with {} rows is a screen, not a menu",
                 group.items.len()
             );

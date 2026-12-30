@@ -9,7 +9,8 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 
 const LEDGER_SELECT: &str = "
 SELECT l.id, l.company_id, l.name, l.group_id, g.name AS group_name, g.nature,
-       l.opening_balance, l.gstin, l.state_code, l.is_bank, l.address, l.ship_to, l.pan
+       l.opening_balance, l.gstin, l.state_code, l.is_bank, l.address, l.ship_to, l.pan,
+       l.credit_limit, l.interest_rate
 FROM ledger l
 JOIN account_group g ON g.id = l.group_id
 ";
@@ -29,6 +30,8 @@ fn map_ledger(row: &Row<'_>) -> rusqlite::Result<Ledger> {
         address: row.get("address")?,
         ship_to: row.get("ship_to")?,
         pan: row.get("pan")?,
+        credit_limit: row.get("credit_limit")?,
+        interest_rate: row.get("interest_rate")?,
     })
 }
 
@@ -109,6 +112,51 @@ pub fn create(conn: &Connection, company_id: i64, input: &NewLedger<'_>) -> Resu
         &format!("group {}", ledger.group_name),
     )?;
     Ok(ledger)
+}
+
+/// Set a party's credit terms: the limit and the interest (m113).
+///
+/// Both live on the ledger and neither is a book figure: the limit is a warning the bill screen
+/// shows before it bills over it, and the interest is charged by the shop as its own journal on
+/// the day it charges it. Zero means none, in either column, and that is what every party says
+/// until the shop fills the form in.
+pub fn set_credit_terms(
+    conn: &Connection,
+    company_id: i64,
+    name: &str,
+    credit_limit: i64,
+    interest_rate: i64,
+) -> Result<Ledger> {
+    if credit_limit < 0 {
+        return Err(BookselfError::validation(
+            "a credit limit cannot be negative: zero says there is no limit",
+        ));
+    }
+    if interest_rate < 0 {
+        return Err(BookselfError::validation(
+            "an interest rate cannot be negative",
+        ));
+    }
+    let ledger = get(conn, company_id, name)?;
+    conn.execute(
+        "UPDATE ledger SET credit_limit = ?1, interest_rate = ?2 WHERE id = ?3",
+        params![credit_limit, interest_rate, ledger.id],
+    )?;
+    // Basis points are hundredths of a percent, so the money formatter already prints them the
+    // way a shopkeeper says them: 1800 is 18.00 a year.
+    editlog::record(
+        conn,
+        company_id,
+        editlog::Kind::Ledger,
+        editlog::Action::Altered,
+        &ledger.name,
+        &format!(
+            "credit limit {} · interest {}% a year",
+            money::format_amount(credit_limit),
+            money::format_amount(interest_rate)
+        ),
+    )?;
+    get_by_id(conn, ledger.id)
 }
 
 fn clean(value: Option<&str>) -> Option<String> {

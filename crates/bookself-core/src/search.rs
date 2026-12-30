@@ -213,5 +213,6 @@ fn kind_label(kind: VoucherType) -> &'static str {
         VoucherType::PurchaseOrder => "Purchase order",
         VoucherType::SalesOrder => "Sales order",
         VoucherType::DeliveryChallan => "Delivery challan",
+        VoucherType::StockJournal => "Stock journal",
     }
 }

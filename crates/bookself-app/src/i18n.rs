@@ -749,6 +749,12 @@ strings! {
     ActionPrintAllBills => "Print all bills on screen",
     MsgPrintAllNote => "one file, one bill to a page",
     MsgPrintAllWritten => "All bills written to",
+    NavStockJournal => "Stock journal",
+    MsgStockJournalHint => "written off, found, taken for the shop",
+    FieldJournalQty => "Quantity (+ in, - out)",
+    HintJournalQty => "e.g. -2.5",
+    MsgStockJournalSign => "2.5 brings goods in, -2.5 takes them out. The rate is the shelf's own average.",
+    MsgStockJournalNote => "A stock journal moves goods and no money: it posts no ledger line, so it never reaches the GST returns, the trial balance or the profit & loss.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1403,6 +1409,12 @@ hindi! {
     ActionPrintAllBills => "स्क्रीन के सारे बिल छापें",
     MsgPrintAllNote => "एक फ़ाइल, हर बिल एक पन्ने पर",
     MsgPrintAllWritten => "सारे बिल यहाँ लिखे गए",
+    NavStockJournal => "स्टॉक जर्नल",
+    MsgStockJournalHint => "खराब हुआ, मिला, दुकान के काम में लिया",
+    FieldJournalQty => "मात्रा (+ अंदर, - बाहर)",
+    HintJournalQty => "जैसे -2.5",
+    MsgStockJournalSign => "2.5 से माल अंदर, -2.5 से माल बाहर। भाव शेल्फ का औसत ही रहेगा।",
+    MsgStockJournalNote => "स्टॉक जर्नल में माल हिलता है, पैसा नहीं: कोई बही नहीं बनती, इसलिए यह GST रिटर्न, trial balance या profit & loss में कभी नहीं आता।",
 }
 
 impl Lang {

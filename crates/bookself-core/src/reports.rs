@@ -1682,10 +1682,13 @@ pub fn register_name(kind: VoucherType) -> &'static str {
         VoucherType::CreditNote => "credit_note_register",
         VoucherType::DebitNote => "debit_note_register",
         // The documents are not money and have no register: the callers that ask are told so
-        // by `register` itself, and this name is what a caller that did not ask gets.
+        // by `register` itself, and this name is what a caller that did not ask gets. A stock
+        // journal is not money either -- it has no legs to register -- and its movements are on
+        // the item ledger (m113).
         VoucherType::PurchaseOrder | VoucherType::SalesOrder | VoucherType::DeliveryChallan => {
             "document_register"
         }
+        VoucherType::StockJournal => "stock_journal_register",
     }
 }
 
@@ -1715,8 +1718,13 @@ pub fn register(
 ) -> Result<Register> {
     if !kind.posts_ledger() {
         return Err(BookselfError::validation(format!(
-            "{} is a document, not a money voucher: it has a register of its own on the documents screen",
-            kind.as_str().replace('_', " ")
+            "{} posts no ledger legs, so it has no money register: {}",
+            kind.as_str().replace('_', " "),
+            if kind.is_document() {
+                "a document has its own register on the documents screen"
+            } else {
+                "its movements are on the item ledger"
+            }
         )));
     }
     let from = given_date(from)?;

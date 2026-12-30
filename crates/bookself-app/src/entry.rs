@@ -24,7 +24,7 @@ use crate::keys;
 use bookself_core::models::{Company, Side, Voucher, VoucherType};
 use bookself_core::voucher::{
     self, Charges, Discount, GstQuote, JournalInput, LegQuote, Posted, PurchaseInput, SaleInput,
-    TransferInput,
+    StockJournalInput, TransferInput,
 };
 use bookself_core::{chart, company as companies, dates, items, ledger, money, stock, Result};
 use eframe::egui;
@@ -43,11 +43,16 @@ pub enum Kind {
     Payment,
     Contra,
     Journal,
+    /// Goods move and no money does: the stock journal (m113).
+    StockJournal,
 }
 
 impl Kind {
     /// Every tab, in the order an accountant reads them.
-    pub const ALL: [Kind; 8] = [
+    ///
+    /// The stock journal is the ninth and the odd one out: it is the only form here that asks
+    /// for no ledger, no amount and no tax, because it posts nothing to the books (m113).
+    pub const ALL: [Kind; 9] = [
         Kind::Sale,
         Kind::CreditNote,
         Kind::Purchase,
@@ -56,6 +61,7 @@ impl Kind {
         Kind::Payment,
         Kind::Contra,
         Kind::Journal,
+        Kind::StockJournal,
     ];
 
     /// The tab and heading text.
@@ -69,6 +75,7 @@ impl Kind {
             Self::Payment => lang.t(Key::NavPayment),
             Self::Contra => lang.t(Key::NavContra),
             Self::Journal => lang.t(Key::NavJournal),
+            Self::StockJournal => lang.t(Key::NavStockJournal),
         }
     }
 
@@ -101,6 +108,7 @@ impl Kind {
             Self::Payment => VoucherType::Payment,
             Self::Contra => VoucherType::Contra,
             Self::Journal => VoucherType::Journal,
+            Self::StockJournal => VoucherType::StockJournal,
         }
     }
 
@@ -114,6 +122,9 @@ impl Kind {
             Self::Payment => lang.t(Key::FieldPaidFrom),
             Self::Contra => lang.t(Key::FieldFromAccount),
             Self::Journal => lang.t(Key::FieldDebitAccount),
+            // A stock journal has no first account at all; the label is here so the enum stays
+            // a table, and the journal's own form never asks for it (m113).
+            Self::StockJournal => lang.t(Key::FieldItem),
         }
     }
 
@@ -134,7 +145,7 @@ impl Kind {
             Self::Purchase | Self::DebitNote => &[chart::GROUP_CREDITORS],
             Self::Receipt => &[chart::GROUP_DEBTORS],
             Self::Payment | Self::Contra => &[chart::GROUP_CASH, chart::GROUP_BANK],
-            Self::Journal => &[],
+            Self::Journal | Self::StockJournal => &[],
         }
     }
 
@@ -190,6 +201,16 @@ struct Draft {
     quantity: i64,
     /// Paise per whole unit.
     rate: i64,
+}
+
+/// One line of a stock journal as it sits in the form: the item's name and a **signed**
+/// quantity. Positive brings goods in, negative takes them out, and the rate is the shelf's own
+/// average, worked out by the engine when the journal posts (m113).
+#[derive(Debug, Clone)]
+struct JournalDraft {
+    item: String,
+    /// Signed milli-units. Never zero.
+    quantity: i64,
 }
 
 /// Which form a document turns into when its paper is carried here.
@@ -263,6 +284,12 @@ pub struct Entry {
     /// Once the voucher posts, the challan is named on it and stops moving the goods
     /// (`docs/order-scope.md`, decision 4).
     source_challan: Option<i64>,
+    /// The stock journal's own draft lines: an item and a signed quantity each (m113).
+    journal: Vec<JournalDraft>,
+    /// The journal line being typed. There is no rate to type: the shelf says what a unit is
+    /// worth, and the engine reads it there when the journal posts.
+    journal_item: String,
+    journal_qty: String,
 }
 
 impl Entry {
@@ -294,6 +321,9 @@ impl Entry {
             outcome_ok: None,
             seeded_for: None,
             source_challan: None,
+            journal: Vec::new(),
+            journal_item: String::new(),
+            journal_qty: String::new(),
         }
     }
 
@@ -399,6 +429,13 @@ impl Entry {
             ui.monospace(number);
         });
         ui.add_space(6.0);
+
+        // The stock journal is not a money voucher and shares none of the grid below: no party,
+        // no second account, no tax, no discount. Its own form says the one thing it has to say
+        // -- what moved, and which way (m113).
+        if self.kind == Kind::StockJournal {
+            return self.journal_ui(ui, conn, company, lang, post_key);
+        }
 
         // Every field in this grid is labelled by the label drawn beside it in the same row.
         // Without that binding a text field reaches the accessibility tree with no name at
@@ -752,6 +789,238 @@ impl Entry {
             return self.post(conn, company, lang);
         }
         false
+    }
+
+    /// The stock journal's own form: goods move, and no money does (m113).
+    ///
+    /// It shares the entry screen with the eight money vouchers and none of their grid: a
+    /// journal has no party, no second account, no tax, no discount and no amount to balance.
+    /// It has a date, what it was for, and a list of items with a signed quantity -- and the
+    /// rate is the shelf's own average, shown read-only, because a bag that broke was worth what
+    /// the books already said it was worth.
+    fn journal_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        conn: &Connection,
+        company: &Company,
+        lang: Lang,
+        post_key: bool,
+    ) -> bool {
+        let item_choices = shelf_choices(conn, company);
+        let mut post_clicked = false;
+        let mut clear_clicked = false;
+        let mut add_clicked = false;
+
+        egui::Grid::new("stock-journal-entry")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                let date_label = ui.label(lang.t(Key::ColumnDate));
+                calendar::date_field(ui, "entry-date", lang, &mut self.date, "2026-04-01", 120.0)
+                    .labelled_by(date_label.id);
+                ui.end_row();
+
+                let narration_label = ui.label(lang.t(Key::FieldNarration));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.narration)
+                        .hint_text(lang.t(Key::MsgStockJournalHint))
+                        .desired_width(320.0),
+                )
+                .labelled_by(narration_label.id);
+                ui.end_row();
+            });
+
+        ui.add_space(8.0);
+        ui.heading(lang.t(Key::HeadingItemLines));
+        ui.horizontal(|ui| {
+            ui.label(lang.t(Key::FieldItem));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.journal_item)
+                    .hint_text(lang.t(Key::HintItemName))
+                    .desired_width(200.0),
+            );
+            item_picker(
+                ui,
+                "entry-journal-item",
+                lang,
+                &item_choices,
+                &mut self.journal_item,
+            );
+            ui.label(lang.t(Key::FieldJournalQty));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.journal_qty)
+                    .hint_text(lang.t(Key::HintJournalQty))
+                    .desired_width(90.0),
+            );
+            if ui.button(lang.t(Key::ActionAddLine)).clicked() {
+                add_clicked = true;
+            }
+        });
+        if add_clicked {
+            self.add_journal_line(lang);
+        }
+        ui.weak(lang.t(Key::MsgStockJournalSign));
+
+        if self.journal.is_empty() {
+            ui.weak(lang.t(Key::MsgNoLines));
+        } else {
+            let mut remove: Option<usize> = None;
+            egui::Grid::new("stock-journal-lines")
+                .num_columns(4)
+                .striped(true)
+                .spacing([12.0, 4.0])
+                .show(ui, |ui| {
+                    ui.strong(lang.t(Key::ColumnItem));
+                    ui.strong(lang.t(Key::ColumnQty));
+                    ui.strong(lang.t(Key::ColumnRate));
+                    ui.label("");
+                    ui.end_row();
+                    for (index, draft) in self.journal.iter().enumerate() {
+                        ui.label(draft.item.as_str());
+                        ui.monospace(items::quantity_text(draft.quantity));
+                        // The rate is the shelf's, read where it stands: nothing on this screen
+                        // lets a shopkeeper price his own breakage (m113).
+                        match journal_rate(conn, company, draft.item.as_str()) {
+                            Ok(rate) => {
+                                ui.monospace(money::format_amount(rate));
+                            }
+                            Err(error) => {
+                                ui.weak(error.to_string());
+                            }
+                        }
+                        if ui.button(lang.t(Key::ActionRemoveLine)).clicked() {
+                            remove = Some(index);
+                        }
+                        ui.end_row();
+                    }
+                });
+            if let Some(index) = remove {
+                self.journal.remove(index);
+            }
+        }
+
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button(lang.t(Key::ActionPost)).clicked() || post_key {
+                post_clicked = true;
+            }
+            ui.weak(lang.t(Key::KeysAltS));
+            if ui.button(lang.t(Key::ActionClear)).clicked() {
+                clear_clicked = true;
+            }
+        });
+
+        ui.separator();
+        ui.heading(lang.t(Key::HeadingPreview));
+        ui.add_space(4.0);
+        // The one thing a shopkeeper has to know before he presses Post: this moves the shelf
+        // and touches no ledger at all (m113).
+        ui.label(lang.t(Key::MsgStockJournalNote));
+        for note in &self.notes {
+            ui.label(note.as_str());
+        }
+        if let Some(outcome) = self.outcome.as_deref() {
+            ui.add_space(6.0);
+            let dark = ui.visuals().dark_mode;
+            match self.outcome_ok {
+                Some(true) => ui.colored_label(crate::gui::ok_colour(dark), outcome),
+                Some(false) => ui.colored_label(crate::gui::bad_colour(dark), outcome),
+                None => ui.label(outcome),
+            };
+        }
+
+        if clear_clicked {
+            self.clear();
+        }
+        if post_clicked {
+            return self.post_journal(conn, company, lang);
+        }
+        false
+    }
+
+    /// Take the journal line being typed onto the list.
+    fn add_journal_line(&mut self, lang: Lang) {
+        let item = self.journal_item.trim().to_string();
+        if item.is_empty() {
+            self.say(lang.t(Key::MsgLineItemRequired).to_string(), Some(false));
+            return;
+        }
+        if self
+            .journal
+            .iter()
+            .any(|draft| draft.item.eq_ignore_ascii_case(&item))
+        {
+            self.say(lang.t(Key::MsgLineAlreadyThere).to_string(), Some(false));
+            return;
+        }
+        let quantity = match journal_quantity(&self.journal_qty) {
+            Ok(quantity) => quantity,
+            Err(error) => {
+                self.say(error.to_string(), Some(false));
+                return;
+            }
+        };
+        self.journal.push(JournalDraft { item, quantity });
+        self.journal_item.clear();
+        self.journal_qty.clear();
+        self.quiet();
+    }
+
+    /// Post the journal, and say what the engine said.
+    ///
+    /// The line is green or red like every other post: a shopkeeper should not have to read a
+    /// sentence to the end to know whether his breakage is written (m113).
+    fn post_journal(&mut self, conn: &Connection, company: &Company, lang: Lang) -> bool {
+        match self.submit_journal(conn, company) {
+            Ok(posted) => {
+                // No amount on this line: a journal posts no money, and printing "0.00" beside
+                // a posted voucher would read like a voucher worth nothing (m113).
+                self.say(
+                    format!(
+                        "{} {}",
+                        lang.t(Key::MsgVoucherPosted),
+                        posted.voucher.number
+                    ),
+                    Some(true),
+                );
+                self.notes = posted.notes;
+                self.journal.clear();
+                self.journal_item.clear();
+                self.journal_qty.clear();
+                self.narration.clear();
+                true
+            }
+            Err(error) => {
+                self.say(error.to_string(), Some(false));
+                false
+            }
+        }
+    }
+
+    /// Hand the typed lines to the engine. The rate is the engine's to find, not the form's.
+    fn submit_journal(&self, conn: &Connection, company: &Company) -> Result<Posted> {
+        let lines: Vec<stock::SignedLine<'_>> = self
+            .journal
+            .iter()
+            .map(|draft| stock::SignedLine {
+                item: draft.item.as_str(),
+                quantity: draft.quantity,
+                rate: None,
+            })
+            .collect();
+        // `optional` hands back an owned string (it trims), so it is bound first and borrowed
+        // from for as long as the call needs it.
+        let date = optional(&self.date);
+        voucher::stock_journal(
+            conn,
+            company,
+            &StockJournalInput {
+                date: date.as_deref(),
+                narration: self.narration.trim(),
+                number: None,
+            },
+            &lines,
+        )
     }
 
     /// Ask the engine what this entry would do. Reads only; nothing is written.
@@ -1282,6 +1551,9 @@ impl Entry {
         self.line_item.clear();
         self.line_qty.clear();
         self.line_rate.clear();
+        self.journal.clear();
+        self.journal_item.clear();
+        self.journal_qty.clear();
         self.notes.clear();
         self.quiet();
     }
@@ -1462,6 +1734,36 @@ fn push_tax(
     if quote.igst > 0 {
         rows.push((igst.to_string(), side, quote.igst));
     }
+}
+
+/// What the shelf says one unit of this item is worth, in paise.
+///
+/// The same figure the engine will value the line at, read here only so the form can show it:
+/// the average the books already carry, never a rate typed on this screen (m113).
+fn journal_rate(conn: &Connection, company: &Company, item: &str) -> Result<i64> {
+    let found = items::get(conn, company.id, item)?;
+    Ok(stock::position(conn, found.id)?.average_rate())
+}
+
+/// A stock journal's quantity as a shopkeeper types it: `2.5` in, `-2.5` out.
+///
+/// The sign is read here and nowhere else. `items::parse_quantity` refuses a negative on
+/// purpose -- on every other voucher the direction is the voucher's business, not the line's --
+/// so the minus is peeled off first and put back on the number the engine's parser returns
+/// (m113).
+fn journal_quantity(text: &str) -> Result<i64> {
+    let text = text.trim();
+    let (sign, figure) = match text.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let quantity = items::parse_quantity(figure)?;
+    if quantity == 0 {
+        return Err(bookself_core::error::BookselfError::validation(
+            "a stock journal line needs a quantity: 2.5 brings goods in, -2.5 takes them out",
+        ));
+    }
+    Ok(sign * quantity)
 }
 
 /// A ledger picker that fills the text field next to it.

@@ -3,12 +3,12 @@
 use crate::appdirs;
 use crate::dates;
 use crate::error::{BookselfError, Result};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 16;
+pub const SCHEMA_VERSION: i32 = 17;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -243,6 +243,25 @@ fn migrate(conn: &Connection) -> Result<()> {
         add_column_if_missing(conn, "voucher", "tcs_paise", "INTEGER NOT NULL DEFAULT 0")?;
     }
 
+    if version < 17 {
+        // The stock journal and a party's credit terms (m113). The journal is a new kind in the
+        // voucher table's CHECK, and SQLite cannot widen a CHECK in place, so the table is
+        // rebuilt once -- the same surgery as v6 -> v7, and skipped when schema.sql has already
+        // built a file that names the kind. The two ledger columns are ordinary additions: zero
+        // on both is "no limit, no interest", which is what every party said until the shop
+        // filled the form in.
+        if !voucher_allows_stock_journal(conn)? {
+            rebuild_voucher_for_stock_journal(conn)?;
+        }
+        add_column_if_missing(conn, "ledger", "credit_limit", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_if_missing(
+            conn,
+            "ledger",
+            "interest_rate",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+    }
+
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -285,6 +304,81 @@ fn rebuild_voucher_for_documents(conn: &Connection) -> Result<()> {
          FROM voucher;
          DROP TABLE voucher;
          ALTER TABLE voucher_v7 RENAME TO voucher;
+         CREATE INDEX IF NOT EXISTS idx_voucher_live
+             ON voucher (company_id, cancelled_at, date);",
+    )?;
+    tx.commit()?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(())
+}
+
+/// Does the `voucher` table already allow the stock journal?
+///
+/// A fresh file is built from `schema.sql`, which names the kind, so the rebuild would be a
+/// copy of nothing. An older file says no, and the table has to be built again. Asking SQLite
+/// for the table's own `CREATE` statement is the only honest way to find out: a CHECK cannot be
+/// read back as a list.
+fn voucher_allows_stock_journal(conn: &Connection) -> Result<bool> {
+    let sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'voucher'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(sql.unwrap_or_default().contains("stock_journal"))
+}
+
+/// Rebuild `voucher` with the stock journal allowed in its CHECK (m113).
+///
+/// Every column the table has at v16 is copied, in one transaction with foreign keys held off,
+/// exactly as [`rebuild_voucher_for_documents`] does it -- the children point at the table by
+/// name, so they follow the rename. The only thing that changes is the CHECK.
+fn rebuild_voucher_for_stock_journal(conn: &Connection) -> Result<()> {
+    conn.pragma_update(None, "foreign_keys", "OFF")?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE voucher_v17 (
+             id              INTEGER PRIMARY KEY,
+             company_id      INTEGER NOT NULL REFERENCES company(id) ON DELETE CASCADE,
+             voucher_type    TEXT    NOT NULL CHECK (voucher_type IN (
+                                 'sale','purchase','payment','receipt','contra','journal',
+                                 'credit_note','debit_note',
+                                 'purchase_order','sales_order','delivery_challan',
+                                 'stock_journal')),
+             number          TEXT    NOT NULL,
+             date            TEXT    NOT NULL,
+             narration       TEXT    NOT NULL DEFAULT '',
+             created_at      TEXT    NOT NULL,
+             cancelled_at    TEXT,
+             cancel_reason   TEXT,
+             discount_paise  INTEGER NOT NULL DEFAULT 0,
+             round_off_paise INTEGER NOT NULL DEFAULT 0,
+             transport_paise INTEGER NOT NULL DEFAULT 0,
+             pf_paise        INTEGER NOT NULL DEFAULT 0,
+             testing_paise   INTEGER NOT NULL DEFAULT 0,
+             tcs_bp          INTEGER NOT NULL DEFAULT 0,
+             tcs_paise       INTEGER NOT NULL DEFAULT 0,
+             party           TEXT,
+             billed_as       TEXT,
+             reversal_of     INTEGER REFERENCES voucher(id),
+             currency        TEXT,
+             fx_rate_micro   INTEGER NOT NULL DEFAULT 0,
+             fx_total        INTEGER NOT NULL DEFAULT 0,
+             UNIQUE (company_id, voucher_type, number)
+         );
+         INSERT INTO voucher_v17
+             (id, company_id, voucher_type, number, date, narration, created_at,
+              cancelled_at, cancel_reason, discount_paise, round_off_paise,
+              transport_paise, pf_paise, testing_paise, tcs_bp, tcs_paise,
+              party, billed_as, reversal_of, currency, fx_rate_micro, fx_total)
+         SELECT id, company_id, voucher_type, number, date, narration, created_at,
+                cancelled_at, cancel_reason, discount_paise, round_off_paise,
+                transport_paise, pf_paise, testing_paise, tcs_bp, tcs_paise,
+                party, billed_as, reversal_of, currency, fx_rate_micro, fx_total
+         FROM voucher;
+         DROP TABLE voucher;
+         ALTER TABLE voucher_v17 RENAME TO voucher;
          CREATE INDEX IF NOT EXISTS idx_voucher_live
              ON voucher (company_id, cancelled_at, date);",
     )?;

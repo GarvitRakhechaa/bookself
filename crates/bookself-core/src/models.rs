@@ -41,6 +41,9 @@ impl Side {
 /// an order asks for goods, a delivery challan sends them out before the bill is written. They
 /// are vouchers because they need a number, a date, a list and a cancel like everything else
 /// (`docs/order-scope.md`, decision 1).
+///
+/// The stock journal is the fourth voucher that posts no money and is not a document: goods
+/// move between the shelf and the world with no bill and no rupee (m113).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VoucherType {
@@ -58,6 +61,10 @@ pub enum VoucherType {
     SalesOrder,
     /// Goods out of the shop with no bill yet: the shelf moves, the books do not.
     DeliveryChallan,
+    /// Goods that move with no money and no paper at all: stock written off, stock found,
+    /// stock the shop took for itself. The accountant's stock journal (m113) -- item lines,
+    /// and never a ledger leg.
+    StockJournal,
 }
 
 impl VoucherType {
@@ -65,7 +72,8 @@ impl VoucherType {
     ///
     /// The three documents are **not** here on purpose: the entry form that walks this list
     /// posts ledger legs, and an order is not a sale. `DOCUMENTS` is the list for the screens
-    /// that hold goods.
+    /// that hold goods. Nor is the stock journal, for the same reason: it holds goods and
+    /// posts nothing (m113).
     pub const ALL: [VoucherType; 8] = [
         Self::Sale,
         Self::Purchase,
@@ -94,6 +102,7 @@ impl VoucherType {
             Self::PurchaseOrder => "purchase_order",
             Self::SalesOrder => "sales_order",
             Self::DeliveryChallan => "delivery_challan",
+            Self::StockJournal => "stock_journal",
         }
     }
 
@@ -111,6 +120,7 @@ impl VoucherType {
             Self::PurchaseOrder => "PO",
             Self::SalesOrder => "SO",
             Self::DeliveryChallan => "DC",
+            Self::StockJournal => "SJ",
         }
     }
 
@@ -129,16 +139,20 @@ impl VoucherType {
             "delivery_challan" | "deliverychallan" | "challan" | "dc" => {
                 Some(Self::DeliveryChallan)
             }
+            "stock_journal" | "stockjournal" | "sj" => Some(Self::StockJournal),
             _ => None,
         }
     }
 
-    /// True for the eight that post ledger legs, and false for the three that do not.
+    /// True for the eight that post ledger legs, and false for the four that do not: the three
+    /// documents and the stock journal.
     ///
-    /// One predicate for the whole codebase: the posting path, the doctor and the stock book
-    /// all ask this question instead of listing kinds themselves.
+    /// One predicate for the whole codebase: the posting path, the doctor, the register and the
+    /// stock book all ask this question instead of listing kinds themselves. Answering it here
+    /// is what keeps a stock journal out of the trial balance and the GST returns: it has no
+    /// legs to sum, and every reader already asks this first (m113).
     pub fn posts_ledger(self) -> bool {
-        !self.is_document()
+        !self.is_document() && !self.moves_stock_only()
     }
 
     /// True for an order -- what was asked for, nothing moved.
@@ -149,6 +163,14 @@ impl VoucherType {
     /// True for the challan -- goods out of the shop, no bill yet.
     pub fn is_challan(self) -> bool {
         matches!(self, Self::DeliveryChallan)
+    }
+
+    /// True for the stock journal: goods move, money does not (m113).
+    ///
+    /// It is not a document -- nobody is addressed by it, and there is no party to print on
+    /// it -- and it is not a money voucher either. It is the fourth thing a voucher can be.
+    pub fn moves_stock_only(self) -> bool {
+        self == Self::StockJournal
     }
 
     /// True for the three documents: they hold goods, never money.
@@ -210,6 +232,13 @@ pub struct Ledger {
     /// Where the goods go, when that is not the same place. The ship-to block.
     pub ship_to: Option<String>,
     pub pan: Option<String>,
+    /// The most this party may owe the shop, in paise. Zero is "no limit set", which is what
+    /// every party says until the shop fills the form in (m113).
+    pub credit_limit: i64,
+    /// Interest on an overdue balance, in basis points **a year**: 1800 is 18% a year. Zero is
+    /// none. Stored, never charged by itself: the shop raises the interest as its own journal,
+    /// and the books say what it said (m113).
+    pub interest_rate: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

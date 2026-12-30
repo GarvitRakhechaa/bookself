@@ -29,9 +29,11 @@ use rusqlite::Connection;
 /// Not every line is a move: an **order** asks for goods and moves none, and a **challan** that
 /// a bill has billed has handed its movement over to that bill, so the goods are not taken off
 /// the shelf twice (`docs/order-scope.md`, decisions 2 and 4). A cancelled voucher moves
-/// nothing, as it always did.
+/// nothing, as it always did. A **stock journal** moves goods like a bill does and posts no
+/// money at all, so it is replayed here with everything else (m113).
 pub(crate) const STOCK_MOVES: &str = "v.cancelled_at IS NULL \
-     AND v.voucher_type IN ('sale','purchase','credit_note','debit_note','delivery_challan') \
+     AND v.voucher_type IN ('sale','purchase','credit_note','debit_note','delivery_challan', \
+                            'stock_journal') \
      AND (v.voucher_type <> 'delivery_challan' OR v.billed_as IS NULL)";
 
 /// Which way the goods move on one voucher. The voucher type decides it, never the line:
@@ -171,6 +173,88 @@ pub fn prepare(
             item_id: item.id,
             quantity,
             rate: line.rate,
+            amount,
+        });
+    }
+
+    Ok(out)
+}
+
+/// One line of a stock journal: a **signed** quantity, and the rate it is valued at.
+///
+/// A stock journal is the one voucher whose lines carry their own direction -- goods in on one
+/// line and goods out on another, in the same voucher -- so the sign is on the line, not on the
+/// voucher (m113). The rate is the shelf's own moving average, worked out by the engine at the
+/// moment of posting: a shopkeeper writing off a broken bag does not set a price, and a price
+/// typed by hand would be a second way of valuing goods the books have already valued.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedLine<'a> {
+    /// The item's name, matched however it is capitalised.
+    pub item: &'a str,
+    /// Milli-units: positive brings goods in, negative takes them out. Never zero.
+    pub quantity: i64,
+    /// Paise per whole unit. `None` is the usual case and means "value it at the shelf's
+    /// average"; `Some` is for the vouchers file, which brings back a journal that was valued
+    /// once and must not be valued at today's average instead.
+    pub rate: Option<i64>,
+}
+
+/// Check and sign the lines of a stock journal, summing what they are worth.
+///
+/// The rules are [`prepare`]'s, read the other way round: the item has to exist, be active and
+/// appear once, and the quantity has to be a number -- but each line says its own direction,
+/// and no rate is asked for. `total` is what the lines are worth with both directions added
+/// up, which is a figure no bill reads: a journal has no single value.
+pub fn prepare_signed(
+    conn: &Connection,
+    company: &Company,
+    lines: &[SignedLine<'_>],
+) -> Result<ItemLines> {
+    let mut out = ItemLines::default();
+    let mut seen: Vec<i64> = Vec::with_capacity(lines.len());
+
+    for line in lines {
+        if line.quantity == 0 {
+            return Err(BookselfError::validation(
+                "a stock journal line needs a quantity: positive brings goods in, negative \
+                 takes them out",
+            ));
+        }
+        if matches!(line.rate, Some(rate) if rate < 0) {
+            return Err(BookselfError::validation("an item rate cannot be negative"));
+        }
+
+        let item = items::get(conn, company.id, line.item)?;
+        let name = item.name.as_str();
+        if !item.is_active {
+            return Err(BookselfError::validation(format!(
+                "item {name:?} is retired, so it cannot be journaled; un-retire it in the item \
+                 master or pick another item"
+            )));
+        }
+        if seen.contains(&item.id) {
+            return Err(BookselfError::validation(format!(
+                "item {name:?} appears twice on this voucher; add the quantities into one line"
+            )));
+        }
+        seen.push(item.id);
+
+        // What the shelf is worth a unit, read where it stands. A short shelf has nothing to
+        // value, and `average_rate` says zero rather than inventing a rate. A rate that came in
+        // with the line -- only ever from the vouchers file -- is what the first posting said,
+        // and is not looked up again.
+        let mut rate = position(conn, item.id)?.average_rate();
+        if let Some(given) = line.rate {
+            rate = given;
+        }
+        let amount = items::value_of(line.quantity.abs(), rate);
+        out.total += amount;
+        out.rows.push(PreparedLine {
+            base_rate: 0,
+            base_amount: 0,
+            item_id: item.id,
+            quantity: line.quantity,
+            rate,
             amount,
         });
     }
