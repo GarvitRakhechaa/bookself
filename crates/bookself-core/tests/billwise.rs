@@ -432,3 +432,75 @@ fn an_empty_book_is_an_empty_sheet_and_says_so_quietly() {
     assert!(sheet.parties.is_empty());
     assert!(sheet.bills_of("nobody").is_none());
 }
+
+#[test]
+fn both_sides_of_the_books_come_back_as_one_sheet() {
+    let f = fixture();
+    sale(&f, "Ram Traders", FY_START, 10_000);
+    purchase(&f, "Sharma Mills", FY_START, 7_500);
+
+    let sheet = billwise::both(&f.conn, &f.company, Some("2026-10-01")).expect("both");
+    assert_eq!(sheet.as_on, "2026-10-01");
+    assert_eq!(
+        sheet.receivable.as_on, sheet.as_on,
+        "one day for the page, not one per side"
+    );
+    assert_eq!(sheet.receivable.side, AgeingSide::Receivable);
+    assert_eq!(sheet.payable.side, AgeingSide::Payable);
+    assert_eq!(sheet.receivable.total, 10_000, "what is to come in");
+    assert_eq!(sheet.payable.total, 7_500, "what is to go out");
+    assert!(!sheet.is_empty());
+}
+
+#[test]
+fn an_empty_pair_of_books_is_an_empty_page() {
+    let f = fixture();
+    let sheet = billwise::both(&f.conn, &f.company, None).expect("both");
+    assert!(sheet.is_empty());
+    assert_eq!(sheet.receivable.total, 0);
+    assert_eq!(sheet.payable.total, 0);
+}
+
+#[test]
+fn the_report_kind_is_the_same_sheet_the_engine_draws() {
+    let f = fixture();
+    let id = sale(&f, "Ram Traders", FY_START, 10_000);
+    credit_days(&f, id, 15);
+    purchase(&f, "Sharma Mills", FY_START, 7_500);
+
+    let request = export::ReportRequest {
+        kind: export::ReportKind::BillWise,
+        date_to: Some("2026-10-01"),
+        ..Default::default()
+    };
+    let report = export::build(&f.conn, &f.company, &request).expect("built");
+    assert_eq!(report.kind(), "bill_wise");
+    assert_eq!(
+        report.file_name("2026-10-01", "csv"),
+        "bill_wise-2026-10-01.csv"
+    );
+
+    let csv = report.to_csv();
+    assert!(
+        csv.starts_with(
+            "Party,Bill,Date,Due date,Days,Overdue,Amount,Settled,Balance,Settled on,Kind\r\n"
+        ),
+        "the same eleven columns as the single side"
+    );
+    assert!(
+        csv.contains(",receivable\r\n") && csv.contains(",payable\r\n"),
+        "each side is named over its own rows"
+    );
+    assert!(
+        csv.contains("Ram Traders,SAL-0001,2026-04-01,2026-04-16"),
+        "the due date reaches the file"
+    );
+    assert_eq!(csv.matches("Total,").count(), 2, "one total per side");
+    assert!(csv.ends_with("\r\n"));
+
+    let json = report.to_json().expect("json");
+    let value: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+    assert_eq!(value["kind"], "bill_wise");
+    assert_eq!(value["data"]["receivable"]["total"], 10_000);
+    assert_eq!(value["data"]["payable"]["total"], 7_500);
+}

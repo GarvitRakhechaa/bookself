@@ -291,7 +291,7 @@ fn the_group_report_reaches_the_window_and_the_file() {
         Some(ReportKind::GroupVouchers),
         "the picker reads it back"
     );
-    assert_eq!(ReportKind::ALL.len(), 22, "the report list grew by one");
+    assert_eq!(ReportKind::ALL.len(), 23, "the report list grew by one");
     assert_eq!(
         ReportKind::GroupVouchers.register(),
         None,

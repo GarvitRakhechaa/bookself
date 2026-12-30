@@ -10,7 +10,7 @@
 //! * **JSON** keeps the exact integer paise the engine works in, with no rounding
 //!   step in between.
 
-use crate::billwise::BillWise;
+use crate::billwise::{self, BillWise, Both};
 use crate::error::{BookselfError, Result};
 use crate::items;
 use crate::models::{Company, LedgerBalance, Side, Voucher, VoucherType};
@@ -47,6 +47,9 @@ pub enum Report {
     Statistics(crate::reports::Statistics),
     /// One group's vouchers: a register asked of a branch of the chart instead of a kind.
     GroupVouchers(crate::reports::GroupVouchers),
+    /// Bill-wise outstanding: every open bill on both sides, with its due date. The one
+    /// report a shop reads with a telephone in its hand.
+    BillWise(Both),
 }
 
 impl Report {
@@ -69,6 +72,7 @@ impl Report {
             Self::Register(register) => register.name(),
             Self::Statistics(_) => "statistics",
             Self::GroupVouchers(report) => report.name(),
+            Self::BillWise(_) => "bill_wise",
         }
     }
 
@@ -90,6 +94,7 @@ impl Report {
             Self::Register(register) => register_csv(register),
             Self::Statistics(statistics) => statistics_csv(statistics),
             Self::GroupVouchers(report) => group_vouchers_csv(report),
+            Self::BillWise(both) => billwise_both_csv(both),
         }
     }
 
@@ -116,6 +121,7 @@ impl Report {
             Self::Register(register) => serde_json::to_value(register),
             Self::Statistics(statistics) => serde_json::to_value(statistics),
             Self::GroupVouchers(report) => serde_json::to_value(report),
+            Self::BillWise(both) => serde_json::to_value(both),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -755,11 +761,13 @@ pub enum ReportKind {
     Statistics,
     /// One group's vouchers (m80): a register asked of a branch of the chart.
     GroupVouchers,
+    /// Bill-wise outstanding (m112): which bills, due when, how late -- both sides.
+    BillWise,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 22] = [
+    pub const ALL: [ReportKind; 23] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -782,6 +790,7 @@ impl ReportKind {
         ReportKind::RegisterCreditNote,
         ReportKind::RegisterDebitNote,
         ReportKind::GroupVouchers,
+        ReportKind::BillWise,
     ];
 
     /// The eight registers, on their own: what a register screen or a menu wants.
@@ -839,6 +848,7 @@ impl ReportKind {
             // The name lives once, in the engine, so the picker, the heading and the file name
             // cannot drift apart.
             Self::GroupVouchers => reports::GROUP_VOUCHERS_NAME,
+            Self::BillWise => "bill_wise",
         }
     }
 
@@ -987,6 +997,11 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
                 request.date_to,
             )?))
         }
+        ReportKind::BillWise => Ok(Report::BillWise(billwise::both(
+            conn,
+            company,
+            request.date_to,
+        )?)),
         // The eight registers are one report with eight names, so they are one arm here: ask
         // the kind which voucher it holds instead of writing eight arms that differ in a word.
         // Every kind that is not a register is named above, which is why this is the last arm.
@@ -1118,78 +1133,72 @@ pub fn item_ledger_json(ledger: &ItemLedger) -> Result<String> {
     )
 }
 
-/// Bill-wise outstanding: one row per open bill, a row for a party's advance, then the
-/// grand total.
-///
-/// This follows the same rule as every other export -- CSV writes plain decimal rupees a
-/// spreadsheet can add up -- and it keeps the columns a shop works down when it chases money:
-/// the bill, the day it was made, the day it was due, how late it is, what is left, and the
-/// day the last rupee landed against it.
-pub fn billwise_csv(book: &BillWise) -> String {
-    let mut out = row(&[
-        "Party",
-        "Bill",
-        "Date",
-        "Due date",
-        "Days",
-        "Overdue",
-        "Amount",
-        "Settled",
-        "Balance",
-        "Settled on",
-        "Kind",
-    ]);
-    out.push_str(&row(&[
-        "As on",
-        &book.as_on,
+/// Bill-wise outstanding: the columns a shop works down when it chases money -- the bill,
+/// the day it was made, the day it was due, how late it is, what is left, and the day the
+/// last rupee landed against it. Both formats read this one list, so the screen and the file
+/// cannot disagree about a column.
+const BILLWISE_COLUMNS: [&str; 11] = [
+    "Party",
+    "Bill",
+    "Date",
+    "Due date",
+    "Days",
+    "Overdue",
+    "Amount",
+    "Settled",
+    "Balance",
+    "Settled on",
+    "Kind",
+];
+
+/// The line over a side's rows: as at when, and which side it is.
+fn billwise_head(as_on: &str, side: &str) -> String {
+    row(&["As on", as_on, "", "", "", "", "", "", "", "", side])
+}
+
+/// One bill of one party: the bill itself, its two dates, and what is left on it.
+fn billwise_bill_row(party: &str, bill: &crate::billwise::Bill) -> String {
+    let kind = if bill.on_account {
+        "on account"
+    } else {
+        "bill"
+    };
+    row(&[
+        party,
+        &bill.number,
+        &bill.date,
+        &bill.due_date,
+        &bill.days.to_string(),
+        &bill.overdue.to_string(),
+        &money::format_plain(bill.amount),
+        &money::format_plain(bill.settled),
+        &money::format_plain(bill.balance),
+        bill.settled_on.as_deref().unwrap_or(""),
+        kind,
+    ])
+}
+
+/// A party's advance: money that arrived before any bill, and outlasted the last one.
+/// Never a bill, and never counted as one.
+fn billwise_advance_row(party: &str, as_on: &str, advance: i64) -> String {
+    row(&[
+        party,
+        "(advance)",
+        as_on,
         "",
         "",
         "",
         "",
         "",
+        &money::format_plain(-advance),
         "",
-        "",
-        "",
-        book.side.label(),
-    ]));
-    for party in &book.parties {
-        for bill in &party.bills {
-            let kind = if bill.on_account {
-                "on account"
-            } else {
-                "bill"
-            };
-            out.push_str(&row(&[
-                &party.party,
-                &bill.number,
-                &bill.date,
-                &bill.due_date,
-                &bill.days.to_string(),
-                &bill.overdue.to_string(),
-                &money::format_plain(bill.amount),
-                &money::format_plain(bill.settled),
-                &money::format_plain(bill.balance),
-                bill.settled_on.as_deref().unwrap_or(""),
-                kind,
-            ]));
-        }
-        if party.advance > 0 {
-            out.push_str(&row(&[
-                &party.party,
-                "(advance)",
-                &book.as_on,
-                "",
-                "",
-                "",
-                "",
-                "",
-                &money::format_plain(-party.advance),
-                "",
-                "advance",
-            ]));
-        }
-    }
-    out.push_str(&row(&[
+        "advance",
+    ])
+}
+
+/// What the side comes to, under its rows.
+fn billwise_total_row(book: &BillWise) -> String {
+    row(&[
         "Total",
         "",
         "",
@@ -1201,7 +1210,34 @@ pub fn billwise_csv(book: &BillWise) -> String {
         &money::format_plain(book.total),
         "",
         "",
-    ]));
+    ])
+}
+
+/// Every party's bills and its advance, then the total: the body one side writes.
+fn billwise_body(book: &BillWise) -> String {
+    let mut out = String::new();
+    for party in &book.parties {
+        for bill in &party.bills {
+            out.push_str(&billwise_bill_row(&party.party, bill));
+        }
+        if party.advance > 0 {
+            out.push_str(&billwise_advance_row(
+                &party.party,
+                &book.as_on,
+                party.advance,
+            ));
+        }
+    }
+    out.push_str(&billwise_total_row(book));
+    out
+}
+
+/// One side of the sheet: a row per open bill, a row for a party's advance, then the
+/// total. CSV writes plain decimal rupees a spreadsheet can add up.
+pub fn billwise_csv(book: &BillWise) -> String {
+    let mut out = row(&BILLWISE_COLUMNS);
+    out.push_str(&billwise_head(&book.as_on, book.side.label()));
+    out.push_str(&billwise_body(book));
     out
 }
 
@@ -1209,4 +1245,17 @@ pub fn billwise_csv(book: &BillWise) -> String {
 /// the shape of the page.
 pub fn billwise_json(book: &BillWise) -> Result<String> {
     envelope_json("billwise", serde_json::to_value(book).map_err(json_error)?)
+}
+
+/// Both sides in one file, which is what the `bill_wise` report exports.
+///
+/// The side is named on the line over its rows, in the same `Kind` column the single-side
+/// sheet uses -- so a reader who has read one of these files has read them both.
+pub fn billwise_both_csv(both: &Both) -> String {
+    let mut out = row(&BILLWISE_COLUMNS);
+    for book in [&both.receivable, &both.payable] {
+        out.push_str(&billwise_head(&both.as_on, book.side.label()));
+        out.push_str(&billwise_body(book));
+    }
+    out
 }

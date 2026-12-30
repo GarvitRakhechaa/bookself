@@ -605,6 +605,7 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         }
         Report::ItemLedger(ledger) => item_ledger_table(ui, ledger, lang),
         Report::Outstanding(outstanding) => outstanding_table(ui, outstanding, lang),
+        Report::BillWise(both) => billwise_table(ui, both, lang),
         Report::Register(register) => register_table(ui, register, lang),
         Report::Statistics(statistics) => statistics_table(ui, statistics, lang),
         Report::GroupVouchers(report) => group_vouchers_table(ui, report, lang),
@@ -894,6 +895,144 @@ fn ageing_grid(
             }
             ui.end_row();
         });
+    target
+}
+
+/// Both sides of the bill-wise sheet, bill by bill, with the two figures a shop acts on
+/// today: what is past its due date, and what falls due in the week ahead.
+fn billwise_table(
+    ui: &mut egui::Ui,
+    both: &bookself_core::billwise::Both,
+    lang: Lang,
+) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.t(Key::FieldAsOn));
+        ui.label(both.as_on.as_str());
+    });
+    ui.add_space(4.0);
+
+    if both.is_empty() {
+        ui.label(lang.t(Key::MsgNoOutstanding));
+        return None;
+    }
+
+    let receivable = billwise_grid(
+        ui,
+        "report-billwise-receivable",
+        lang.t(Key::FieldReceivables),
+        &both.receivable,
+        lang,
+    );
+    ui.add_space(10.0);
+    let payable = billwise_grid(
+        ui,
+        "report-billwise-payable",
+        lang.t(Key::FieldPayables),
+        &both.payable,
+        lang,
+    );
+    receivable.or(payable)
+}
+
+/// One side, bill by bill: a line for the party, then that party's bills under it.
+///
+/// The party's name opens their account and the bill's number opens the day it was made --
+/// the rule the rest of this screen keeps, that no figure here is a dead end.
+fn billwise_grid(
+    ui: &mut egui::Ui,
+    id: &str,
+    heading: &str,
+    book: &bookself_core::billwise::BillWise,
+    lang: Lang,
+) -> Option<Target> {
+    ui.strong(heading);
+    if book.is_empty() {
+        ui.label(lang.t(Key::MsgNoOutstanding));
+        return None;
+    }
+
+    let mut target = None;
+    egui::Grid::new(id)
+        .num_columns(7)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::FieldParty));
+            ui.strong(lang.t(Key::BillNumber));
+            ui.strong(lang.t(Key::ColumnDate));
+            ui.strong(lang.t(Key::BillDue));
+            ui.strong(lang.t(Key::BillDays));
+            ui.strong(lang.t(Key::BillLate));
+            ui.strong(lang.t(Key::ColumnBalance));
+            ui.end_row();
+
+            for party in &book.parties {
+                if ui.link(party.party.as_str()).clicked() {
+                    target = Some(Target::Ledger(party.party.clone()));
+                }
+                ui.label("");
+                ui.label("");
+                ui.monospace(party.next_due.as_deref().unwrap_or(""));
+                ui.label("");
+                let oldest = if party.oldest_overdue > 0 {
+                    party.oldest_overdue.to_string()
+                } else {
+                    String::new()
+                };
+                ui.monospace(oldest);
+                ui.strong(money::format_amount(party.balance));
+                ui.end_row();
+
+                for bill in &party.bills {
+                    ui.label("");
+                    if bill.on_account {
+                        ui.label(format!("({})", lang.t(Key::BillOnAccount)));
+                    } else if ui.link(bill.number.as_str()).clicked() {
+                        target = Some(Target::Day(bill.date.clone()));
+                    }
+                    ui.monospace(bill.date.as_str());
+                    ui.monospace(bill.due_date.as_str());
+                    ui.monospace(bill.days.to_string());
+                    let late = if bill.overdue > 0 {
+                        bill.overdue.to_string()
+                    } else {
+                        String::new()
+                    };
+                    ui.monospace(late);
+                    ui.monospace(money::format_amount(bill.balance));
+                    ui.end_row();
+                }
+
+                if party.advance > 0 {
+                    ui.label("");
+                    ui.label(format!("({})", lang.t(Key::BillAdvance)));
+                    ui.monospace(book.as_on.as_str());
+                    ui.label("");
+                    ui.label("");
+                    ui.label("");
+                    ui.monospace(money::format_amount(-party.advance));
+                    ui.end_row();
+                }
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.label("");
+            ui.label("");
+            ui.label("");
+            ui.label("");
+            ui.label("");
+            ui.strong(money::format_amount(book.total));
+            ui.end_row();
+        });
+
+    ui.horizontal(|ui| {
+        ui.label(lang.t(Key::RowOverdue));
+        ui.monospace(money::format_amount(book.overdue));
+        ui.separator();
+        ui.label(lang.t(Key::RowDueNextWeek));
+        ui.monospace(money::format_amount(book.due_next_week));
+    });
+
     target
 }
 

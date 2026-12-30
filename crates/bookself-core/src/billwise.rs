@@ -154,6 +154,39 @@ impl BillWise {
     }
 }
 
+/// Both sides of the books, bill by bill, as at one day: what the Reports screen draws
+/// and what `bill_wise` exports.
+///
+/// A shop reads the two sides as one page -- money to come in on top, money to go out
+/// under it -- so the engine hands them over together, already dated.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Both {
+    pub as_on: String,
+    pub receivable: BillWise,
+    pub payable: BillWise,
+}
+
+impl Both {
+    /// True when nobody owes anything and nothing is owed: the sheet is not worth a page.
+    pub fn is_empty(&self) -> bool {
+        self.receivable.is_empty() && self.payable.is_empty()
+    }
+}
+
+/// Both sides as at a day (today when `as_on` is empty).
+///
+/// The two sides are the same walk twice -- a sale for a customer, a purchase for a
+/// supplier -- so this is [`billwise`] called twice and dated once.
+pub fn both(conn: &Connection, company: &Company, as_on: Option<&str>) -> Result<Both> {
+    let receivable = billwise(conn, company, AgeingSide::Receivable, as_on)?;
+    let payable = billwise(conn, company, AgeingSide::Payable, as_on)?;
+    Ok(Both {
+        as_on: receivable.as_on.clone(),
+        receivable,
+        payable,
+    })
+}
+
 /// One movement on a party's account, summed per voucher and side: the walking order is
 /// by voucher, so a voucher that touched the ledger twice still reads as one line.
 struct Movement {
