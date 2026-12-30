@@ -57,11 +57,20 @@ Out of scope:
 
 ## Threat model in one line
 
-Bookself stores your books in one local SQLite file and makes **zero** network
-calls, so the realistic attack surface is (a) a malicious `.db` file handed to
-you by someone else, and (b) a compromised dependency at build time. We defend
-against both: `PRAGMA integrity_check` plus a 7-point doctor on every open, and
-pinned, audited dependencies in CI.
+Bookself stores your books in one local SQLite file. It makes **one** kind of network
+call: the daily update check, which fetches a version file and — only when the shop
+presses the button — the new program, over HTTPS through the `curl` that ships with the
+operating system. It never sends anything about the books, never opens a port, and the
+check can be switched off on the Settings screen.
+
+The realistic attack surface is therefore three things: (a) a malicious `.db` file handed
+to you by someone else, (b) a compromised dependency at build time, and (c) an update that
+does not come from us. We defend against all three: `PRAGMA integrity_check` plus a 7-point
+doctor on every open; pinned, audited dependencies in CI; and for (c) HTTPS plus the
+SHA-256 published beside the same release, which catches a corrupted or substituted
+download — but **not** an attacker who controls the release itself, because the program is
+not code-signed and the checksum comes from the same place the program does. That limit is
+written down rather than papered over: see [docs/update.md](docs/update.md).
 
 ## Safe harbour
 

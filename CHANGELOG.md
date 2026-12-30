@@ -7,6 +7,41 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **The window asks GitHub once a day, and says nothing about the books (m106).** One `GET` a day
+  for one small file (`version.txt`, three numbers and a newline) through the `curl` that Windows
+  already has -- no HTTP client crate, no root certificates of ours, no console window flashing on
+  the counter screen. A newer version is a button in the top bar, not an event: nothing installs
+  itself, nothing is downloaded before the press, and the counter never waits for an answer,
+  because the request runs on a thread of its own. No internet, a blocked GitHub, or a file that
+  arrived truncated reads as *could not reach GitHub* and not as *this is the newest version* --
+  the two are kept apart on purpose. The check falls due 24 hours after the last one that
+  finished, is on by default, and is one checkbox on the Settings screen (`app_meta`, keys
+  `update_check` and `update_checked_at`). The release workflow now writes `version.txt` and
+  `SHA256SUMS` beside a program asset whose name carries no version, because the copy doing the
+  asking is older than the answer. Twelve new labels in both languages, five tests on the version
+  arithmetic and the day's wait, no schema change.
+
+- **One press fetches the new version, checks it, and starts it (m107).** The download lands in
+  `%APPDATA%\Bookself\updates\` and the top bar button becomes its own progress bar (`Update 42%`,
+  with `5.1 / 12.0 MB` in Settings). The file is then hashed and compared against the `SHA256SUMS`
+  the *same release* published; a file that fails its own check is deleted, not kept. Only then
+  does anything change: the running program is renamed to `Bookself.old.exe` (Windows lets a
+  running file be renamed, not overwritten, which is why no administrator and no installer are
+  involved), the checked file is copied into its place -- put back if the copy fails -- the new
+  copy is started and the old window closes through its normal exit. The next start deletes the
+  file that was moved aside, and the new copy says *Updated to 0.13.0* once. A `cargo run` build
+  is never replaced: it is downloaded, checked and named instead. `sha2` is the one new
+  dependency, for a hash the standard publishes test vectors for; the test suite carries NIST's
+  vector for `abc` and for the empty file. Seven new tests, no schema change.
+
+  What this deliberately does **not** claim: the program is unsigned, so SmartScreen may warn on
+  the first install; a checksum from the same release catches a broken download but not a
+  compromised release; and a shop already on 0.12.0 must install 0.13.0 by hand once, because the
+  updater ships inside it. [docs/update.md](docs/update.md) says all of that out loud, and includes
+  the `BOOKSELF_UPDATE_BASE` hook that walks the whole download-check-swap-restart path against a
+  folder on one machine, before a release exists to try it on.
+
 ## [0.12.0] - 2026-12-30
 
 The release of the paper and the window. A sale now prints as the tax invoice a wholesaler's

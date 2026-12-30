@@ -21,6 +21,7 @@ or keep on a pen drive. No login, no subscription, no internet connection requir
 |---|---|
 | **Accounting engine** (`crates/bookself-core`) | ✅ **Ready** — vouchers, GST, reports, backups, integrity checks, full test suite |
 | **Desktop UI** (`crates/bookself-app`, egui) | ✅ **Built** — company setup, voucher entry, voucher list with cancel, reports with CSV/JSON export, ledger masters, items and stock, item lines on a bill, a bill printed from the books (A4, a 58 mm roll or a plain-text copy), purchase orders, sales orders and delivery challans with the same three papers and one button from a document to its bill, backup/restore/doctor, bank statement reconciliation, settings, crash logs, and the same window in Hindi |
+| Updates | ✅ **Built** — one check a day, one button, and a download that is checked against the release's own SHA-256 before anything is replaced; see [docs/update.md](docs/update.md) |
 | Installer (`.exe`, per-user) | ✅ **Ready** — `scripts/build-installer.ps1`, see [docs/installer.md](docs/installer.md) |
 
 This is an early alpha. The engine is where correctness matters, so it was built and
@@ -50,11 +51,26 @@ Everything in the codebase exists to protect these:
 | | |
 |---|---|
 | **Where the data lives** | `%APPDATA%\Bookself\books.db` (Windows), `~/Library/Application Support/Bookself/` (macOS), `~/.local/share/bookself/` (Linux) |
-| **Network calls** | none — no telemetry, no update ping, no accounts. The engine crate has no HTTP client in its dependency tree, and CI checks that |
+| **Network calls** | one, and only one: the daily update check, described below. No telemetry, no accounts, no sync. The engine crate has no HTTP client in its dependency tree, and CI checks that |
 | **Backups** | timestamped copies via SQLite `VACUUM INTO`, newest 10 kept, one click restore with a pre-restore safety copy |
 | **Your exit** | the `.db` file is standard SQLite; `export` produces plain JSON. Nothing is locked in |
 
 Read [docs/offline-first.md](docs/offline-first.md) for the full data-ownership model.
+
+## The one time Bookself talks to the internet
+
+Bookself has no accounts, no telemetry and no sync. It has **one** request: once a day the window
+asks GitHub for a four-byte file that says what the newest release is, and if the answer is newer
+than the build in front of you the top bar grows a button. Press it and the window downloads the
+new program, checks it against the `SHA256SUMS` that release published, renames the running
+program aside, puts the new one in its place and starts it. If the answer never comes — no
+internet, a network that blocks GitHub, or a shop that turned the check off — the window says
+nothing and goes back to being a ledger.
+
+Nothing about your books is ever sent. The check is on by default and is one checkbox on the
+Settings screen; [docs/update.md](docs/update.md) has the whole story, including why an unsigned
+program trips SmartScreen, why a checksum from the same release is not a signature, and why a shop
+already on 0.12.0 has to install 0.13.0 by hand once.
 
 ## Build and test (developers)
 
