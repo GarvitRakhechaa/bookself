@@ -3,8 +3,8 @@
 A scoreboard, not a promise. Every line is one patch; a patch is done when it applied
 clean, the tests are green, and the thing is visible in the window.
 
-**Last updated:** 2026-12-30 · **tag:** `v0.11.0` · **schema:** v16 · **tests:** 670 with the
-window and 659 without (`cargo test` decides: app 98, core unit 126, integration 424, diagnostics 1,
+**Last updated:** 2026-12-30 · **tag:** `v0.12.0` · **schema:** v16 · **tests:** 674 with the
+window and 663 without (`cargo test` decides: app 102, core unit 126, integration 424, diagnostics 1,
 i18n 9, window 11, and 1 doc test; the window's eleven only build with `gui` / `kittest` on, which
 is the 11 between the two figures)
 
@@ -459,7 +459,7 @@ this order, because the paper cannot print what the engine does not hold.
       legs, so the screen never computes what the books do not hold. Schema **v16**; the sample
       bill -- 1,27,145 + 1,271.45 -- is a test, to the paisa.
 
-## Stage L - a window a shop can use (4 / 4)
+## Stage L - a window a shop can use (5 / 5)
 
 - [x] **m100** -- the window fits the screen it opens on. Points are not pixels: a 1366x768
       laptop at 125% gives about 1093x614 points, less than the 720 the window asked for, so the
@@ -488,6 +488,14 @@ this order, because the paper cannot print what the engine does not hold.
       on the machine, stepped in whole percent between 75 and 200 and clamped there; **no schema
       change**, and one new test on the step arithmetic. The theme (light/dark) is **m105**, kept
       apart on purpose: polish and theme in one patch is two things to blame for one bug.
+- [x] **m105** -- light, dark, or whatever this PC is set to. `theme.rs` holds the three answers
+      (a stranger in the file is no choice at all), the choice is kept in `app_meta` under
+      `theme`, and the window is repainted from it at the top of every frame, so a press on the
+      Settings screen changes the colour on the frame it is pressed and the login screen is
+      already right. Green and red went through two functions -- `ok_colour(dark)` and
+      `bad_colour(dark)` -- so the eight hardcoded colours in the dashboard, the doctor, the
+      returns, the safety screen, the voucher list, the report rows and the voucher form are one
+      pair of meanings in a shade that reads on either background. No schema change; four tests.
 
 ## How this file gets updated
 

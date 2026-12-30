@@ -442,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "bookself-app"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "bookself-core",
  "eframe",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "bookself-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "rusqlite",
  "serde",

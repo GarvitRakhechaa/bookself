@@ -7,7 +7,32 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-30
+
+The release of the paper and the window. A sale now prints as the tax invoice a wholesaler's
+brother sends out -- letterhead and tagline, the Original / Duplicate / Triplicate boxes, the
+buyer's order and the challan, the lorry and the e-way bill, bill-to and ship-to, the HSN rows
+against the tax, the bank block and the PAN, numbered terms and a signature line -- on A4, on a
+58 mm roll, and as a text copy. Charges ride **inside** the taxable value and TCS **after** the
+tax, on a ledger of its own. And the window opens whole on the monitor it is opened on, scrolls
+when the screen is short, says a posted bill in green and a refusal in red, can be made bigger or
+smaller with `Ctrl +`, `Ctrl -`, `Ctrl 0`, and is light or dark in English or Hindi. Nothing in
+the engine was renamed and no figure moved: the paper and the window read the same functions they
+always did.
+
 ### Added
+- **Light, dark, or whatever this PC is set to (m105).** The window has a colour of its own
+  choosing now, set on the Settings screen beside the language and kept in the books file
+  (`app_meta`, key `theme`), so it travels with the shop's file rather than with the machine; the
+  default is **follow this PC**, which is the answer that is right on the first morning and asks
+  nobody to decide anything. Green and red mean "the books are happy" and "they are not"
+  everywhere in the window, and both are drawn in a shade that reads on a dark background as well
+  as a light one -- the light theme's green is nearly black on a dark screen, and a warning nobody
+  can read is not a warning. Eight hardcoded colours across the dashboard, the doctor, the returns
+  screen, the safety screen, the voucher list, the report rows and the voucher form went through
+  those two functions instead. The paper a bill is printed on does not change. No schema change;
+  three tests on the choice and one on the two shades.
+
 - **A window a shop can use, finished (m104).** Four things a person at the counter sees, not
   things the books hold, so no figure anywhere moved. The program's own name was drawn as a
   *heading* and so was every screen's title directly under it -- two headings of the same size
@@ -1273,7 +1298,8 @@ one-to-one, verified test by test.
 First public release: a Python CLI proving the accounting model (vouchers, GST split,
 trial balance, P&L, balance sheet, GST summary) with 61 tests. Superseded by 0.2.0.
 
-[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/GarvitRakhechaa/bookself/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.12.0
 [0.11.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.11.0
 [0.10.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.10.0
 [0.9.0]: https://github.com/GarvitRakhechaa/bookself/releases/tag/v0.9.0
