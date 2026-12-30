@@ -71,6 +71,13 @@ pub(crate) enum Action {
     NewVoucher,
     /// Post what is in the form.
     Post,
+    /// Make the window's type bigger, smaller, or the size it was written for.
+    ///
+    /// The figures this app draws are laid out for one size, so this is a *whole window*
+    /// change, not a per-screen one: egui scales the layout with the type, which is what a
+    /// shop that cannot read 11-point monospace needs, and what a shop with a 27-inch counter
+    /// screen needs in the other direction.
+    Zoom(Zoom),
     /// Fill the screen the window is on, or put it back where it was.
     ///
     /// Windows' own `Win+Shift+Left/Right` moves a window between monitors, and it does not
@@ -78,6 +85,18 @@ pub(crate) enum Action {
     /// refuse to cross. One chord that maximises on whatever screen the window's top-left
     /// corner is on gets it unstuck and is right for a shop counter either way.
     FillScreen,
+}
+
+/// Which way a zoom chord moves the type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Zoom {
+    /// `Ctrl +`: bigger.
+    In,
+    /// `Ctrl -`: smaller.
+    Out,
+    /// `Ctrl 0`: back to the size the window was laid out for, which is the chord every other
+    /// program uses for "undo the zoom".
+    Reset,
 }
 
 /// One line of the map: the chord, the key it is read from, what it does, and its own words.
@@ -105,7 +124,7 @@ pub(crate) struct Line {
 
 /// The whole map, in the order it is read on screen: help first, then going places, then the
 /// two things a shop does all day.
-pub(crate) const MAP: [Line; 9] = [
+pub(crate) const MAP: [Line; 12] = [
     Line {
         keys: Key::KeysF1,
         mods: Mods {
@@ -178,6 +197,36 @@ pub(crate) const MAP: [Line; 9] = [
         what: Key::ShortcutFillScreen,
     },
     Line {
+        keys: Key::KeysCtrlPlus,
+        mods: Mods {
+            ctrl: true,
+            alt: false,
+        },
+        key: egui::Key::Equals,
+        action: Some(Action::Zoom(Zoom::In)),
+        what: Key::ShortcutZoomIn,
+    },
+    Line {
+        keys: Key::KeysCtrlMinus,
+        mods: Mods {
+            ctrl: true,
+            alt: false,
+        },
+        key: egui::Key::Minus,
+        action: Some(Action::Zoom(Zoom::Out)),
+        what: Key::ShortcutZoomOut,
+    },
+    Line {
+        keys: Key::KeysCtrlZero,
+        mods: Mods {
+            ctrl: true,
+            alt: false,
+        },
+        key: egui::Key::Num0,
+        action: Some(Action::Zoom(Zoom::Reset)),
+        what: Key::ShortcutZoomReset,
+    },
+    Line {
         keys: Key::KeysF12,
         mods: Mods {
             ctrl: false,
@@ -206,7 +255,7 @@ pub(crate) const MAP: [Line; 9] = [
 ///
 /// A key that is not here is a key the window never hears, which is why the test in this file
 /// checks that every line of [`MAP`] is in it.
-pub(crate) const PROBED: [egui::Key; 17] = [
+pub(crate) const PROBED: [egui::Key; 21] = [
     egui::Key::F1,
     egui::Key::Escape,
     egui::Key::K,
@@ -224,6 +273,13 @@ pub(crate) const PROBED: [egui::Key; 17] = [
     egui::Key::Num7,
     egui::Key::Num8,
     egui::Key::Num9,
+    // The three zoom chords (m104), and the keypad's own `+` beside them: on the keyboard every
+    // Windows machine has, `+` is Shift and `=`, so `Ctrl +` arrives as `Equals`, and the one
+    // key that really is a plus is the numeric keypad's.
+    egui::Key::Equals,
+    egui::Key::Plus,
+    egui::Key::Minus,
+    egui::Key::Num0,
 ];
 
 /// What a chord does, or `None` when the window has no use for it.
@@ -239,6 +295,12 @@ pub(crate) fn action(mods: Mods, key: egui::Key) -> Option<Action> {
                 return Some(action);
             }
         }
+    }
+    // The keypad's own `+` is the same chord as the `+` above the letters, which the map names
+    // on the key every keyboard has (m104). One line on the help window, two keys that answer
+    // to it.
+    if key == egui::Key::Plus && mods.ctrl && !mods.alt {
+        return Some(Action::Zoom(Zoom::In));
     }
     if mods.ctrl && !mods.alt {
         return digit_screen(key).map(Action::Screen);

@@ -166,6 +166,23 @@ struct NavBar {
 /// Where the chosen language is remembered, beside the window size.
 const LANG_KEY: &str = "lang";
 
+/// Where the window's type size is remembered (m104), beside the language and the size of the
+/// window itself. A shop that moves its books to another machine takes its type size with it,
+/// which is what remembering it in the books file buys over remembering it on the machine.
+const ZOOM_KEY: &str = "zoom";
+
+/// The smallest and largest the type may be made, as a factor of the size it was laid out for.
+///
+/// Below three quarters the figures stop being readable at the width the tables give them, and
+/// above double a table on a 1366-wide laptop starts to wrap into two lines per row, which is
+/// worse than the problem the shop was trying to fix.
+const MIN_ZOOM: f32 = 0.75;
+const MAX_ZOOM: f32 = 2.0;
+
+/// One press of a zoom chord moves the type by this much: `Ctrl +` five times is half as large
+/// again, which is a step a person can feel without overshooting.
+const ZOOM_STEP: f32 = 10.0;
+
 pub struct Books {
     lang: Lang,
     /// The Devanagari font the window borrowed from the machine, if it found one.
@@ -219,6 +236,8 @@ pub struct Books {
     show_help: bool,
     /// The window remembers its size in the books file, like everything else.
     window: WindowSize,
+    /// The window's type size, as a factor of the size it was laid out for (m104).
+    zoom: f32,
     /// True once the window has been cut down to the monitor it opened on. Only the first
     /// frame can know the monitor, and the shopkeeper's own dragging must win afterwards.
     fitted: bool,
@@ -276,6 +295,7 @@ impl Books {
             settings: Settings::new(),
             show_help: false,
             window: WindowSize::default(),
+            zoom: 1.0,
             fitted: false,
         };
         match db::init(&books.path) {
@@ -459,7 +479,15 @@ impl Books {
         let mut switch = false;
         let mut show_people = false;
         ui.horizontal(|ui| {
-            ui.heading(lang.t(Key::AppName));
+            // The window's own name is a wordmark, not a heading. It used to be a heading, and
+            // every screen draws its own heading directly under it -- two headings of the same
+            // size stacked read as a mistake, and the one a shopkeeper needs to find is the
+            // screen's, not the program's (m104).
+            ui.label(
+                egui::RichText::new(lang.t(Key::AppName))
+                    .strong()
+                    .size(15.0),
+            );
             ui.separator();
             let showing = self
                 .current
@@ -726,11 +754,38 @@ impl Books {
                         .unwrap_or(false);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!filled));
                 }
+                // The type size (m104). One setting for the whole window, remembered with
+                // the books beside the language.
+                Action::Zoom(step) => self.zoom_by(step, ctx),
                 Action::NewVoucher => self.screen = Screen::Entry,
                 // The voucher form asks the same table itself: posting needs the form's own
                 // state, which the window does not hold.
                 Action::Post => {}
             }
+        }
+    }
+
+    /// The type size saved with these books, clamped to what the layout can take.
+    fn stored_zoom(&self) -> f32 {
+        self.conn
+            .as_ref()
+            .and_then(|conn| db::meta_get(conn, ZOOM_KEY).ok().flatten())
+            .and_then(|text| text.trim().parse::<f32>().ok())
+            .map(|zoom| zoom.clamp(MIN_ZOOM, MAX_ZOOM))
+            .filter(|zoom| zoom.is_finite())
+            .unwrap_or(1.0)
+    }
+
+    /// Make the type bigger, smaller, or the size it was written for, and keep the choice.
+    fn zoom_by(&mut self, step: keys::Zoom, ctx: &egui::Context) {
+        let next = zoom_after(self.zoom, step);
+        if (next - self.zoom).abs() < f32::EPSILON {
+            return;
+        }
+        self.zoom = next;
+        ctx.set_zoom_factor(next);
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = db::meta_set(conn, ZOOM_KEY, &format!("{next:.2}"));
         }
     }
 
@@ -1047,44 +1102,59 @@ impl Books {
 
         match self.snapshot.clone() {
             Some(snapshot) => {
-                ui.horizontal_wrapped(|ui| {
-                    card(ui, lang.t(Key::NavVouchers), &snapshot.vouchers.to_string());
-                    card(ui, lang.t(Key::NavLedgers), &snapshot.ledgers.to_string());
-                    card(
-                        ui,
+                // Three to a row, so the figures line up in columns whatever the window is
+                // doing. Six cards wrapped to the window's width start their second row in a
+                // different place on every monitor, and a shop reading two of them compares
+                // the boxes rather than the numbers (m104).
+                let mut figures: Vec<(&str, String)> = vec![
+                    (lang.t(Key::NavVouchers), snapshot.vouchers.to_string()),
+                    (lang.t(Key::NavLedgers), snapshot.ledgers.to_string()),
+                    (
                         lang.t(Key::FieldCashInBank),
-                        &money::format_amount(snapshot.cash_and_bank),
-                    );
-                    card(
-                        ui,
+                        money::format_amount(snapshot.cash_and_bank),
+                    ),
+                    (
                         lang.t(Key::FieldReceivables),
-                        &money::format_amount(snapshot.receivables),
-                    );
-                    card(
-                        ui,
+                        money::format_amount(snapshot.receivables),
+                    ),
+                    (
                         lang.t(Key::FieldPayables),
-                        &money::format_amount(snapshot.payables),
-                    );
-                    card(
-                        ui,
+                        money::format_amount(snapshot.payables),
+                    ),
+                    (
                         lang.t(Key::FieldTodaySales),
-                        &money::format_amount(self.today_sales),
-                    );
-                    // What settling bills at other rates has made or cost. Only a shop that
-                    // has settled a bill in another currency has this figure, and only it
-                    // is shown it (docs/forex-scope.md, F4).
-                    if let Some(fx) = snapshot.exchange_difference {
-                        card(
-                            ui,
-                            lang.t(Key::FieldForexGainLoss),
-                            &if fx > 0 {
-                                format!("+{}", money::format_amount(fx))
-                            } else {
-                                money::format_amount(fx)
-                            },
-                        );
-                    }
-                });
+                        money::format_amount(self.today_sales),
+                    ),
+                ];
+                // What settling bills at other rates has made or cost. Only a shop that has
+                // settled a bill in another currency has this figure, and only it is shown it
+                // (docs/forex-scope.md, F4).
+                if let Some(fx) = snapshot.exchange_difference {
+                    figures.push((
+                        lang.t(Key::FieldForexGainLoss),
+                        if fx > 0 {
+                            format!("+{}", money::format_amount(fx))
+                        } else {
+                            money::format_amount(fx)
+                        },
+                    ));
+                }
+                egui::Grid::new("dashboard-figures")
+                    .num_columns(CARDS_PER_ROW)
+                    .spacing([8.0, 8.0])
+                    .show(ui, |ui| {
+                        for (index, (label, value)) in figures.iter().enumerate() {
+                            card(ui, label, value);
+                            if (index + 1) % CARDS_PER_ROW == 0 {
+                                ui.end_row();
+                            }
+                        }
+                        // A last row that is not full still has to end, or the next thing drawn
+                        // on the screen lands in its empty cell.
+                        if figures.len() % CARDS_PER_ROW != 0 {
+                            ui.end_row();
+                        }
+                    });
                 ui.add_space(6.0);
                 if snapshot.trial_balance_ok {
                     ui.colored_label(
@@ -1226,6 +1296,12 @@ impl eframe::App for Books {
         // is cut down once, here, and the shopkeeper's own dragging wins from then on.
         if !self.fitted {
             self.fitted = true;
+            // The type size the shop last chose, applied on the first frame, when there is a
+            // context to apply it to. It is read from the books file, not from this machine.
+            self.zoom = self.stored_zoom();
+            if (self.zoom - ctx.zoom_factor()).abs() > f32::EPSILON {
+                ctx.set_zoom_factor(self.zoom);
+            }
             let monitor = ctx.input(|input| input.viewport().monitor_size);
             let wanted = self
                 .window
@@ -1531,12 +1607,36 @@ impl eframe::App for Books {
 
 /// Every figure on the dashboard is drawn in one of these two colours: green when the
 /// books are happy, red when they are not.
-const GREEN: egui::Color32 = egui::Color32::from_rgb(24, 116, 60);
-const RED: egui::Color32 = egui::Color32::from_rgb(176, 42, 24);
+pub(crate) const GREEN: egui::Color32 = egui::Color32::from_rgb(24, 116, 60);
+pub(crate) const RED: egui::Color32 = egui::Color32::from_rgb(176, 42, 24);
+
+/// The type size one press of a zoom chord asks for, clamped to what the layout can take.
+///
+/// Worked in whole percent, not by adding a tenth: `0.1` is not a number f32 holds exactly, so
+/// ten presses from 1.0 would arrive at 1.9999 instead of 2.0 and the top of the range would
+/// look as though it could not be reached. Percentages are integers, so every stop on the way
+/// is exact.
+fn zoom_after(now: f32, step: keys::Zoom) -> f32 {
+    let percent = (now * 100.0).round();
+    let next = match step {
+        keys::Zoom::In => percent + ZOOM_STEP,
+        keys::Zoom::Out => percent - ZOOM_STEP,
+        keys::Zoom::Reset => 100.0,
+    };
+    (next / 100.0).clamp(MIN_ZOOM, MAX_ZOOM)
+}
+
+/// How many of the dashboard's figures stand in one row.
+const CARDS_PER_ROW: usize = 3;
+
+/// How wide a dashboard card is at the least, so that the row reads as a row of equal boxes
+/// rather than as six boxes of six sizes (m104).
+const CARD_MIN_WIDTH: f32 = 160.0;
 
 /// One dashboard figure: a label and its value, boxed so six of them read as cards.
 fn card(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.group(|ui| {
+        ui.set_min_width(CARD_MIN_WIDTH);
         ui.vertical(|ui| {
             ui.label(label);
             ui.heading(value);
@@ -2051,6 +2151,32 @@ mod tests {
         // What matters: the window now fits inside the screen with room for the taskbar.
         assert!(fitted.x <= monitor.x && fitted.y <= monitor.y);
         assert!(fitted.x >= MIN_WIDTH && fitted.y >= MIN_HEIGHT);
+    }
+
+    #[test]
+    fn a_zoom_chord_moves_the_type_by_ten_percent_and_stops() {
+        assert_eq!(zoom_after(1.0, keys::Zoom::In), 1.1);
+        assert_eq!(zoom_after(1.0, keys::Zoom::Out), 0.9);
+        assert_eq!(zoom_after(1.3, keys::Zoom::Reset), 1.0);
+
+        // The ends of the list. A shop may not shrink the figures past the width the tables
+        // need, nor grow them until a row wraps into two lines.
+        assert_eq!(zoom_after(MIN_ZOOM, keys::Zoom::Out), MIN_ZOOM);
+        assert_eq!(zoom_after(MAX_ZOOM, keys::Zoom::In), MAX_ZOOM);
+
+        // Ten presses from the size the window was laid out for land exactly on twice it, and
+        // ten back down land exactly on it again -- which is what a step in whole percent
+        // buys, and what a step in tenths would not.
+        let mut bigger = 1.0;
+        for _ in 0..10 {
+            bigger = zoom_after(bigger, keys::Zoom::In);
+        }
+        assert_eq!(bigger, MAX_ZOOM);
+        let mut back = MAX_ZOOM;
+        for _ in 0..10 {
+            back = zoom_after(back, keys::Zoom::Out);
+        }
+        assert_eq!(back, 1.0);
     }
 
     #[test]

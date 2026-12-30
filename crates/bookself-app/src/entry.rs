@@ -252,6 +252,11 @@ pub struct Entry {
     notes: Vec<String>,
     /// The last thing the engine said: a posted number, or an error.
     outcome: Option<String>,
+    /// What kind of thing that was, so the line can say it in colour: `Some(true)` for a
+    /// voucher that posted, `Some(false)` for a refusal, `None` for a note that is neither --
+    /// "these lines came off a challan". A shopkeeper should not have to read a sentence to
+    /// the end to know whether his bill was saved (m104).
+    outcome_ok: Option<bool>,
     /// Which company the date was seeded from, so typing is never overwritten.
     seeded_for: Option<i64>,
     /// The delivery challan this bill is being written for, when the shop came here from one.
@@ -286,6 +291,7 @@ impl Entry {
             line_rate: String::new(),
             notes: Vec::new(),
             outcome: None,
+            outcome_ok: None,
             seeded_for: None,
             source_challan: None,
         }
@@ -300,7 +306,7 @@ impl Entry {
         if self.kind != kind {
             self.kind = kind;
             self.notes.clear();
-            self.outcome = None;
+            self.quiet();
         }
     }
 
@@ -312,11 +318,14 @@ impl Entry {
     /// disagree. A challan is remembered here and named on the voucher the moment it posts.
     pub fn prefill_from_document(&mut self, conn: &Connection, document: &Voucher, lang: Lang) {
         let Some(kind) = bill_kind_for(document.voucher_type) else {
-            self.outcome = Some(format!(
-                "{} is a {}",
-                document.number,
-                document.voucher_type.as_str().replace('_', " ")
-            ));
+            self.say(
+                format!(
+                    "{} is a {}",
+                    document.number,
+                    document.voucher_type.as_str().replace('_', " ")
+                ),
+                Some(false),
+            );
             return;
         };
         self.kind = kind;
@@ -338,11 +347,10 @@ impl Entry {
         } else {
             None
         };
-        self.outcome = Some(format!(
-            "{} {}",
-            lang.t(Key::MsgLinesFromDocument),
-            document.number
-        ));
+        self.say(
+            format!("{} {}", lang.t(Key::MsgLinesFromDocument), document.number),
+            None,
+        );
     }
 
     /// Seed the date once per company: the first day of its financial year unless
@@ -723,7 +731,14 @@ impl Entry {
         }
         if let Some(outcome) = self.outcome.as_deref() {
             ui.add_space(6.0);
-            ui.label(outcome);
+            // Green when the voucher posted, red when the engine refused, plain when it is
+            // neither. The two colours are the ones the dashboard already uses for "the books
+            // are happy" and "they are not", so the window has one pair of meanings (m104).
+            match self.outcome_ok {
+                Some(true) => ui.colored_label(crate::gui::GREEN, outcome),
+                Some(false) => ui.colored_label(crate::gui::RED, outcome),
+                None => ui.label(outcome),
+            };
         }
 
         if clear_clicked {
@@ -920,7 +935,7 @@ impl Entry {
                         Err(error) => line.push_str(&format!(" -- {error}")),
                     }
                 }
-                self.outcome = Some(line);
+                self.say(line, Some(true));
                 self.notes = posted.notes;
                 self.amount.clear();
                 self.narration.clear();
@@ -935,7 +950,7 @@ impl Entry {
                 true
             }
             Err(error) => {
-                self.outcome = Some(error.to_string());
+                self.say(error.to_string(), Some(false));
                 false
             }
         }
@@ -1264,7 +1279,7 @@ impl Entry {
         self.line_qty.clear();
         self.line_rate.clear();
         self.notes.clear();
-        self.outcome = None;
+        self.quiet();
     }
 
     /// The item lines as the engine takes them: a name and two numbers each.
@@ -1321,6 +1336,18 @@ impl Entry {
         voucher::checked_tcs_rate(percent_to_bp(text)?)
     }
 
+    /// Say something on the outcome line, and say what kind of thing it is.
+    fn say(&mut self, text: String, ok: Option<bool>) {
+        self.outcome = Some(text);
+        self.outcome_ok = ok;
+    }
+
+    /// Take the outcome line back to empty, and forget what kind of thing it was.
+    fn quiet(&mut self) {
+        self.outcome = None;
+        self.outcome_ok = None;
+    }
+
     /// What the lines add up to, in paise: the bill's taxable value once there are any.
     fn lines_total(&self) -> i64 {
         self.lines
@@ -1347,7 +1374,7 @@ impl Entry {
     fn add_line(&mut self, lang: Lang) {
         let item = self.line_item.trim().to_string();
         if item.is_empty() {
-            self.outcome = Some(lang.t(Key::MsgLineItemRequired).to_string());
+            self.say(lang.t(Key::MsgLineItemRequired).to_string(), Some(false));
             return;
         }
         if self
@@ -1355,13 +1382,13 @@ impl Entry {
             .iter()
             .any(|draft| draft.item.eq_ignore_ascii_case(&item))
         {
-            self.outcome = Some(lang.t(Key::MsgLineAlreadyThere).to_string());
+            self.say(lang.t(Key::MsgLineAlreadyThere).to_string(), Some(false));
             return;
         }
         let quantity = match items::parse_quantity(&self.line_qty) {
             Ok(quantity) => quantity,
             Err(error) => {
-                self.outcome = Some(error.to_string());
+                self.say(error.to_string(), Some(false));
                 return;
             }
         };
@@ -1380,7 +1407,7 @@ impl Entry {
         self.line_item.clear();
         self.line_qty.clear();
         self.line_rate.clear();
-        self.outcome = None;
+        self.quiet();
     }
 
     /// The ledgers a picker offers: filtered by chart group, every ledger when the
