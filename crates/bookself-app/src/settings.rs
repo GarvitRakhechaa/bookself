@@ -9,7 +9,7 @@
 use crate::diagnostics;
 use crate::i18n::{Key, Lang};
 use crate::theme::Theme;
-use crate::update::{self, Notice};
+use crate::update::{self, Failure, Install, Notice, Updates};
 use bookself_core::appdirs;
 use eframe::egui;
 use std::path::Path;
@@ -26,6 +26,8 @@ pub struct Changes {
     pub check_now: bool,
     /// The shop turned the automatic check on or off.
     pub automatic: Option<bool>,
+    /// The shop pressed the button that downloads the new version (m107).
+    pub install: bool,
 }
 
 pub struct Settings {
@@ -53,13 +55,17 @@ impl Settings {
         ui: &mut egui::Ui,
         lang: Lang,
         theme: Theme,
-        notice: &Notice,
+        updates: &Updates,
         books_path: &Path,
         font: Option<&Path>,
     ) -> Changes {
         if !self.loaded {
             self.refresh();
         }
+        // One argument for both halves of the update story, and two names in here so the
+        // paragraphs below read the way they did when there was only a check (m107).
+        let notice = &updates.notice;
+        let install = &updates.install;
 
         let data = appdirs::data_dir();
         let backups = appdirs::backup_dir();
@@ -72,6 +78,7 @@ impl Settings {
         let mut picked_theme: Option<Theme> = None;
         let mut check_now = false;
         let mut automatic: Option<bool> = None;
+        let mut install_now = false;
 
         ui.heading(lang.t(Key::HeadingSettings));
         ui.add_space(6.0);
@@ -143,14 +150,28 @@ impl Settings {
                         }
                     });
                     ui.label(update_line(lang, notice));
-                    if notice.available.is_some() && ui.button(lang.t(Key::ActionUpdate)).clicked()
-                    {
-                        // m107 turns this into a download. Until then the honest thing is the
-                        // page, so a shop that wants it now can have it now.
-                        if let Err(error) = update::open_release_page() {
-                            self.outcome = Some(error.to_string());
-                        }
+                    if let Some(line) = install_line(lang, install) {
+                        ui.label(line);
                     }
+                    ui.horizontal(|ui| {
+                        if let Some(newest) = notice.available.as_deref() {
+                            // One press, one download, one restart: the shop does not have to
+                            // find a file or know where it went (m107).
+                            ui.add_enabled_ui(!install.busy, |ui| {
+                                let label = format!("{} {}", lang.t(Key::ActionUpdate), newest);
+                                if ui.button(label).clicked() {
+                                    install_now = true;
+                                }
+                            });
+                        }
+                        // The page stays on offer: an update that cannot be done from inside
+                        // the window must not leave the shop with no way of getting it.
+                        if ui.button(lang.t(Key::ActionUpdatePage)).clicked() {
+                            if let Err(error) = update::open_release_page() {
+                                self.outcome = Some(error.to_string());
+                            }
+                        }
+                    });
                 });
                 ui.label(lang.t(Key::MsgUpdatePrivacy));
                 ui.end_row();
@@ -231,6 +252,7 @@ impl Settings {
             theme: picked_theme,
             check_now,
             automatic,
+            install: install_now,
         }
     }
 
@@ -253,6 +275,11 @@ impl Default for Settings {
 
 /// The one sentence the Updates row says under its buttons.
 fn update_line(lang: Lang, notice: &Notice) -> String {
+    // The newest news first: a shop that has just been updated should read that, not the
+    // answer to a question it asked an hour before updating (m107).
+    if let Some(version) = notice.updated_to.as_deref() {
+        return format!("{} {version}", lang.t(Key::MsgUpdatedTo));
+    }
     if notice.checking {
         return lang.t(Key::MsgUpdateChecking).to_string();
     }
@@ -266,6 +293,54 @@ fn update_line(lang: Lang, notice: &Notice) -> String {
         return lang.t(Key::MsgUpdateLatest).to_string();
     }
     lang.t(Key::MsgUpdateNever).to_string()
+}
+
+/// What the download is doing, or what stopped it. Nothing at all while there is nothing to
+/// say -- an empty line under a version number is noise.
+fn install_line(lang: Lang, install: &Install) -> Option<String> {
+    if install.busy {
+        let line = match install.percent() {
+            Some(share) => format!(
+                "{} {share}% ({})",
+                lang.t(Key::MsgUpdateDownloading),
+                install.so_far()
+            ),
+            None => format!(
+                "{} ({})",
+                lang.t(Key::MsgUpdateDownloading),
+                install.so_far()
+            ),
+        };
+        return Some(line);
+    }
+    if let Some(failure) = install.failed.as_ref() {
+        return Some(failure_line(lang, failure));
+    }
+    if let Some(path) = install.ready.as_deref() {
+        // A `cargo run` build is never replaced: the file was fetched and checked to prove the
+        // updater works, and it is named so it can be looked at.
+        if update::installed_copy() {
+            return Some(lang.t(Key::MsgUpdateRestarting).to_string());
+        }
+        return Some(format!(
+            "{} ({})",
+            lang.t(Key::MsgUpdateTestBuild),
+            path.display()
+        ));
+    }
+    None
+}
+
+/// One sentence a shopkeeper can act on, plus the machine's own words in brackets -- the
+/// detail is kept because an update that fails twice with the same detail is a bug to report.
+fn failure_line(lang: Lang, failure: &Failure) -> String {
+    match failure {
+        Failure::Unreachable => lang.t(Key::MsgUpdateFailedDown).to_string(),
+        Failure::Checksum => lang.t(Key::MsgUpdateFailedSum).to_string(),
+        Failure::Local(detail) => {
+            format!("{} ({detail})", lang.t(Key::MsgUpdateFailedPlace))
+        }
+    }
 }
 
 /// Open a folder in the system file manager. Best effort -- a machine without one
@@ -332,6 +407,60 @@ mod tests {
             written(lang, &offline),
             lang.t(Key::MsgUpdateUnreachable).to_string(),
             "an offline machine must not read as an up-to-date one"
+        );
+    }
+
+    #[test]
+    fn the_newest_news_is_the_version_just_moved_to() {
+        let lang = Lang::En;
+        let mut notice = Notice::default();
+        notice.settled(update::Outcome::Newer("0.14.0".to_string()), 60);
+        notice.updated_to = Some("0.13.0".to_string());
+        let line = written(lang, &notice);
+        assert!(line.starts_with(lang.t(Key::MsgUpdatedTo)), "{line}");
+        assert!(line.contains("0.13.0"), "{line}");
+        assert!(
+            !line.contains("0.14.0"),
+            "the version just installed comes before one that is merely offered"
+        );
+    }
+
+    #[test]
+    fn the_download_line_says_a_share_and_a_failure_says_what_to_do() {
+        let lang = Lang::En;
+        assert_eq!(
+            install_line(lang, &Install::default()),
+            None,
+            "nothing asked, nothing to say"
+        );
+
+        let mut coming = Install::default();
+        coming.start();
+        coming.progress(6 * 1024 * 1024, Some(12 * 1024 * 1024));
+        let line = install_line(lang, &coming).unwrap_or_default();
+        assert!(
+            line.starts_with(lang.t(Key::MsgUpdateDownloading)),
+            "{line}"
+        );
+        assert!(line.contains("50%"), "{line}");
+        assert!(line.contains("6.0 / 12.0 MB"), "{line}");
+
+        let mut broken = Install::default();
+        broken.failed(Failure::Checksum);
+        assert_eq!(
+            install_line(lang, &broken),
+            Some(lang.t(Key::MsgUpdateFailedSum).to_string())
+        );
+
+        // The machine's own words are kept in brackets: a failure that repeats is a bug to
+        // report, and "no" alone cannot be reported.
+        let mut stuck = Install::default();
+        stuck.failed(Failure::Local("Access is denied. (os error 5)".to_string()));
+        let line = install_line(lang, &stuck).unwrap_or_default();
+        assert!(line.contains("os error 5"), "{line}");
+        assert!(
+            line.starts_with(lang.t(Key::MsgUpdateFailedPlace)),
+            "{line}"
         );
     }
 

@@ -28,6 +28,10 @@ kittest = ["dep:egui_kittest", "gui"]
 bookself-core = { path = "../bookself-core" }
 # The engine's functions take a live connection, so the app opens one too.
 rusqlite = { workspace = true }
+# Only for the update's own check (m107): the download is compared against the checksum the
+# release published. Written by people who do nothing else, tested against the NIST vectors,
+# and small enough to cost nothing in a build that never updates itself.
+sha2 = "0.10"
 # Only for the window. `glow` keeps the backend small: no wgpu. `x11` and `wayland`
 # are Linux-only winit backends; without one of them winit cannot compile on Linux, and
 # CI builds every feature on every platform.

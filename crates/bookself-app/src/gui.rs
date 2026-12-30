@@ -29,7 +29,7 @@ use crate::safety::{self, Safety};
 use crate::settings::Settings;
 use crate::shop::Shop;
 use crate::theme::Theme;
-use crate::update::{self, Notice};
+use crate::update::{self, Updates};
 use crate::vouchers::Vouchers;
 use crate::wizard::Wizard;
 use bookself_core::models::{Company, Group, Ledger, VoucherType};
@@ -53,6 +53,9 @@ const MIN_HEIGHT: f32 = 520.0;
 
 /// Open the window. Called by the `bookself` binary.
 pub fn run() -> Result<(), eframe::Error> {
+    // First thing: an update that has just happened left its old program beside the new one,
+    // and this run can finally delete it (m107).
+    update::clean_up();
     // Before the window: a crash while the window is opening deserves a note too.
     diagnostics::install_hook();
     let options = eframe::NativeOptions {
@@ -245,13 +248,19 @@ pub struct Books {
     window: WindowSize,
     /// The window's type size, as a factor of the size it was laid out for (m104).
     zoom: f32,
-    /// Is there a newer Bookself, and does this shop want the window to ask (m106).
-    update: Notice,
+    /// Is there a newer Bookself, does this shop want the window to ask, and how far has the
+    /// download it asked for got (m106, m107).
+    updates: Updates,
     /// The answer the check thread has not handed over yet.
     update_rx: Option<std::sync::mpsc::Receiver<update::Outcome>>,
     /// Set when the shop pressed "Check now", so the next frame asks even with the automatic
     /// check switched off.
     update_now: bool,
+    /// What the download thread has said so far (m107).
+    install_rx: Option<std::sync::mpsc::Receiver<update::Word>>,
+    /// Set by the top bar or the Settings row. Neither of them holds the window handle the
+    /// download thread needs to wake the window when it has something to say.
+    install_wanted: bool,
     /// True once the window has been cut down to the monitor it opened on. Only the first
     /// frame can know the monitor, and the shopkeeper's own dragging must win afterwards.
     fitted: bool,
@@ -311,9 +320,11 @@ impl Books {
             show_help: false,
             window: WindowSize::default(),
             zoom: 1.0,
-            update: Notice::default(),
+            updates: Updates::default(),
             update_rx: None,
             update_now: false,
+            install_rx: None,
+            install_wanted: false,
             fitted: false,
         };
         match db::init(&books.path) {
@@ -552,20 +563,27 @@ impl Books {
             }
             // A newer Bookself says so here, once, in the corner: a button that is easy to
             // ignore and impossible to miss (m106).
-            if let Some(newest) = self.update.available.as_ref() {
+            if let Some(newest) = self.updates.notice.available.as_ref() {
                 ui.separator();
-                if ui
-                    .button(format!("{} {}", lang.t(Key::ActionUpdate), newest))
-                    .clicked()
-                {
-                    update_clicked = true;
-                }
+                // The same button is the progress bar while the file is coming down: one place
+                // to look, and the number moves (m107).
+                let label = match self.updates.install.percent() {
+                    Some(share) if self.updates.install.busy => {
+                        format!("{} {share}%", lang.t(Key::ActionUpdate))
+                    }
+                    _ => format!("{} {}", lang.t(Key::ActionUpdate), newest),
+                };
+                ui.add_enabled_ui(!self.updates.install.busy, |ui| {
+                    if ui.button(label).clicked() {
+                        update_clicked = true;
+                    }
+                });
             }
         });
         if update_clicked {
-            if let Err(error) = update::open_release_page() {
-                self.status = error.to_string();
-            }
+            // The window handle is not here, and the download thread needs it to wake the
+            // window. The press is remembered and acted on in `update`, which has one.
+            self.install_wanted = true;
         }
         if switch {
             self.sign_out();
@@ -808,17 +826,28 @@ impl Books {
             return;
         };
         let automatic = db::meta_get(conn, update::KEY_AUTOMATIC).ok().flatten();
-        self.update.automatic = update::automatic_from(automatic.as_deref());
-        self.update.checked_at = db::meta_get(conn, update::KEY_CHECKED_AT)
+        self.updates.notice.automatic = update::automatic_from(automatic.as_deref());
+        self.updates.notice.checked_at = db::meta_get(conn, update::KEY_CHECKED_AT)
             .ok()
             .flatten()
             .and_then(|text| text.trim().parse::<i64>().ok())
             .unwrap_or(0);
+        let just_updated = db::meta_get(conn, update::KEY_JUST_UPDATED)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let just_updated = just_updated.trim().to_string();
+        if just_updated == update::CURRENT {
+            // This run is the new version the last run put in place: say so once, then forget
+            // it, so the sentence belongs to the update and not to every start after it.
+            self.updates.notice.updated_to = Some(just_updated);
+            let _ = db::meta_set(conn, update::KEY_JUST_UPDATED, "");
+        }
     }
 
     /// Keep the shop's answer about automatic checks, and put it on at once.
     fn set_update_automatic(&mut self, automatic: bool) {
-        self.update.automatic = automatic;
+        self.updates.notice.automatic = automatic;
         if let Some(conn) = self.conn.as_ref() {
             let _ = db::meta_set(
                 conn,
@@ -834,7 +863,7 @@ impl Books {
     /// no internet would sit staring at a hang until `curl` gave up. The thread wakes the window
     /// when it has the answer, and the answer is read on the next frame.
     fn start_update_check(&mut self, ctx: &egui::Context) {
-        if self.update.checking {
+        if self.updates.notice.checking {
             return;
         }
         let (send, receive) = std::sync::mpsc::channel();
@@ -846,8 +875,8 @@ impl Books {
             wake.request_repaint();
         });
         self.update_rx = Some(receive);
-        self.update.checking = true;
-        self.update.unreachable = false;
+        self.updates.notice.checking = true;
+        self.updates.notice.unreachable = false;
     }
 
     /// Read what the check thread said, if it has said anything (m106).
@@ -861,9 +890,100 @@ impl Books {
         };
         self.update_rx = None;
         let now = update::now_seconds();
-        self.update.settled(outcome, now);
+        self.updates.notice.settled(outcome, now);
         if let Some(conn) = self.conn.as_ref() {
             let _ = db::meta_set(conn, update::KEY_CHECKED_AT, &now.to_string());
+        }
+    }
+
+    /// Fetch the new version, on a thread of its own (m107).
+    ///
+    /// A download is a minute of waiting on a shop's line, and the counter must stay usable
+    /// while it happens: the thread reports through the channel and wakes the window, and the
+    /// bytes on disk are what the progress line counts.
+    fn start_update_install(&mut self, ctx: &egui::Context) {
+        let Some(version) = self.updates.notice.available.clone() else {
+            return;
+        };
+        if self.updates.install.busy {
+            return;
+        }
+        self.updates.install.start();
+        let folder = update::staging_dir();
+        let (send, receive) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let mut tell = |word: update::Word| {
+                let _ = send.send(word);
+                wake.request_repaint();
+            };
+            match update::download(&version, &folder, &mut tell) {
+                Ok(path) => tell(update::Word::Verified(path)),
+                Err(failure) => tell(update::Word::Failed(failure)),
+            }
+        });
+        self.install_rx = Some(receive);
+    }
+
+    /// Read what the download thread has said, if it has said anything (m107).
+    fn poll_install(&mut self, ctx: &egui::Context) {
+        let word = match self.install_rx.as_ref().map(|receive| receive.try_recv()) {
+            Some(Ok(word)) => word,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => return,
+            // The thread died without a word: the shop is told the download failed rather than
+            // watching a bar that never moves again.
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                update::Word::Failed(update::Failure::Unreachable)
+            }
+        };
+        match word {
+            update::Word::Progress { got, total } => self.updates.install.progress(got, total),
+            update::Word::Failed(failure) => {
+                self.updates.install.failed(failure);
+                self.install_rx = None;
+            }
+            update::Word::Verified(path) => {
+                self.updates.install.verified(path.clone());
+                self.install_rx = None;
+                self.take_the_new_one(ctx, &path);
+            }
+        }
+    }
+
+    /// Put the checked file where Bookself starts from, note it for the next run, and start
+    /// that run. The window closes itself the moment the new copy is up: two windows on one
+    /// books file would be two counters.
+    fn take_the_new_one(&mut self, ctx: &egui::Context, checked: &std::path::Path) {
+        if !update::installed_copy() {
+            // A `cargo run` build lives under `target\`. Replacing that file would break the
+            // next build and change nothing the shop ever starts, so the download is checked
+            // and named and then left alone.
+            self.status = format!(
+                "{} ({})",
+                self.lang.t(Key::MsgUpdateTestBuild),
+                checked.display()
+            );
+            return;
+        }
+        let exe = match update::swap(checked) {
+            Ok(exe) => exe,
+            Err(error) => {
+                self.updates
+                    .install
+                    .failed(update::Failure::Local(error.to_string()));
+                return;
+            }
+        };
+        if let Some(conn) = self.conn.as_ref() {
+            let version = self.updates.notice.available.clone().unwrap_or_default();
+            let _ = db::meta_set(conn, update::KEY_JUST_UPDATED, &version);
+        }
+        match std::process::Command::new(&exe).spawn() {
+            Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Err(error) => self
+                .updates
+                .install
+                .failed(update::Failure::Local(error.to_string())),
         }
     }
 
@@ -1437,9 +1557,16 @@ impl eframe::App for Books {
         // button. Nothing here blocks a frame -- `start_update_check` hands the work to a thread
         // and `poll_update` reads whatever came back.
         self.poll_update();
-        if self.update_now || self.update.due(update::now_seconds()) {
+        if self.update_now || self.updates.notice.due(update::now_seconds()) {
             self.update_now = false;
             self.start_update_check(ctx);
+        }
+        // The download (m107): read what the thread has said, then act on a press that came
+        // from the top bar or from Settings, neither of which can start a thread.
+        self.poll_install(ctx);
+        if self.install_wanted {
+            self.install_wanted = false;
+            self.start_update_install(ctx);
         }
         self.people_window(ctx);
         // The first frame is the first time the monitor is known, and points are not pixels:
@@ -1670,7 +1797,7 @@ impl eframe::App for Books {
                                 ui,
                                 self.lang,
                                 self.theme,
-                                &self.update,
+                                &self.updates,
                                 self.path.as_path(),
                                 self.font.as_deref(),
                             )
@@ -1684,6 +1811,9 @@ impl eframe::App for Books {
                     }
                     if changes.check_now {
                         self.update_now = true;
+                    }
+                    if changes.install {
+                        self.install_wanted = true;
                     }
                     if let Some(lang) = changes.lang {
                         self.set_language(lang);
