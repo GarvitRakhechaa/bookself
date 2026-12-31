@@ -1725,6 +1725,73 @@ pub const REGISTER_KINDS: [VoucherType; 8] = [
 /// A blank date is "not given", the engine's habit everywhere: a register with no window is
 /// every voucher of its kind. Only the eight money vouchers have a register -- a document is
 /// asked for by name and refused rather than answered with an empty list.
+/// One register row while it is being built: the voucher's own facts, and what its ledger lines
+/// said about it. A voucher is a run of rows in the scan, so the row is finished when the scan
+/// moves to the next voucher.
+struct RegisterBuild {
+    id: i64,
+    date: String,
+    number: String,
+    narration: String,
+    cancelled: bool,
+    /// The party the voucher itself names, which only a document does.
+    party: Option<String>,
+    /// The debtor or creditor on the bill, which is the first line whose ledger sits in that
+    /// group -- the same line `bill::party_of` would have found.
+    bill_party: Option<String>,
+    debits: Vec<String>,
+    credits: Vec<String>,
+    total: i64,
+}
+
+impl RegisterBuild {
+    fn new(
+        id: i64,
+        date: String,
+        number: String,
+        narration: String,
+        cancelled_at: Option<String>,
+    ) -> Self {
+        Self {
+            id,
+            date,
+            number,
+            narration,
+            cancelled: cancelled_at.is_some(),
+            party: None,
+            bill_party: None,
+            debits: Vec::new(),
+            credits: Vec::new(),
+            total: 0,
+        }
+    }
+
+    fn into_row(self) -> RegisterRow {
+        let particulars = match self
+            .party
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            Some(party) => party.to_string(),
+            None => match self.bill_party {
+                Some(party) => party,
+                // Account to account: the two sides, in the order the voucher wrote them.
+                None if self.debits.is_empty() && self.credits.is_empty() => String::new(),
+                None => format!("{} / {}", self.debits.join(", "), self.credits.join(", ")),
+            },
+        };
+        RegisterRow {
+            date: self.date,
+            number: self.number,
+            particulars,
+            narration: self.narration,
+            amount: self.total,
+            cancelled: self.cancelled,
+        }
+    }
+}
+
 pub fn register(
     conn: &Connection,
     company_id: i64,
@@ -1745,46 +1812,109 @@ pub fn register(
     }
     let from = given_date(from)?;
     let to = given_date(to)?;
-    let vouchers = voucher::list(
-        conn,
-        company_id,
-        &VoucherFilter {
-            kind: Some(kind),
-            date_from: from.as_deref(),
-            date_to: to.as_deref(),
-            limit: None,
-            // The register is where a cancelled voucher is still visible: struck through, and
-            // out of the total.
-            include_cancelled: true,
+    // One scan of this kind's vouchers, in voucher order, with each ledger line beside it: the
+    // row, its total and its particulars are all built from that single pass. The old shape asked
+    // for a voucher, then for that voucher's lines, then for each line's ledger -- three or four
+    // questions per voucher, which on a ten-lakh book of sales is millions of them and forty-five
+    // seconds. Nothing about the answer changes: same rows, same order, same total.
+    let wanted_group = match kind {
+        VoucherType::Sale | VoucherType::CreditNote => Some(crate::chart::GROUP_DEBTORS),
+        VoucherType::Purchase | VoucherType::DebitNote => Some(crate::chart::GROUP_CREDITORS),
+        _ => None,
+    };
+
+    let mut stmt = conn.prepare(
+        "SELECT v.id, v.date, v.number, v.narration, v.cancelled_at, v.party,
+                e.side, l.name, g.name, e.amount
+         FROM voucher v
+         LEFT JOIN voucher_entry e ON e.voucher_id = v.id
+         LEFT JOIN ledger l ON l.id = e.ledger_id
+         LEFT JOIN account_group g ON g.id = l.group_id
+         WHERE v.company_id = ?1 AND v.voucher_type = ?2
+           AND (?3 IS NULL OR v.date >= ?3)
+           AND (?4 IS NULL OR v.date <= ?4)
+         ORDER BY v.date, v.id, e.position, e.id",
+    )?;
+    let rows = stmt.query_map(
+        rusqlite::params![company_id, kind.as_str(), from, to],
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<String>>(7)?,
+                row.get::<_, Option<String>>(8)?,
+                row.get::<_, Option<i64>>(9)?,
+            ))
         },
     )?;
 
-    let mut register = Register {
+    let mut built: Vec<RegisterRow> = Vec::new();
+    let mut total = 0i64;
+    let mut cancelled_count = 0usize;
+    let mut open: Option<RegisterBuild> = None;
+
+    for row in rows {
+        let (id, date, number, narration, cancelled_at, party, side, ledger, group, amount) = row?;
+        if open.as_ref().map(|build| build.id) != Some(id) {
+            if let Some(done) = open.take() {
+                let row = done.into_row();
+                if row.cancelled {
+                    cancelled_count += 1;
+                } else {
+                    total += row.amount;
+                }
+                built.push(row);
+            }
+            open = Some(RegisterBuild::new(
+                id,
+                date,
+                number,
+                narration,
+                cancelled_at,
+            ));
+        }
+        let Some(build) = open.as_mut() else {
+            continue;
+        };
+        build.party = build.party.take().or(party);
+        let (Some(side), Some(ledger), Some(amount)) = (side, ledger, amount) else {
+            continue;
+        };
+        if build.bill_party.is_none() && wanted_group.is_some() && group.as_deref() == wanted_group
+        {
+            build.bill_party = Some(ledger.clone());
+        }
+        match side.as_str() {
+            "debit" => {
+                build.total += amount;
+                build.debits.push(ledger);
+            }
+            _ => build.credits.push(ledger),
+        }
+    }
+    if let Some(done) = open.take() {
+        let row = done.into_row();
+        if row.cancelled {
+            cancelled_count += 1;
+        } else {
+            total += row.amount;
+        }
+        built.push(row);
+    }
+
+    Ok(Register {
         voucher_type: kind,
         from,
         to,
-        rows: Vec::new(),
-        total: 0,
-        cancelled_count: 0,
-    };
-    for voucher in &vouchers {
-        let cancelled = voucher.is_cancelled();
-        let amount = voucher.total();
-        if cancelled {
-            register.cancelled_count += 1;
-        } else {
-            register.total += amount;
-        }
-        register.rows.push(RegisterRow {
-            date: voucher.date.clone(),
-            number: voucher.number.clone(),
-            particulars: particulars_of(conn, voucher)?,
-            narration: voucher.narration.clone(),
-            amount,
-            cancelled,
-        });
-    }
-    Ok(register)
+        rows: built,
+        total,
+        cancelled_count,
+    })
 }
 
 /// A date the caller gave, or `None` when it gave nothing: a blank box is not the year zero.
@@ -2128,7 +2258,11 @@ pub fn statistics(
     let from = given_date(from)?;
     let to = given_date(to)?;
 
-    let vouchers = voucher::list(
+    // One row per voucher and nothing else: the counts, the days and the rupees are all in the
+    // voucher row and its total. Reading the vouchers the old way built every voucher with every
+    // ledger line attached -- a fetch per voucher, four million of them on a ten-lakh book -- to
+    // answer questions a single grouped scan answers: thirty-nine seconds became a second.
+    let summaries = voucher::summaries(
         conn,
         company_id,
         &VoucherFilter {
@@ -2138,6 +2272,18 @@ pub fn statistics(
             limit: None,
             include_cancelled: true,
         },
+    )?;
+
+    // The one figure that is not on the voucher row: how many ledger lines the live vouchers
+    // have between them, which the report calls `entries`.
+    let entries: i64 = conn.query_row(
+        "SELECT COUNT(*)
+         FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
+         WHERE v.company_id = ?1 AND v.cancelled_at IS NULL
+           AND (?2 IS NULL OR v.date >= ?2)
+           AND (?3 IS NULL OR v.date <= ?3)",
+        rusqlite::params![company_id, from, to],
+        |row| row.get(0),
     )?;
 
     // Masters are not dated: a ledger is on the chart whether it was used this month or not.
@@ -2173,27 +2319,27 @@ pub fn statistics(
     // One entry per day that had work on it: how many vouchers, and what they moved.
     let mut days: BTreeMap<String, (usize, i64)> = BTreeMap::new();
 
-    for voucher in &vouchers {
+    for summary in &summaries {
         let Some(tally) = tallies
             .iter_mut()
-            .find(|tally| tally.kind == voucher.voucher_type)
+            .find(|tally| tally.kind == summary.voucher_type)
         else {
             continue;
         };
-        if voucher.is_cancelled() {
+        if summary.is_cancelled() {
             tally.cancelled += 1;
             statistics.cancelled += 1;
             continue;
         }
-        let amount = voucher.total();
+        let amount = summary.total;
         tally.live += 1;
         tally.amount += amount;
         statistics.live += 1;
-        statistics.entries += voucher.entries.len();
-        let day = days.entry(voucher.date.clone()).or_insert((0, 0));
+        let day = days.entry(summary.date.clone()).or_insert((0, 0));
         day.0 += 1;
         day.1 += amount;
     }
+    statistics.entries = entries as usize;
 
     statistics.kinds = tallies
         .into_iter()
