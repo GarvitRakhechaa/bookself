@@ -15,9 +15,16 @@
 //! disk (so the OS cache is warm), each operation run three times and both the average and the
 //! best printed. The best is the one that says what the engine costs; the average is what the
 //! shop feels on a busy afternoon.
+//!
+//! The ignored tests all point at that one file, and cargo runs tests in threads of a single
+//! process, so they take turns instead of racing: one of them seeds, the others read what it
+//! wrote. Without the turn-taking the second writer waits out its busy timeout on the first
+//! one's seeding transaction and the run dies with `database is locked` -- a test of the file
+//! lock, not of the reports.
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use bookself_core::items::{self, NewItem};
 use bookself_core::ledger::{self, NewLedger};
@@ -38,6 +45,24 @@ const ITEMS: usize = 500;
 const PARTIES: usize = 2_000;
 const SUPPLIERS: usize = 200;
 const DEFAULT_VOUCHERS: usize = 1_000_000;
+
+/// The one file all three ignored tests share, and the turn each of them waits for.
+///
+/// `cargo test` runs the tests of one binary in threads, so `--ignored` used to start the
+/// engine seeding, the bulk seeding and the plan reader together on the same SQLite file.
+/// Two of those write: the loser waited out `db::open`'s five-second busy timeout on the
+/// winner's seeding transaction and panicked at the first report with `database is locked`.
+/// A process-wide lock, held for the whole test, is the whole fix -- no `--test-threads=1`
+/// to remember in the command line.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn take_turns() -> MutexGuard<'static, ()> {
+    // A test that panicked while holding the turn must not stop the next one from running:
+    // a poisoned lock here means the numbers are missing, and the other tests still print.
+    ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn db_path() -> PathBuf {
     match std::env::var("BOOKSELF_SPEED_DB") {
@@ -530,6 +555,14 @@ fn measure(conn: &Connection, company: &Company) {
         reports::register(conn, id, VoucherType::Sale, Some(FY_START), Some(AS_ON))
             .expect("register");
     });
+    timed("Sale register by party, whole year", 3, || {
+        reports::party_register(conn, id, VoucherType::Sale, Some(FY_START), Some(AS_ON))
+            .expect("party register");
+    });
+    timed("Purchase register by party, whole year", 3, || {
+        reports::party_register(conn, id, VoucherType::Purchase, Some(FY_START), Some(AS_ON))
+            .expect("party register");
+    });
     timed("Statistics, whole year", 3, || {
         reports::statistics(conn, id, Some(FY_START), Some(AS_ON)).expect("statistics");
     });
@@ -554,7 +587,13 @@ enum Seeding {
 
 fn run(seeding: Seeding) {
     let path = db_path();
+    let _turn = take_turns();
     let conn = db::init(&path).expect("open the books");
+    // Seeding a million vouchers is one long write; five seconds is a fine timeout for the
+    // app and not nearly enough for the test next door. Waiting is correct here -- the other
+    // test is not stuck, it is working.
+    conn.busy_timeout(Duration::from_secs(600))
+        .expect("busy timeout");
     // Seeding and posting numbers are taken with this pragma, the way a desktop shop runs: a
     // commit no longer fsyncs on every voucher. The reports do not care either way.
     conn.pragma_update(None, "synchronous", "NORMAL")
@@ -621,7 +660,10 @@ fn speed_with_ten_lakh_vouchers_bulk() {
 #[ignore = "prints the plans of the hot queries; it asserts nothing"]
 fn what_the_plans_are() {
     let path = db_path();
+    let _turn = take_turns();
     let conn = db::init(&path).expect("open the books");
+    conn.busy_timeout(Duration::from_secs(600))
+        .expect("busy timeout");
     let company: i64 = conn
         .query_row("SELECT id FROM company LIMIT 1", [], |row| row.get(0))
         .expect("a company in the file");
@@ -654,6 +696,19 @@ fn what_the_plans_are() {
                    AND v.cancelled_at IS NULL AND v.date <= '2026-03-31'
                  GROUP BY v.id, e.side
                  ORDER BY v.date, v.id"
+            ),
+        ),
+        (
+            "party-wise register, every sale with its debtor leg",
+            format!(
+                "SELECT v.id, v.total_paise, v.cancelled_at, l.name
+                 FROM voucher v
+                 JOIN voucher_entry e ON e.voucher_id = v.id
+                 JOIN ledger l ON l.id = e.ledger_id
+                 JOIN account_group g ON g.id = l.group_id
+                 WHERE v.company_id = {company} AND v.voucher_type = 'sale'
+                   AND g.name = 'Sundry Debtors'
+                 ORDER BY v.date, v.id, e.position, e.id"
             ),
         ),
         (
