@@ -1,4 +1,5 @@
-//! The Devanagari font the Hindi UI borrows from the machine.
+//! The script font the window borrows from the machine: Devanagari for Hindi today, and one
+//! list per script for the Indian languages that come next.
 //!
 //! egui's own fonts carry no Devanagari glyphs, so Hindi text would draw as boxes. Rather
 //! than ship a quarter of a megabyte of Noto in the installer, the window looks for a font
@@ -48,6 +49,135 @@ const DEVANAGARI_NAMES: &[&str] = &[
     "sanskrit",
 ];
 
+/// A script the window may have to draw.
+///
+/// A language picks its script, and a script picks a font: Gujarati text drawn with a
+/// Devanagari face is a screenful of boxes. Nothing here knows about languages -- that
+/// belongs to the string table -- it only knows which file names can draw which shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Script {
+    /// Hindi, Marathi, Konkani, Nepali.
+    Devanagari,
+    /// Gujarati.
+    Gujarati,
+    /// Bengali and Assamese.
+    Bengali,
+    /// Tamil.
+    Tamil,
+    /// Telugu.
+    Telugu,
+    /// Malayalam.
+    Malayalam,
+    /// Kannada.
+    Kannada,
+}
+
+impl Script {
+    /// Every script the window can draw, so a test can walk all of them.
+    pub const ALL: &'static [Script] = &[
+        Script::Devanagari,
+        Script::Gujarati,
+        Script::Bengali,
+        Script::Tamil,
+        Script::Telugu,
+        Script::Malayalam,
+        Script::Kannada,
+    ];
+
+    /// The script's name, for a log line or a settings sentence.
+    pub fn name(self) -> &'static str {
+        match self {
+            Script::Devanagari => "Devanagari",
+            Script::Gujarati => "Gujarati",
+            Script::Bengali => "Bengali",
+            Script::Tamil => "Tamil",
+            Script::Telugu => "Telugu",
+            Script::Malayalam => "Malayalam",
+            Script::Kannada => "Kannada",
+        }
+    }
+
+    /// The name fragments that say a file can draw this script, best first.
+    ///
+    /// Each script's list is its own: `Nirmala.ttf` is Devanagari and must never be picked
+    /// for Gujarati, and `Shruti.ttf` -- the face Windows has carried for Gujarati since
+    /// XP -- must never be picked for Hindi.
+    fn names(self) -> &'static [&'static str] {
+        match self {
+            Script::Devanagari => DEVANAGARI_NAMES,
+            Script::Gujarati => GUJARATI_NAMES,
+            Script::Bengali => BENGALI_NAMES,
+            Script::Tamil => TAMIL_NAMES,
+            Script::Telugu => TELUGU_NAMES,
+            Script::Malayalam => MALAYALAM_NAMES,
+            Script::Kannada => KANNADA_NAMES,
+        }
+    }
+}
+
+/// Windows ships one face per Indic script, and their file names are the script names:
+/// Shruti for Gujarati, Vrinda for Bengali, Latha for Tamil, Gautami for Telugu, Kartika
+/// for Malayalam, Tunga for Kannada. The Noto and Lohit names are what Linux ships.
+const GUJARATI_NAMES: &[&str] = &[
+    "shruti",
+    "notosansgujarati",
+    "notoserifgujarati",
+    "noto_sans_gujarati",
+    "gujarati",
+    "lohit-gujarati",
+    "lohitgujarati",
+];
+
+const BENGALI_NAMES: &[&str] = &[
+    "vrinda",
+    "notosansbengali",
+    "notoserifbengali",
+    "noto_sans_bengali",
+    "bengali",
+    "lohit-bengali",
+    "lohitbengali",
+];
+
+const TAMIL_NAMES: &[&str] = &[
+    "latha",
+    "notosanstamil",
+    "notoseriftamil",
+    "noto_sans_tamil",
+    "tamil",
+    "lohit-tamil",
+    "lohittamil",
+];
+
+const TELUGU_NAMES: &[&str] = &[
+    "gautami",
+    "notosanstelugu",
+    "notoseriftelugu",
+    "noto_sans_telugu",
+    "telugu",
+    "lohit-telugu",
+    "lohittelugu",
+];
+
+const MALAYALAM_NAMES: &[&str] = &[
+    "kartika",
+    "notosansmalayalam",
+    "notoserifmalayalam",
+    "noto_sans_malayalam",
+    "malayalam",
+    "lohit-malayalam",
+    "lohitmalayalam",
+];
+
+const KANNADA_NAMES: &[&str] = &[
+    "tunga",
+    "notosanskannada",
+    "notoserifkannada",
+    "noto_sans_kannada",
+    "kannada",
+    "lohit-kannada",
+    "lohitkannada",
+];
+
 /// The paths to try, in order: the `BOOKSELF_FONT` override first, then the machine's own.
 pub fn candidates() -> Vec<PathBuf> {
     let chosen = std::env::var("BOOKSELF_FONT").ok();
@@ -57,11 +187,17 @@ pub fn candidates() -> Vec<PathBuf> {
 /// [`candidates`] with the override passed in, so a test can name one without touching the
 /// process environment (which every other test thread shares).
 pub fn candidates_with(override_path: Option<&str>) -> Vec<PathBuf> {
+    candidates_for(Script::Devanagari, override_path)
+}
+
+/// The paths to try for `script`: the override first -- it is a path a person chose, so it is
+/// taken as it stands -- then every font on the machine whose name says this script.
+pub fn candidates_for(script: Script, override_path: Option<&str>) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(chosen) = override_path.map(str::trim).filter(|path| !path.is_empty()) {
         paths.push(PathBuf::from(chosen));
     }
-    paths.extend(platform_fonts());
+    paths.extend(platform_fonts_for(script));
     paths
 }
 
@@ -98,6 +234,12 @@ pub fn font_dirs() -> Vec<PathBuf> {
         "/usr/share/fonts/opentype/noto",
         "/usr/share/fonts/noto",
         "/usr/share/fonts/truetype/lohit-devanagari",
+        "/usr/share/fonts/truetype/lohit-gujarati",
+        "/usr/share/fonts/truetype/lohit-bengali",
+        "/usr/share/fonts/truetype/lohit-tamil",
+        "/usr/share/fonts/truetype/lohit-telugu",
+        "/usr/share/fonts/truetype/lohit-malayalam",
+        "/usr/share/fonts/truetype/lohit-kannada",
         "/usr/share/fonts/TTF",
         "/usr/local/share/fonts",
     ]
@@ -116,8 +258,15 @@ fn home_fonts() -> PathBuf {
 /// How good a match a file name is: lower is better, `None` means the name says nothing
 /// about Devanagari.
 pub fn rank(name: &str) -> Option<usize> {
+    rank_in(Script::Devanagari, name)
+}
+
+/// How good a match a file name is for `script`: lower is better, `None` means the name says
+/// nothing about that script.
+pub fn rank_in(script: Script, name: &str) -> Option<usize> {
     let lower = name.to_ascii_lowercase();
-    DEVANAGARI_NAMES
+    script
+        .names()
         .iter()
         .position(|fragment| lower.contains(fragment))
 }
@@ -127,6 +276,11 @@ pub fn rank(name: &str) -> Option<usize> {
 /// Sorted by rank and then by name, so two runs on the same machine pick the same file --
 /// a window that changed font between launches would be its own bug report.
 pub fn scan(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    scan_for(Script::Devanagari, dirs)
+}
+
+/// Every font file in these folders whose name says `script`, best first.
+pub fn scan_for(script: Script, dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut found: Vec<(usize, String, PathBuf)> = Vec::new();
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -141,7 +295,7 @@ pub fn scan(dirs: &[PathBuf]) -> Vec<PathBuf> {
             if !(lower.ends_with(".ttf") || lower.ends_with(".otf") || lower.ends_with(".ttc")) {
                 continue;
             }
-            let Some(rank) = rank(name) else {
+            let Some(rank) = rank_in(script, name) else {
                 continue;
             };
             found.push((rank, lower, path));
@@ -153,7 +307,12 @@ pub fn scan(dirs: &[PathBuf]) -> Vec<PathBuf> {
 
 /// The Devanagari fonts this machine has, best first.
 pub fn platform_fonts() -> Vec<PathBuf> {
-    scan(&font_dirs())
+    platform_fonts_for(Script::Devanagari)
+}
+
+/// The fonts this machine has for `script`, best first.
+pub fn platform_fonts_for(script: Script) -> Vec<PathBuf> {
+    scan_for(script, &font_dirs())
 }
 
 /// The first candidate that reads as a real font, with its bytes.
@@ -162,6 +321,12 @@ pub fn find() -> Option<(PathBuf, Vec<u8>)> {
 }
 
 /// [`find`] over an explicit list: the first path that exists and is big enough wins.
+pub fn find_for(script: Script) -> Option<(PathBuf, Vec<u8>)> {
+    let chosen = std::env::var("BOOKSELF_FONT").ok();
+    find_in(&candidates_for(script, chosen.as_deref()))
+}
+
+/// [`find_in`] over the list [`candidates_for`] would build for `script`.
 pub fn find_in(paths: &[PathBuf]) -> Option<(PathBuf, Vec<u8>)> {
     for path in paths {
         let Ok(bytes) = std::fs::read(path) else {
@@ -178,22 +343,44 @@ pub fn find_in(paths: &[PathBuf]) -> Option<(PathBuf, Vec<u8>)> {
 /// which file was used. `None` means the machine has none, and the window says so.
 #[cfg(feature = "gui")]
 pub fn install(ctx: &eframe::egui::Context) -> Option<PathBuf> {
+    // Every script the window can speak, asked for at startup: the language comes out of
+    // the books file after the first frame is already laid out, and a font installed later
+    // would re-lay out every label. A machine that has none of them says so in Settings.
+    install_for(ctx, Script::ALL).first().cloned()
+}
+
+/// Install the machine's font for each of `scripts` as the last fallback for both families,
+/// and say which files were used. An empty answer means the machine had none of them.
+///
+/// Every script is one more fallback at the end of the same list, so a window drawing Hindi
+/// and Tamil keeps egui's Latin face for both and only the Indian shapes fall through.
+#[cfg(feature = "gui")]
+pub fn install_for(ctx: &eframe::egui::Context, scripts: &[Script]) -> Vec<PathBuf> {
     use eframe::egui;
     use std::sync::Arc;
 
-    let (path, bytes) = find()?;
+    let mut used = Vec::new();
     let mut fonts = egui::FontDefinitions::default();
-    let name = "bookself-devanagari".to_string();
-    fonts
-        .font_data
-        .insert(name.clone(), Arc::new(egui::FontData::from_owned(bytes)));
-    // Last, not first: the Latin glyphs stay egui's, and only Devanagari falls through to
-    // this file. A first-priority font would change how every other screen looks.
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts.families.entry(family).or_default().push(name.clone());
+    for script in scripts {
+        let Some((path, bytes)) = find_for(*script) else {
+            continue;
+        };
+        let name = format!("bookself-{}", script.name().to_lowercase());
+        fonts
+            .font_data
+            .insert(name.clone(), Arc::new(egui::FontData::from_owned(bytes)));
+        // Last, not first: the Latin glyphs stay egui's own, and only the script's
+        // characters fall through to this file. A first-priority font would change how
+        // every other screen looks.
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(name.clone());
+        }
+        used.push(path);
     }
-    ctx.set_fonts(fonts);
-    Some(path)
+    if !used.is_empty() {
+        ctx.set_fonts(fonts);
+    }
+    used
 }
 
 #[cfg(test)]
@@ -259,6 +446,69 @@ mod tests {
 
         // A folder that is not there is not an error, it is just nothing.
         assert!(scan(&[scratch("absent-folder")]).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn every_script_has_its_own_windows_face_and_keeps_off_the_others() {
+        // The face Windows has carried for each script, since XP for all seven.
+        let faces = [
+            (Script::Devanagari, "Nirmala.ttf"),
+            (Script::Gujarati, "Shruti.ttf"),
+            (Script::Bengali, "Vrinda.ttf"),
+            (Script::Tamil, "Latha.ttf"),
+            (Script::Telugu, "Gautami.ttf"),
+            (Script::Malayalam, "Kartika.ttf"),
+            (Script::Kannada, "Tunga.ttf"),
+        ];
+        for (script, face) in faces {
+            assert!(
+                rank_in(script, face).is_some(),
+                "{face} does not rank for {}",
+                script.name()
+            );
+            // ... and no other script may claim it.
+            for other in Script::ALL.iter().filter(|other| **other != script) {
+                assert_eq!(
+                    rank_in(*other, face),
+                    None,
+                    "{face} ranked for {} as well",
+                    other.name()
+                );
+            }
+        }
+        // Every script has something to match on, so none of them is unfindable.
+        for script in Script::ALL {
+            assert!(!script.names().is_empty(), "{} has no names", script.name());
+        }
+    }
+
+    #[test]
+    fn a_folder_is_scanned_for_the_script_that_was_asked_for() {
+        let dir = scratch("scripts");
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        write(&dir, "Nirmala.ttf", 4096);
+        write(&dir, "NotoSansTamil-Regular.ttf", 4096);
+        write(&dir, "noto-sans-gujarati.ttf", 4096);
+
+        let names = |script| -> Vec<String> {
+            scan_for(script, std::slice::from_ref(&dir))
+                .iter()
+                .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+                .map(|name| name.to_string())
+                .collect()
+        };
+        assert_eq!(names(Script::Devanagari), vec!["Nirmala.ttf".to_string()]);
+        assert_eq!(
+            names(Script::Tamil),
+            vec!["NotoSansTamil-Regular.ttf".to_string()]
+        );
+        assert_eq!(
+            names(Script::Gujarati),
+            vec!["noto-sans-gujarati.ttf".to_string()]
+        );
+        // A script nobody installed a font for is empty, not an error.
+        assert!(names(Script::Kannada).is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 
