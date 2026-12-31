@@ -772,6 +772,16 @@ fn insert_rows(
         }
     }
 
+    // The voucher's own jod and how many legs it has, written once here so a report that counts
+    // vouchers never joins the legs to find either (schema v18).
+    conn.execute(
+        "UPDATE voucher SET total_paise = ?1, entry_count = ?2 WHERE id = ?3",
+        params![total_debit as i64, lines.len() as i64, voucher_id],
+    )?;
+    // The same money, kept per ledger and per day: the running balances every report reads
+    // (schema v18). This is the one place a voucher enters them.
+    crate::balances::apply(conn, voucher_id, 1)?;
+
     if !item_lines.is_empty() {
         // One rate for the whole bill, applied line by line, and the paisa it leaves over
         // folded into the biggest line (docs/forex-scope.md, F1).
@@ -2663,8 +2673,12 @@ pub fn list(
 /// One row per voucher: what the day book and the cancel screen list.
 ///
 /// Same filters and same order as [`list`] -- `summaries_agree_with_the_full_list` in
-/// `tests/summaries.rs` holds the two together -- but the total comes from the entries
-/// in one aggregate query instead of loading them.
+/// `tests/summaries.rs` holds the two together -- but the total is read off the voucher row,
+/// where `post` wrote it, instead of added up from the legs.
+///
+/// That one change is what makes a count across a lakh vouchers a scan of a lakh rows rather
+/// than a join against thirty-six lakh legs (schema v18): the figure was already known when the
+/// voucher went in, and nothing about the book has ever changed it since.
 pub fn summaries(
     conn: &Connection,
     company_id: i64,
@@ -2674,10 +2688,9 @@ pub fn summaries(
     let mut sql = format!(
         "SELECT v.id, v.voucher_type, v.number, v.date, v.narration,
                 v.cancelled_at, v.cancel_reason,
-                COALESCE(SUM(CASE WHEN e.side = 'debit' THEN e.amount ELSE 0 END), 0) AS total
-         FROM voucher v LEFT JOIN voucher_entry e ON e.voucher_id = v.id
+                v.total_paise AS total
+         FROM voucher v
          WHERE v.company_id = ?1{clauses}
-         GROUP BY v.id
          ORDER BY v.date, v.id"
     );
     if let Some(limit) = filter.limit {
@@ -2831,6 +2844,10 @@ pub fn cancel_at(conn: &Connection, voucher_id: i64, reason: &str, at: &str) -> 
     if changed == 0 {
         return Err(already_cancelled(voucher_id));
     }
+    // Out of the books, still in the file: the voucher's jod comes out of the running balances
+    // (schema v18). Its `total_paise` and `entry_count` stay as they are, because the counts are
+    // of what the shop wrote -- a cancelled voucher is still a voucher it wrote.
+    crate::balances::apply(conn, voucher_id, -1)?;
     editlog::record(
         conn,
         company_id,

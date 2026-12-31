@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 17;
+pub const SCHEMA_VERSION: i32 = 18;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -270,6 +270,23 @@ fn migrate(conn: &Connection) -> Result<()> {
             "interest_rate",
             "INTEGER NOT NULL DEFAULT 0",
         )?;
+    }
+
+    if version < 18 {
+        // The running balances (schema v18). Two columns on the voucher -- its own jod and how
+        // many legs it has -- and two tables of jod, per ledger and per ledger per day. The
+        // tables arrive complete from `schema.sql` (every CREATE there is IF NOT EXISTS); the
+        // columns cannot, so they are added here, and then the whole book is added up once so
+        // the figures are there before the first report reads them. After this step nothing
+        // backfills again: `voucher::post` and `voucher::cancel_at` keep it current from then on.
+        add_column_if_missing(conn, "voucher", "total_paise", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_if_missing(conn, "voucher", "entry_count", "INTEGER NOT NULL DEFAULT 0")?;
+        debug_assert!(
+            table_exists(conn, "ledger_balance").unwrap_or(false)
+                && table_exists(conn, "ledger_day").unwrap_or(false),
+            "schema.sql must create the running-balance tables before migrate runs"
+        );
+        crate::balances::rebuild_all(conn)?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

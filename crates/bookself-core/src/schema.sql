@@ -125,6 +125,13 @@ CREATE TABLE IF NOT EXISTS voucher (
     currency        TEXT,
     fx_rate_micro   INTEGER NOT NULL DEFAULT 0,
     fx_total        INTEGER NOT NULL DEFAULT 0,
+    -- The voucher's own jod and how many legs it has (schema v18). Written once by `post`, so a
+    -- report that counts vouchers reads the voucher row alone instead of adding the legs up
+    -- again: a lakh vouchers and thirty-six lakh legs is the difference between a scan and a
+    -- join. A cancelled voucher keeps both figures, because the counts are of what the shop
+    -- wrote, not of what it still owns -- only the running balances below leave it out.
+    total_paise     INTEGER NOT NULL DEFAULT 0,       -- the debit side, in paise
+    entry_count     INTEGER NOT NULL DEFAULT 0,       -- voucher_entry rows
     UNIQUE (company_id, voucher_type, number)
 );
 
@@ -246,6 +253,31 @@ CREATE TABLE IF NOT EXISTS voucher_clarification (
     marked_at  TEXT NOT NULL                         -- ISO timestamp, UTC, of the last look
 );
 
+-- The running balance of every ledger: the jod a report reads instead of walking the book
+-- (schema v18). One row per ledger, only live vouchers in it, kept by `voucher::post` (`+`) and
+-- `voucher::cancel_at` (`-`). A ledger's opening balance is *not* here -- it belongs to the
+-- ledger master, and keeping it in both places is how a trial balance starts counting it twice.
+CREATE TABLE IF NOT EXISTS ledger_balance (
+    ledger_id    INTEGER PRIMARY KEY REFERENCES ledger(id) ON DELETE CASCADE,
+    company_id   INTEGER NOT NULL REFERENCES company(id) ON DELETE CASCADE,
+    debit_paise  INTEGER NOT NULL DEFAULT 0,
+    credit_paise INTEGER NOT NULL DEFAULT 0
+);
+
+-- The same jod, one row per ledger per day: "where the ledger stood on a date" is this table's
+-- whole reason to exist. The balance as of a day is the lifetime figure minus the days after it,
+-- which is a handful of rows rather than a walk of the book.
+CREATE TABLE IF NOT EXISTS ledger_day (
+    ledger_id    INTEGER NOT NULL REFERENCES ledger(id) ON DELETE CASCADE,
+    company_id   INTEGER NOT NULL REFERENCES company(id) ON DELETE CASCADE,
+    date         TEXT    NOT NULL,
+    debit_paise  INTEGER NOT NULL DEFAULT 0,
+    credit_paise INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (ledger_id, date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_balance_company ON ledger_balance (company_id);
+CREATE INDEX IF NOT EXISTS idx_day_company_date ON ledger_day (company_id, date);
 CREATE INDEX IF NOT EXISTS idx_voucher_company_date ON voucher (company_id, date);
 CREATE INDEX IF NOT EXISTS idx_voucher_type_number ON voucher (company_id, voucher_type, number);
 CREATE INDEX IF NOT EXISTS idx_entry_voucher ON voucher_entry (voucher_id);

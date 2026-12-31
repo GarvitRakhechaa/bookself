@@ -15,7 +15,6 @@
 
 use crate::error::Result;
 use crate::money;
-use crate::reports;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +30,8 @@ const CHECK_LINES: &str = "Voucher lines";
 const CHECK_TRIAL_BALANCE: &str = "Trial balance";
 /// ... and for the check on the numbering.
 const CHECK_NUMBERS: &str = "Voucher numbers";
+/// ... and for the check that the kept running balances still say what the entries say.
+const CHECK_BALANCES: &str = "Running balances";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Check {
@@ -389,36 +390,63 @@ pub fn findings(conn: &Connection, company_id: Option<i64>) -> Result<Findings> 
     }
 
     // 6. The books of the active company must tally.
+    //
+    // Read from `voucher_entry`, not from the running balances the screen reads (schema v18).
+    // An audit asks the book itself: a file whose kept figures have drifted -- or been tampered
+    // with under them -- must still be caught here, and a report that quotes a summary cannot
+    // be the thing that audits the summary.
     if let Some(company_id) = company_id {
-        let tb = reports::trial_balance(conn, company_id, None)?;
+        let (total_debit, total_credit): (i64, i64) = conn.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN e.side = 'debit'  THEN e.amount ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN e.side = 'credit' THEN e.amount ELSE 0 END), 0)
+               FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
+              WHERE v.company_id = ?1 AND v.cancelled_at IS NULL",
+            [company_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let balanced = total_debit == total_credit;
         checks.push(Check {
             name: CHECK_TRIAL_BALANCE.into(),
-            ok: tb.balanced(),
-            detail: if tb.balanced() {
+            ok: balanced,
+            detail: if balanced {
                 "debits equal credits".into()
             } else {
                 format!(
                     "debits {:?} != credits {:?}",
-                    money::format_amount(tb.total_debit),
-                    money::format_amount(tb.total_credit)
+                    money::format_amount(total_debit),
+                    money::format_amount(total_credit)
                 )
             },
         });
-        if !tb.balanced() {
+        if !balanced {
             exceptions.push(Exception {
                 fault: Fault::TrialBalance,
                 check: CHECK_TRIAL_BALANCE,
                 label: CHECK_TRIAL_BALANCE.to_string(),
                 detail: format!(
                     "debits {} but credits {}",
-                    money::format_amount(tb.total_debit),
-                    money::format_amount(tb.total_credit)
+                    money::format_amount(total_debit),
+                    money::format_amount(total_credit)
                 ),
                 day: None,
                 ledger: None,
-                amount: Some(tb.total_debit - tb.total_credit),
+                amount: Some(total_debit - total_credit),
             });
         }
+
+        // The running balances the reports read (schema v18) against the entries they were
+        // built from. A cache that has drifted is not a wrong book -- `voucher_entry` is still
+        // the truth -- but it is a wrong report, so it is said out loud and named by ledger.
+        let drift = crate::balances::check(conn, company_id)?;
+        checks.push(Check {
+            name: CHECK_BALANCES.into(),
+            ok: drift.is_empty(),
+            detail: if drift.is_empty() {
+                "the kept balances agree with the entries".into()
+            } else {
+                drift.join("; ")
+            },
+        });
 
         // Duplicate voucher numbers would make the numbering scheme untrustworthy.
         let mut stmt = conn.prepare(

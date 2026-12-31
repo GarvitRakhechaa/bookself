@@ -33,30 +33,11 @@ pub fn ledger_balances(
     let from = date_from.map(dates::validate).transpose()?;
     let to = date_to.map(dates::validate).transpose()?;
 
-    let mut movement_stmt = conn.prepare(
-        "SELECT e.ledger_id,
-                SUM(CASE WHEN e.side = 'debit'  THEN e.amount ELSE 0 END) AS debits,
-                SUM(CASE WHEN e.side = 'credit' THEN e.amount ELSE 0 END) AS credits
-         FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
-         WHERE v.company_id = ?1
-           AND v.cancelled_at IS NULL
-           AND (?2 IS NULL OR v.date >= ?2)
-           AND (?3 IS NULL OR v.date <= ?3)
-         GROUP BY e.ledger_id",
-    )?;
-    let mut movements: std::collections::HashMap<i64, (i64, i64)> =
-        std::collections::HashMap::new();
-    let rows = movement_stmt.query_map(params![company_id, from, to], |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, i64>(2)?,
-        ))
-    })?;
-    for row in rows {
-        let (ledger_id, debits, credits) = row?;
-        movements.insert(ledger_id, (debits, credits));
-    }
+    // The movement comes from the running balances, not from the legs (schema v18): `post` and
+    // `cancel_at` already did this addition, once per voucher, and a report that repeats it is
+    // paying for the book again every time it is opened. A trial balance was fourteen seconds on
+    // a lakh vouchers because of that repetition; it is now a scan of the ledgers.
+    let movements = movements(conn, company_id, from.as_deref(), to.as_deref())?;
 
     let mut stmt = conn.prepare(
         "SELECT l.id, l.name, g.name AS group_name, g.nature, l.opening_balance
@@ -88,6 +69,76 @@ pub fn ledger_balances(
         balances.push(balance);
     }
     Ok(balances)
+}
+
+/// One company's movement per ledger, read off the running balances (schema v18).
+///
+/// Three shapes, because a balance as of a day is not a window over the same table:
+///
+/// * no window -- the lifetime figure, one row per ledger;
+/// * a window -- `ledger_day` inside it;
+/// * an as-of date and no start -- the lifetime figure minus the days *after* the date, which is
+///   a handful of rows on a book that has been running for years, and never a walk of the book.
+fn movements(
+    conn: &Connection,
+    company_id: i64,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<std::collections::HashMap<i64, (i64, i64)>> {
+    match (from, to) {
+        (None, None) => read_movements(
+            conn,
+            "SELECT ledger_id, debit_paise, credit_paise
+               FROM ledger_balance WHERE company_id = ?1",
+            &[&company_id],
+        ),
+        (Some(start), end) => read_movements(
+            conn,
+            "SELECT ledger_id, SUM(debit_paise), SUM(credit_paise)
+               FROM ledger_day
+              WHERE company_id = ?1 AND date >= ?2 AND (?3 IS NULL OR date <= ?3)
+              GROUP BY ledger_id",
+            &[&company_id, &start, &end],
+        ),
+        (None, Some(end)) => read_movements(
+            conn,
+            "SELECT b.ledger_id,
+                    b.debit_paise  - COALESCE(a.debits, 0),
+                    b.credit_paise - COALESCE(a.credits, 0)
+               FROM ledger_balance b
+               LEFT JOIN (SELECT ledger_id,
+                                 SUM(debit_paise)  AS debits,
+                                 SUM(credit_paise) AS credits
+                            FROM ledger_day
+                           WHERE company_id = ?1 AND date > ?2
+                           GROUP BY ledger_id) a ON a.ledger_id = b.ledger_id
+              WHERE b.company_id = ?1",
+            &[&company_id, &end],
+        ),
+    }
+}
+
+/// The `GROUP BY ledger_id` behind [`movements`]: `(debits, credits)` per ledger.
+fn read_movements(
+    conn: &Connection,
+    sql: &str,
+    args: &[&dyn rusqlite::ToSql],
+) -> Result<std::collections::HashMap<i64, (i64, i64)>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(args, |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    let mut movements: std::collections::HashMap<i64, (i64, i64)> =
+        std::collections::HashMap::new();
+    for row in rows {
+        let (ledger_id, debits, credits) = row?;
+        movements.insert(ledger_id, (debits, credits));
+    }
+    Ok(movements)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2274,14 +2325,14 @@ pub fn statistics(
         },
     )?;
 
-    // The one figure that is not on the voucher row: how many ledger lines the live vouchers
-    // have between them, which the report calls `entries`.
+    // How many ledger lines the live vouchers have between them, which the report calls
+    // `entries`. The count is kept on the voucher (schema v18), so this adds a lakh small numbers
+    // together instead of walking thirty-six lakh legs to count them.
     let entries: i64 = conn.query_row(
-        "SELECT COUNT(*)
-         FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
-         WHERE v.company_id = ?1 AND v.cancelled_at IS NULL
-           AND (?2 IS NULL OR v.date >= ?2)
-           AND (?3 IS NULL OR v.date <= ?3)",
+        "SELECT COALESCE(SUM(entry_count), 0) FROM voucher
+         WHERE company_id = ?1 AND cancelled_at IS NULL
+           AND (?2 IS NULL OR date >= ?2)
+           AND (?3 IS NULL OR date <= ?3)",
         rusqlite::params![company_id, from, to],
         |row| row.get(0),
     )?;

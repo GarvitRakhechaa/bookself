@@ -304,8 +304,18 @@ fn bulk_seed(conn: &Connection, company: &Company, total: usize) {
     tx.commit().expect("commit");
     let seconds = started.elapsed().as_secs_f64();
     println!(
-        "bulk seeded {total} vouchers in {seconds:.0}s ({:.0} a second)\n",
+        "bulk seeded {total} vouchers in {seconds:.0}s ({:.0} a second)",
         total as f64 / seconds
+    );
+
+    // The seeder writes the legs itself, so the running balances the reports read (schema v18)
+    // have to be built once here. Without this line the sheet below would be timing an empty
+    // cache and the numbers would be a lie -- fast, and meaningless.
+    let built = Instant::now();
+    bookself_core::balances::rebuild_all(conn).expect("running balances");
+    println!(
+        "running balances built in {:.0}s\n",
+        built.elapsed().as_secs_f64()
     );
 }
 

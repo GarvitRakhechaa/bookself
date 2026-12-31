@@ -30,6 +30,8 @@
 
 pub mod appdirs;
 pub mod backup;
+/// Running balances: the jod every report reads instead of walking the book (schema v18).
+pub mod balances;
 pub mod bank_statement;
 pub mod bill;
 /// The bill on paper: one HTML file the shop's own browser prints (no PDF writer, no new
