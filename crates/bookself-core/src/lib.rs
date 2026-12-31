@@ -76,6 +76,7 @@ pub mod reports;
 pub mod search;
 pub mod stock;
 /// The people who use the books, and what each of them may do -- the roles behind m79.
+pub mod upi;
 pub mod users;
 pub mod voucher;
 pub mod vouchers;

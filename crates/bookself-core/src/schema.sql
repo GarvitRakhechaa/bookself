@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS company (
     bank_account      TEXT,
     bank_ifsc         TEXT,
     bank_branch       TEXT,
+    upi_vpa           TEXT,                           -- UPI ID the bill's QR pays (m134)
     terms             TEXT,                           -- one term per line; numbered when printed
     created_at        TEXT    NOT NULL
 );

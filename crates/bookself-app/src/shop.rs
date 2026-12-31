@@ -9,6 +9,7 @@
 use crate::i18n::{Key, Lang};
 use bookself_core::company::{self, BillDetails};
 use bookself_core::models::Company;
+use bookself_core::upi;
 use bookself_core::users::{Need, Role};
 use eframe::egui;
 use rusqlite::Connection;
@@ -28,6 +29,10 @@ pub struct Shop {
     bank_account: String,
     bank_ifsc: String,
     bank_branch: String,
+    /// The UPI ID the QR on every bill pays (m134). Typed here because it is the shop's own
+    /// fact, like its bank account -- and because a code that pays the wrong id is money gone
+    /// to a stranger, so the shop types it once and the engine checks it.
+    upi: String,
     terms: String,
     /// The last thing the engine said, kept next to the form.
     outcome: Option<String>,
@@ -48,6 +53,7 @@ impl Shop {
             bank_account: String::new(),
             bank_ifsc: String::new(),
             bank_branch: String::new(),
+            upi: String::new(),
             terms: String::new(),
             outcome: None,
             loaded_for: None,
@@ -78,6 +84,7 @@ impl Shop {
         self.bank_account = firm.bank_account.clone().unwrap_or_default();
         self.bank_ifsc = firm.bank_ifsc.clone().unwrap_or_default();
         self.bank_branch = firm.bank_branch.clone().unwrap_or_default();
+        self.upi = firm.upi_vpa.clone().unwrap_or_default();
         self.terms = firm.terms.clone().unwrap_or_default();
     }
 
@@ -245,6 +252,14 @@ impl Shop {
                 );
                 ui.end_row();
 
+                ui.strong(lang.t(Key::FieldUpiId));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.upi)
+                        .hint_text(lang.t(Key::HintUpiId))
+                        .desired_width(280.0),
+                );
+                ui.end_row();
+
                 ui.strong(lang.t(Key::FieldTerms));
                 ui.add(
                     egui::TextEdit::multiline(&mut self.terms)
@@ -283,6 +298,20 @@ impl Shop {
                     self.refresh(&saved);
                     self.outcome = Some(lang.t(Key::MsgDetailsSaved).to_string());
                     written = true;
+                }
+                Err(error) => self.outcome = Some(error.to_string()),
+            }
+            // The UPI ID last, and on its own: it is what the QR on a bill depends on, so a
+            // refused one should leave the letterhead and the address saved -- and say why in
+            // the same line the shopkeeper is already reading.
+            match upi::set(conn, firm.id, Some(self.upi.as_str())) {
+                Ok(saved) => {
+                    self.refresh(&saved);
+                    if written {
+                        // Everything was kept, so this is the ordinary saved line. When the
+                        // details were refused, that message stays: it is the one to fix.
+                        self.outcome = Some(lang.t(Key::MsgDetailsSaved).to_string());
+                    }
                 }
                 Err(error) => self.outcome = Some(error.to_string()),
             }
@@ -325,6 +354,7 @@ mod tests {
             bank_account: None,
             bank_ifsc: None,
             bank_branch: None,
+            upi_vpa: None,
             terms: None,
         }
     }

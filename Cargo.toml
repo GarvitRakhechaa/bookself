@@ -14,6 +14,10 @@ authors = ["Bookself contributors"]
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The QR on a bill (m134). Pure Rust, no network, no unsafe: it turns a string into a
+# matrix. `default-features = false` keeps the `image` crate out -- the sheet carries the
+# code as inline SVG, and a PNG encoder is a dependency this paper never needed.
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 # Keep release binaries small and fast for a desktop app.
 [profile.release]

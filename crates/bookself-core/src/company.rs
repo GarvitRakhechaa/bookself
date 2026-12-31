@@ -26,6 +26,7 @@ fn map_company(row: &Row<'_>) -> rusqlite::Result<Company> {
         bank_account: row.get("bank_account")?,
         bank_ifsc: row.get("bank_ifsc")?,
         bank_branch: row.get("bank_branch")?,
+        upi_vpa: row.get("upi_vpa")?,
         terms: row.get("terms")?,
     })
 }

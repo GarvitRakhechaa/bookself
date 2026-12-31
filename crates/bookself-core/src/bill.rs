@@ -54,6 +54,9 @@ pub struct Seller {
     pub bank_account: Option<String>,
     pub bank_ifsc: Option<String>,
     pub bank_branch: Option<String>,
+    /// The UPI ID the bill's QR pays (m134). `None` prints no QR at all: a code that pays
+    /// nobody is worse than no code, because the customer finds out after scanning it.
+    pub upi_vpa: Option<String>,
     /// One term per line. Numbering them is the paper's job.
     pub terms: Option<String>,
 }
@@ -578,6 +581,7 @@ pub fn seller_of(conn: &Connection, company_id: i64) -> Result<Seller> {
         bank_account: fresh.bank_account,
         bank_ifsc: fresh.bank_ifsc,
         bank_branch: fresh.bank_branch,
+        upi_vpa: fresh.upi_vpa,
         terms: fresh.terms,
     })
 }

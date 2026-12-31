@@ -202,6 +202,10 @@ pub struct Company {
     pub bank_account: Option<String>,
     pub bank_ifsc: Option<String>,
     pub bank_branch: Option<String>,
+    /// The UPI ID a bill's QR pays into (m134): `shop@okhdfcbank`. `None` is a shop that has
+    /// not given one, and its bills print no QR at all -- a code that pays nobody is worse
+    /// than no code, because a customer only finds out after scanning it.
+    pub upi_vpa: Option<String>,
     /// Terms and conditions: one term per line, numbered when the paper is drawn.
     pub terms: Option<String>,
 }

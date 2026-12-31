@@ -20,6 +20,7 @@ use crate::bill::{pan_from_gstin, Bill};
 use crate::items::quantity_text;
 use crate::models::VoucherType;
 use crate::money;
+use crate::upi;
 
 /// Every word that appears on the sheet.
 ///
@@ -112,6 +113,9 @@ pub struct Labels<'a> {
     pub ifsc: &'a str,
     pub branch: &'a str,
     pub amount_in_words: &'a str,
+    /// The words beside the QR (m134): what to do with it, and which id it pays.
+    pub scan_to_pay: &'a str,
+    pub upi_id: &'a str,
     pub note: &'a str,
     pub terms: &'a str,
     pub for_shop: &'a str,
@@ -190,6 +194,8 @@ impl Labels<'_> {
             ifsc: "IFSC Code",
             branch: "Branch",
             amount_in_words: "Amount in words",
+            scan_to_pay: "Scan to pay",
+            upi_id: "UPI ID",
             note: "Note",
             terms: "Terms & Conditions",
             for_shop: "For",
@@ -1026,6 +1032,53 @@ fn sums(html: &mut String, bill: &Bill, labels: &Labels) {
         escape(&money::format_paise(bill.total))
     ));
     html.push_str("</table>\n");
+
+    upi_block(html, bill, labels);
+}
+
+/// The code a customer scans to pay this bill (m134).
+///
+/// Printed when three things are true -- the shop has given a UPI ID, the sheet is one a buyer
+/// pays, and there is something to pay -- and quietly absent otherwise, because a bill for
+/// nothing, or a bill the shop itself pays, needs no code.
+///
+/// The code is drawn **into the sheet** as inline SVG, never as an `<img src>` pointing
+/// somewhere: this page is a file on a shop's disk that has to carry the same information with
+/// the line down as with it up. If the code cannot be drawn the bill still prints, without it:
+/// the money is owed either way, and the shop's id is written beside where the code would be.
+fn upi_block(html: &mut String, bill: &Bill, labels: &Labels) {
+    let Some(vpa) = bill.seller.upi_vpa.as_deref() else {
+        return;
+    };
+    // A purchase is money leaving the shop and a debit note is the shop's own claim; neither is
+    // something the person holding this sheet came to pay.
+    if bill.total <= 0 || !matches!(bill.kind, VoucherType::Sale | VoucherType::CreditNote) {
+        return;
+    }
+    let data = upi::payload(&bill.seller.name, vpa, bill.total, &bill.number);
+    let Ok(svg) = upi::qr_svg(&data, 96) else {
+        return;
+    };
+    html.push_str(
+        "<div class=\"upi\" style=\"display:flex;gap:5mm;align-items:center;margin-top:4mm;\
+         padding-top:3mm;border-top:1px dashed #999;page-break-inside:avoid;\">\n",
+    );
+    html.push_str("<div style=\"flex:0 0 auto;line-height:0;\">");
+    html.push_str(&svg);
+    html.push_str("</div>\n");
+    html.push_str(&format!(
+        "<div style=\"flex:1 1 auto;font-size:10px;line-height:1.5;\">\
+         <div style=\"font-size:11px;font-weight:700;\">{}</div>\
+         <div>{}: <strong>{}</strong></div>\
+         <div>{}: <strong>{}</strong></div>\
+         </div>\n",
+        escape(labels.scan_to_pay),
+        escape(labels.upi_id),
+        escape(vpa),
+        escape(labels.grand_total),
+        escape(&money::format_paise(bill.total))
+    ));
+    html.push_str("</div>\n");
 }
 
 /// The foot of the sheet: the total in words, the narration, the terms numbered, and the line
@@ -1655,6 +1708,7 @@ mod tests {
                 bank_account: Some("1577102000023302".to_string()),
                 bank_ifsc: Some("IBA00001577".to_string()),
                 bank_branch: Some("Vasai (East)".to_string()),
+                upi_vpa: None,
                 terms: Some(
                     "Goods once sold will not be taken back.\nSubject to Mumbai jurisdiction."
                         .to_string(),

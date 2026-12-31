@@ -575,6 +575,7 @@ mod tests {
                 bank_account: None,
                 bank_ifsc: None,
                 bank_branch: None,
+                upi_vpa: None,
                 terms: None,
             },
             party: "Ram Traders".to_string(),
