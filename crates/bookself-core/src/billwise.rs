@@ -293,10 +293,14 @@ pub fn billwise(
             advance = -advance;
         }
 
+        // The same trap the ageing report fell into: this runs once per party, and asked the
+        // other way round it reads the company's whole book for every one of them. `CROSS JOIN`
+        // pins the order so the party's own entries are read first -- a handful of rows instead
+        // of a book -- and the answer is the same rows in the same order.
         let mut entries = conn.prepare(
             "SELECT v.id, v.number, v.voucher_type, v.date, e.side, SUM(e.amount)
-             FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
-             WHERE v.company_id = ?1 AND e.ledger_id = ?2
+             FROM voucher_entry e CROSS JOIN voucher v ON v.id = e.voucher_id
+             WHERE e.ledger_id = ?2 AND v.company_id = ?1
                AND v.cancelled_at IS NULL AND v.date <= ?3
              GROUP BY v.id, e.side
              ORDER BY v.date, v.id",

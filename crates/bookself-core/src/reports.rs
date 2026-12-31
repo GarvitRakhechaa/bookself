@@ -459,8 +459,17 @@ pub struct Snapshot {
 }
 
 pub fn snapshot(conn: &Connection, company: &Company) -> Result<Snapshot> {
-    let tb = trial_balance(conn, company.id, None)?;
+    // One pass, not two. The trial balance is these same balances with the empty rows dropped,
+    // and its two totals are simply what the rows add up to -- so reading the whole book a
+    // second time to learn them made the dashboard cost twice what it needs to. A row that nets
+    // to zero adds nothing to either total, which is why leaving those rows in changes no figure.
     let balances = ledger_balances(conn, company.id, None, None, true)?;
+    let mut total_debit = 0;
+    let mut total_credit = 0;
+    for balance in &balances {
+        total_debit += balance.debit_balance();
+        total_credit += balance.credit_balance();
+    }
 
     let sum_for = |group: &str| -> i64 {
         balances
@@ -473,9 +482,9 @@ pub fn snapshot(conn: &Connection, company: &Company) -> Result<Snapshot> {
     Ok(Snapshot {
         vouchers: voucher::count(conn, company.id)?,
         ledgers: ledger::list(conn, company.id, None)?.len() as i64,
-        trial_balance_ok: tb.balanced(),
-        total_debit: tb.total_debit,
-        total_credit: tb.total_credit,
+        trial_balance_ok: total_debit == total_credit,
+        total_debit,
+        total_credit,
         cash_and_bank: sum_for("Cash-in-Hand") + sum_for("Bank Accounts"),
         receivables: sum_for("Sundry Debtors"),
         payables: -sum_for("Sundry Creditors"),
@@ -633,10 +642,17 @@ pub fn ageing(
             open.push((opened.clone(), opened_amount));
         }
 
+        // `CROSS JOIN` is not decoration: it pins the order the two tables are read in, and the
+        // order SQLite picks on its own here is the wrong one. This query runs once per party, so
+        // asked the other way round it walks the company's whole book for every party -- the
+        // report then costs the square of the shop. At fifty thousand vouchers that was two
+        // hundred and forty seconds; ten times the book would have been over an hour. Reading the
+        // party's own entries first is a handful of rows per party, the same answer in the same
+        // order, and the sort is over those rows and not over the book.
         let mut stmt = conn.prepare(
             "SELECT v.date, e.side, e.amount
-             FROM voucher_entry e JOIN voucher v ON v.id = e.voucher_id
-             WHERE v.company_id = ?1 AND e.ledger_id = ?2
+             FROM voucher_entry e CROSS JOIN voucher v ON v.id = e.voucher_id
+             WHERE e.ledger_id = ?2 AND v.company_id = ?1
                AND v.cancelled_at IS NULL AND v.date <= ?3
              ORDER BY v.date, v.id, e.id",
         )?;

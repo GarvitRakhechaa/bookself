@@ -24,6 +24,16 @@ pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    // A book grows, and a grown book is tens or hundreds of megabytes: ten lakh vouchers is
+    // 348 MB on the disk and 3.6 million ledger legs. SQLite's own default page cache is 2 MB,
+    // so a report that walks the book reads it off the disk again and again -- the same trial
+    // balance cost 259 ms at fifty thousand vouchers and nineteen seconds at ten lakh, and most
+    // of that is reading, not arithmetic. A quarter of a gigabyte of cache, a memory-mapped file
+    // and sorts kept in RAM are small change for a desktop that already runs a windowed app,
+    // and they are the difference between a report and a coffee break.
+    conn.pragma_update(None, "cache_size", -262_144)?; // kilobytes: 256 MB of pages
+    conn.pragma_update(None, "mmap_size", 268_435_456)?; // 256 MB of the file mapped
+    conn.pragma_update(None, "temp_store", "MEMORY")?; // sorts and GROUP BY in RAM
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     Ok(conn)
 }
