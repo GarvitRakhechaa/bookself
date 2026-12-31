@@ -638,13 +638,40 @@ fn ageing_bucket_names() -> Vec<String> {
         .collect()
 }
 
-/// `part` of `whole`, in basis points, rounded half-up.
-fn part_in_bp(part: i64, whole: i64) -> i64 {
+/// `part` of `whole`, in basis points, rounded half-up and keeping the sign.
+///
+/// A margin can be below zero and has to say so, so the rounding has to work on both sides
+/// of it; a share of nothing is zero rather than an error.
+/// `part` of `whole` of a value, rounded half-up: what a share of a shelf is worth.
+///
+/// A return comes back at the average the goods were carrying when they went out, and that
+/// average is the shelf's value over its quantity -- this is that division, for money.
+fn share_of(value: i64, part: i64, whole: i64) -> i64 {
     if part <= 0 || whole <= 0 {
         return 0;
     }
+    let numerator = i128::from(value) * i128::from(part);
+    let denominator = i128::from(whole);
+    let rounded = if numerator >= 0 {
+        (numerator + denominator / 2) / denominator
+    } else {
+        (numerator - denominator / 2) / denominator
+    };
+    rounded as i64
+}
+
+fn share_bp(part: i64, whole: i64) -> i64 {
+    if whole <= 0 {
+        return 0;
+    }
     let numerator = i128::from(part) * 10_000;
-    ((numerator + i128::from(whole) / 2) / i128::from(whole)) as i64
+    let denominator = i128::from(whole);
+    let rounded = if numerator >= 0 {
+        (numerator + denominator / 2) / denominator
+    } else {
+        (numerator - denominator / 2) / denominator
+    };
+    rounded as i64
 }
 
 /// What one side of the books owes or is owed, aged as at a date.
@@ -2007,7 +2034,7 @@ pub fn movement_analysis(
             out_value,
             closing_qty: stepper.qty(),
             closing_value: stepper.value(),
-            moved_bp: part_in_bp(out_qty, available),
+            moved_bp: share_bp(out_qty, available),
         };
         if row.is_idle() {
             idle_items += 1;
@@ -2028,6 +2055,293 @@ pub fn movement_analysis(
         total_out_value,
         total_closing_value,
         idle_items,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// item profitability: what the goods earned (m131)
+// ---------------------------------------------------------------------------
+//
+// The stock summary says what is on the shelf; the movement sheet says what left it. Neither
+// says whether the shop made anything, because both read the shelf's money, and a sale's
+// money is the customer's price. This sheet puts the two side by side, item by item: what the
+// lines were billed at (before tax), what those goods cost the shop when they left the shelf,
+// and the difference.
+//
+// The cost is the drop in the shelf's own value around each sale -- the same walk
+// [`movement_analysis`] takes -- so the cost column here and the out value there cannot
+// disagree, and a sale at a different price does not move what the goods cost.
+//
+// A credit note takes the sale and the margin back with the goods: it is a return, and a
+// return that still showed a profit would be a sheet telling two stories. What comes off the
+// cost is what the goods cost when they went out -- the shelf's average before the return --
+// and not the rate the note billed them back at, or a return would book a profit of its own.
+
+/// One item's trade in a period: what it sold for, what it cost, and the margin.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfitRow {
+    pub item: String,
+    pub unit: String,
+    /// Milli-units sold in the window, net of what came back.
+    pub qty: i64,
+    /// Paise the lines were billed at, before tax, net of credit notes.
+    pub sale_value: i64,
+    /// Paise the goods cost the shop as they left the shelf, net of what came back.
+    pub cost_value: i64,
+    /// `sale_value - cost_value`. Below zero means the shop sold at a loss.
+    pub margin: i64,
+    /// The margin as a share of the sale value, in basis points: 2000 is 20%. Signed, so a
+    /// loss reads as a loss. Zero when there was nothing to sell.
+    pub margin_bp: i64,
+}
+
+impl ProfitRow {
+    /// True when the goods went out for less than they cost.
+    pub fn is_loss(&self) -> bool {
+        self.margin < 0
+    }
+}
+
+/// What every item earned over a period.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemProfitability {
+    pub period_start: Option<String>,
+    pub period_end: Option<String>,
+    /// One row per item that sold something: the best margin first, then by name.
+    pub rows: Vec<ProfitRow>,
+    pub total_sale_value: i64,
+    pub total_cost_value: i64,
+    pub total_margin: i64,
+    /// The whole shop's margin as a share of its sales, in basis points.
+    pub total_margin_bp: i64,
+    /// How many items went out below cost: the number a shopkeeper opens this for.
+    pub below_cost: usize,
+}
+
+impl ItemProfitability {
+    /// True when nothing was sold in the window.
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// What each item earned between two days, costed at the shelf's own average.
+pub fn item_profitability(
+    conn: &Connection,
+    company_id: i64,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<ItemProfitability> {
+    let from = date_from.map(dates::validate).transpose()?;
+    let to = date_to.map(dates::validate).transpose()?;
+
+    let mut rows = Vec::new();
+    for item in items::list(conn, company_id, false)? {
+        let moves = stock::movements(conn, item.id)?;
+
+        // The shelf is walked from its opening stock, because the average the goods left at
+        // is the average of everything that came before them, in or out of the window.
+        let mut stepper = Stepper::for_item(&item);
+        let mut qty = 0i64;
+        let mut sale_value = 0i64;
+        let mut cost_value = 0i64;
+
+        for movement in &moves {
+            if after_end(&movement.date, to.as_deref()) {
+                break;
+            }
+            let before = stepper.value();
+            let before_qty = stepper.qty();
+            stepper.step(movement.quantity, movement.amount);
+            if before_start(&movement.date, from.as_deref()) {
+                continue;
+            }
+            let after = stepper.value();
+            match movement.voucher_type.as_str() {
+                "sale" => {
+                    qty += -movement.quantity;
+                    sale_value += movement.amount;
+                    cost_value += before - after;
+                }
+                "credit_note" => {
+                    // The goods came back, so the sale and its margin come back with them --
+                    // at the cost they left at, which is the shelf's average before the
+                    // return, not the rate the note billed them back at.
+                    qty -= movement.quantity;
+                    sale_value -= movement.amount;
+                    cost_value -= share_of(before, movement.quantity, before_qty);
+                }
+                // A purchase, a debit note or a stock journal moves the shelf, and moves the
+                // average with it, but it is not a sale and has no margin of its own.
+                _ => {}
+            }
+        }
+
+        if qty == 0 && sale_value == 0 {
+            continue;
+        }
+        let margin = sale_value - cost_value;
+        rows.push(ProfitRow {
+            item: item.name.clone(),
+            unit: item.unit.clone(),
+            qty,
+            sale_value,
+            cost_value,
+            margin,
+            margin_bp: share_bp(margin, sale_value),
+        });
+    }
+
+    // The best margin first: the sheet is read from the top, and a loss has no business
+    // hiding under a page of profit.
+    rows.sort_by(|a, b| b.margin.cmp(&a.margin).then_with(|| a.item.cmp(&b.item)));
+
+    let total_sale_value: i64 = rows.iter().map(|row| row.sale_value).sum();
+    let total_cost_value: i64 = rows.iter().map(|row| row.cost_value).sum();
+    let total_margin = total_sale_value - total_cost_value;
+
+    Ok(ItemProfitability {
+        period_start: from,
+        period_end: to,
+        below_cost: rows.iter().filter(|row| row.is_loss()).count(),
+        total_sale_value,
+        total_cost_value,
+        total_margin,
+        total_margin_bp: share_bp(total_margin, total_sale_value),
+        rows,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// actual vs billed: what left the shop and what has a bill against it (m131)
+// ---------------------------------------------------------------------------
+//
+// A delivery challan sends goods out before the bill is written -- that is what it is for --
+// and a bill later takes the challan over (`voucher.billed_as`). The question this sheet
+// answers is the one the shop asks at the end of the month: which goods went out of the
+// godown and still have no bill against them.
+//
+// So the sheet reads the two papers side by side, item by item: what went out on challans,
+// what was billed, the difference between them, and -- because a difference can also mean a
+// bill that billed last month's challan -- how much of the difference is goods whose challan
+// nobody has billed yet.
+
+/// One item's goods out against its goods billed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BilledRow {
+    pub item: String,
+    pub unit: String,
+    /// Milli-units that went out on delivery challans in the window.
+    pub sent_qty: i64,
+    /// Milli-units billed on sales in the window.
+    pub billed_qty: i64,
+    /// `sent_qty - billed_qty`: positive means more went out than was billed.
+    pub difference: i64,
+    /// Milli-units out on a challan nobody has billed yet. This is the part of the
+    /// difference that is real waiting, and not a bill that billed an older challan.
+    pub waiting_qty: i64,
+}
+
+impl BilledRow {
+    /// True when goods left the shop on a challan with no bill against it.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting_qty != 0
+    }
+}
+
+/// Every item's goods out, against the bills written for them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActualVsBilled {
+    pub period_start: Option<String>,
+    pub period_end: Option<String>,
+    /// One row per item that moved on a challan or a bill: the most waiting first.
+    pub rows: Vec<BilledRow>,
+    pub total_sent_qty: i64,
+    pub total_billed_qty: i64,
+    pub total_difference: i64,
+    pub total_waiting_qty: i64,
+    /// How many items have goods out with no bill against them.
+    pub open_items: usize,
+}
+
+impl ActualVsBilled {
+    /// True when neither a challan nor a bill moved in the window.
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// What went out on a challan and what was billed, item by item.
+///
+/// A challan keeps its lines after a bill takes it over -- the paper does not become a bill --
+/// so both sides are counted and the difference is what the shop still has to write a bill
+/// for. A cancelled challan sent nothing, and a cancelled bill wanted nothing.
+pub fn actual_vs_billed(
+    conn: &Connection,
+    company_id: i64,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<ActualVsBilled> {
+    let from = date_from.map(dates::validate).transpose()?;
+    let to = date_to.map(dates::validate).transpose()?;
+
+    let mut stmt = conn.prepare(
+        "SELECT i.name, i.unit,
+                SUM(CASE WHEN v.voucher_type = 'delivery_challan' THEN -l.quantity ELSE 0 END),
+                SUM(CASE WHEN v.voucher_type = 'sale' THEN -l.quantity ELSE 0 END),
+                SUM(CASE WHEN v.voucher_type = 'delivery_challan' AND v.billed_as IS NULL
+                         THEN -l.quantity ELSE 0 END)
+         FROM voucher_line l
+         JOIN voucher v ON v.id = l.voucher_id
+         JOIN item i ON i.id = l.item_id
+         WHERE i.company_id = ?1
+           AND v.cancelled_at IS NULL
+           AND v.voucher_type IN ('delivery_challan', 'sale')
+           AND (?2 IS NULL OR v.date >= ?2)
+           AND (?3 IS NULL OR v.date <= ?3)
+         GROUP BY i.id, i.name, i.unit",
+    )?;
+    let found = stmt.query_map(params![company_id, from, to], |row| {
+        Ok(BilledRow {
+            item: row.get(0)?,
+            unit: row.get(1)?,
+            sent_qty: row.get(2)?,
+            billed_qty: row.get(3)?,
+            difference: 0,
+            waiting_qty: row.get(4)?,
+        })
+    })?;
+
+    let mut rows = Vec::new();
+    for row in found {
+        let mut row = row?;
+        row.difference = row.sent_qty - row.billed_qty;
+        if row.sent_qty == 0 && row.billed_qty == 0 {
+            continue;
+        }
+        rows.push(row);
+    }
+
+    // The goods nobody has billed come first: that is the list the shop works down.
+    rows.sort_by(|a, b| {
+        b.waiting_qty
+            .cmp(&a.waiting_qty)
+            .then_with(|| a.item.cmp(&b.item))
+    });
+
+    let total_sent_qty: i64 = rows.iter().map(|row| row.sent_qty).sum();
+    let total_billed_qty: i64 = rows.iter().map(|row| row.billed_qty).sum();
+    let total_waiting_qty: i64 = rows.iter().map(|row| row.waiting_qty).sum();
+
+    Ok(ActualVsBilled {
+        period_start: from,
+        period_end: to,
+        open_items: rows.iter().filter(|row| row.is_waiting()).count(),
+        rows,
+        total_sent_qty,
+        total_billed_qty,
+        total_difference: total_sent_qty - total_billed_qty,
+        total_waiting_qty,
     })
 }
 

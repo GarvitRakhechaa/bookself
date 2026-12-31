@@ -26,9 +26,10 @@ use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::interest::Interest;
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
-    BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger, LedgerStatement,
-    MovementAnalysis, Outstanding, PartyRegister, ProfitAndLoss, RatioUnit, Ratios, Register,
-    RegisterRow, Statistics, StockAgeing, StockSummary, TrialBalance,
+    ActualVsBilled, BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger,
+    ItemProfitability, LedgerStatement, MovementAnalysis, Outstanding, PartyRegister,
+    ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow, Statistics, StockAgeing, StockSummary,
+    TrialBalance,
 };
 use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
@@ -612,6 +613,8 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::Interest(report) => interest_table(ui, report, lang),
         Report::StockAgeing(report) => stock_ageing_table(ui, report, lang),
         Report::MovementAnalysis(report) => movement_table(ui, report, lang),
+        Report::ItemProfitability(report) => profit_table(ui, report, lang),
+        Report::ActualVsBilled(report) => billed_table(ui, report, lang),
         Report::Statistics(statistics) => statistics_table(ui, statistics, lang),
         Report::GroupVouchers(report) => group_vouchers_table(ui, report, lang),
     }
@@ -932,6 +935,139 @@ fn movement_table(ui: &mut egui::Ui, report: &MovementAnalysis, lang: Lang) -> O
             "{} {}",
             lang.t(Key::MsgIdleItems),
             report.idle_items
+        ));
+    }
+    wanted
+}
+
+/// What each item earned (m131): the price it sold at against the cost it left the shelf at.
+///
+/// The cost column is the shelf's own money -- the same figure the movement sheet calls its
+/// out value -- so this page and that one cannot tell different stories about the same goods.
+/// The item's name is a door onto its ledger, where the moves behind the figure are.
+fn profit_table(ui: &mut egui::Ui, report: &ItemProfitability, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report("item_profitability"));
+        ui.separator();
+        ui.weak(format!(
+            "{}  ..  {}",
+            report.period_start.as_deref().unwrap_or("-"),
+            report.period_end.as_deref().unwrap_or("-")
+        ));
+    });
+    ui.add_space(4.0);
+
+    if report.is_empty() {
+        ui.label(lang.t(Key::MsgProfitNone));
+        return None;
+    }
+
+    let mut wanted: Option<Target> = None;
+    egui::Grid::new("report-item-profitability")
+        .num_columns(6)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnItem));
+            ui.strong(lang.t(Key::ColumnQty));
+            ui.strong(lang.t(Key::ColumnSaleValue));
+            ui.strong(lang.t(Key::ColumnCost));
+            ui.strong(lang.t(Key::ColumnMargin));
+            ui.strong(lang.t(Key::ColumnMarginPct));
+            ui.end_row();
+
+            for line in &report.rows {
+                if ui.link(line.item.as_str()).clicked() {
+                    wanted = Some(Target::Item(line.item.clone()));
+                }
+                ui.monospace(items::quantity_text(line.qty));
+                ui.monospace(money::format_amount(line.sale_value));
+                ui.monospace(money::format_amount(line.cost_value));
+                ui.monospace(money::format_amount(line.margin));
+                ui.monospace(money::rate_text(line.margin_bp));
+                ui.end_row();
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.label("");
+            ui.strong(money::format_amount(report.total_sale_value));
+            ui.strong(money::format_amount(report.total_cost_value));
+            ui.strong(money::format_amount(report.total_margin));
+            ui.strong(money::rate_text(report.total_margin_bp));
+            ui.end_row();
+        });
+
+    ui.add_space(2.0);
+    if report.below_cost > 0 {
+        ui.weak(format!(
+            "{} {}",
+            lang.t(Key::MsgBelowCost),
+            report.below_cost
+        ));
+    }
+    wanted
+}
+
+/// What left the shop and what has a bill against it (m131).
+///
+/// The difference is the shop's question and the waiting column is its answer: a difference
+/// can also be a bill that billed last month's challan, and only a challan nobody has billed
+/// is real money owed a paper.
+fn billed_table(ui: &mut egui::Ui, report: &ActualVsBilled, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report("actual_vs_billed"));
+        ui.separator();
+        ui.weak(format!(
+            "{}  ..  {}",
+            report.period_start.as_deref().unwrap_or("-"),
+            report.period_end.as_deref().unwrap_or("-")
+        ));
+    });
+    ui.add_space(4.0);
+
+    if report.is_empty() {
+        ui.label(lang.t(Key::MsgNothingBilled));
+        return None;
+    }
+
+    let mut wanted: Option<Target> = None;
+    egui::Grid::new("report-actual-vs-billed")
+        .num_columns(5)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnItem));
+            ui.strong(lang.t(Key::ColumnSent));
+            ui.strong(lang.t(Key::ColumnBilled));
+            ui.strong(lang.t(Key::ColumnDifference));
+            ui.strong(lang.t(Key::ColumnWaiting));
+            ui.end_row();
+
+            for line in &report.rows {
+                if ui.link(line.item.as_str()).clicked() {
+                    wanted = Some(Target::Item(line.item.clone()));
+                }
+                ui.monospace(items::quantity_text(line.sent_qty));
+                ui.monospace(items::quantity_text(line.billed_qty));
+                ui.monospace(items::quantity_text(line.difference));
+                ui.monospace(items::quantity_text(line.waiting_qty));
+                ui.end_row();
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.strong(items::quantity_text(report.total_sent_qty));
+            ui.strong(items::quantity_text(report.total_billed_qty));
+            ui.strong(items::quantity_text(report.total_difference));
+            ui.strong(items::quantity_text(report.total_waiting_qty));
+            ui.end_row();
+        });
+
+    ui.add_space(2.0);
+    if report.open_items > 0 {
+        ui.weak(format!(
+            "{} {}",
+            lang.t(Key::MsgGoodsOutNoBill),
+            report.open_items
         ));
     }
     wanted

@@ -17,8 +17,9 @@ use crate::items;
 use crate::models::{Company, LedgerBalance, Side, Voucher, VoucherType};
 use crate::money;
 use crate::reports::{
-    self, side_label, BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement,
-    MovementAnalysis, ProfitAndLoss, Ratios, StockAgeing, StockSummary, TrialBalance,
+    self, side_label, ActualVsBilled, BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger,
+    ItemProfitability, LedgerStatement, MovementAnalysis, ProfitAndLoss, Ratios, StockAgeing,
+    StockSummary, TrialBalance,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -62,6 +63,12 @@ pub enum Report {
     /// What moved between two days (m130): opening, in, out and closing, per item, with the
     /// share of what was on the shelf that actually left the door.
     MovementAnalysis(MovementAnalysis),
+    /// What each item earned (m131): the price it sold at against the cost it left the shelf
+    /// at, with the margin and a count of what went out below cost.
+    ItemProfitability(ItemProfitability),
+    /// What left the shop on a challan against what was billed (m131): the difference, and
+    /// how much of it still has no bill against it.
+    ActualVsBilled(ActualVsBilled),
 }
 
 impl Report {
@@ -89,6 +96,8 @@ impl Report {
             Self::Interest(_) => "interest",
             Self::StockAgeing(_) => "stock_ageing",
             Self::MovementAnalysis(_) => "movement_analysis",
+            Self::ItemProfitability(_) => "item_profitability",
+            Self::ActualVsBilled(_) => "actual_vs_billed",
         }
     }
 
@@ -115,6 +124,8 @@ impl Report {
             Self::Interest(report) => interest_csv(report),
             Self::StockAgeing(report) => stock_ageing_csv(report),
             Self::MovementAnalysis(report) => movement_analysis_csv(report),
+            Self::ItemProfitability(report) => item_profitability_csv(report),
+            Self::ActualVsBilled(report) => actual_vs_billed_csv(report),
         }
     }
 
@@ -146,6 +157,8 @@ impl Report {
             Self::Interest(report) => serde_json::to_value(report),
             Self::StockAgeing(report) => serde_json::to_value(report),
             Self::MovementAnalysis(report) => serde_json::to_value(report),
+            Self::ItemProfitability(report) => serde_json::to_value(report),
+            Self::ActualVsBilled(report) => serde_json::to_value(report),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -825,11 +838,15 @@ pub enum ReportKind {
     /// Movement analysis (m130): opening, in, out, closing per item, and how much of what
     /// the shop had actually moved.
     MovementAnalysis,
+    /// Item profitability (m131): what each item sold for, what it cost, and the margin.
+    ItemProfitability,
+    /// Actual vs billed (m131): goods out on a challan against the bills written for them.
+    ActualVsBilled,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 28] = [
+    pub const ALL: [ReportKind; 30] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -858,6 +875,8 @@ impl ReportKind {
         ReportKind::Interest,
         ReportKind::StockAgeing,
         ReportKind::MovementAnalysis,
+        ReportKind::ItemProfitability,
+        ReportKind::ActualVsBilled,
     ];
 
     /// The eight registers, on their own: what a register screen or a menu wants.
@@ -921,6 +940,8 @@ impl ReportKind {
             Self::Interest => "interest",
             Self::StockAgeing => "stock_ageing",
             Self::MovementAnalysis => "movement_analysis",
+            Self::ItemProfitability => "item_profitability",
+            Self::ActualVsBilled => "actual_vs_billed",
         }
     }
 
@@ -1103,6 +1124,15 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             request.date_to,
         )?)),
         ReportKind::MovementAnalysis => Ok(Report::MovementAnalysis(reports::movement_analysis(
+            conn,
+            company.id,
+            request.date_from,
+            request.date_to,
+        )?)),
+        ReportKind::ItemProfitability => Ok(Report::ItemProfitability(
+            reports::item_profitability(conn, company.id, request.date_from, request.date_to)?,
+        )),
+        ReportKind::ActualVsBilled => Ok(Report::ActualVsBilled(reports::actual_vs_billed(
             conn,
             company.id,
             request.date_from,
@@ -1342,6 +1372,82 @@ pub fn movement_analysis_csv(report: &MovementAnalysis) -> String {
 pub fn movement_analysis_json(report: &MovementAnalysis) -> Result<String> {
     envelope_json(
         "movement_analysis",
+        serde_json::to_value(report).map_err(json_error)?,
+    )
+}
+
+/// Item profitability: what each item was billed at, what it cost, and the margin -- the
+/// figure and the share of the price it is.
+pub fn item_profitability_csv(report: &ItemProfitability) -> String {
+    let mut out = row(&[
+        "Item",
+        "Unit",
+        "Qty",
+        "Sale value",
+        "Cost",
+        "Margin",
+        "Margin %",
+    ]);
+    for line in &report.rows {
+        out.push_str(&row(&[
+            &line.item,
+            &line.unit,
+            &items::quantity_text(line.qty),
+            &money::format_plain(line.sale_value),
+            &money::format_plain(line.cost_value),
+            &money::format_plain(line.margin),
+            &money::rate_text(line.margin_bp),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total",
+        "",
+        "",
+        &money::format_plain(report.total_sale_value),
+        &money::format_plain(report.total_cost_value),
+        &money::format_plain(report.total_margin),
+        &money::rate_text(report.total_margin_bp),
+    ]));
+    out
+}
+
+/// Item profitability as JSON, paise and all.
+pub fn item_profitability_json(report: &ItemProfitability) -> Result<String> {
+    envelope_json(
+        "item_profitability",
+        serde_json::to_value(report).map_err(json_error)?,
+    )
+}
+
+/// Actual vs billed: what went out on a challan, what was billed, the difference, and how
+/// much of it is still waiting for a bill.
+pub fn actual_vs_billed_csv(report: &ActualVsBilled) -> String {
+    let mut out = row(&["Item", "Unit", "Sent", "Billed", "Difference", "Waiting"]);
+    for line in &report.rows {
+        out.push_str(&row(&[
+            &line.item,
+            &line.unit,
+            &items::quantity_text(line.sent_qty),
+            &items::quantity_text(line.billed_qty),
+            &items::quantity_text(line.difference),
+            &items::quantity_text(line.waiting_qty),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total",
+        "",
+        &items::quantity_text(report.total_sent_qty),
+        &items::quantity_text(report.total_billed_qty),
+        &items::quantity_text(report.total_difference),
+        &items::quantity_text(report.total_waiting_qty),
+    ]));
+    out
+}
+
+/// Actual vs billed as JSON, quantities and all.
+pub fn actual_vs_billed_json(report: &ActualVsBilled) -> Result<String> {
+    envelope_json(
+        "actual_vs_billed",
         serde_json::to_value(report).map_err(json_error)?,
     )
 }
