@@ -3,7 +3,7 @@
 use crate::db;
 use crate::editlog;
 use crate::error::{BookselfError, Result};
-use crate::models::{Group, Ledger};
+use crate::models::{Group, Ledger, Side};
 use crate::money;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
@@ -157,6 +157,93 @@ pub fn set_credit_terms(
         ),
     )?;
     get_by_id(conn, ledger.id)
+}
+
+/// Where a party stands against its credit limit: what it owed before this bill, what the bill
+/// puts on the account, and where that leaves it (m113 wrote both columns; this is the reading
+/// of them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditPosition {
+    pub party: String,
+    /// The limit the shop set, in paise. Always above zero by the time one of these exists.
+    pub limit: i64,
+    /// What the party owed on its own side before this bill: its opening balance and every live
+    /// voucher on it, read off the running balance (schema v18) rather than off the legs.
+    pub outstanding: i64,
+    /// What this bill adds to the account, in paise: the party's own leg, after any conversion.
+    pub bill: i64,
+    /// `outstanding + bill`, the figure the shop is being warned about.
+    pub after: i64,
+}
+
+impl CreditPosition {
+    /// The line the bill screen shows, in the plain English the engine's other notes use.
+    pub fn note(&self) -> String {
+        format!(
+            "{} is over its credit limit of {}: {} owed before this bill, {} after it",
+            self.party,
+            money::format_amount(self.limit),
+            money::format_amount(self.outstanding),
+            money::format_amount(self.after)
+        )
+    }
+}
+
+/// The limit this bill is about to cross, or `None` when there is nothing to say.
+///
+/// Nothing to say means one of three things: the party has no limit (`0`, which is where every
+/// party starts), the bill still leaves it inside the limit, or the party is not in the books at
+/// all -- a bill to a new name creates the ledger on the way in, and a ledger that did not exist
+/// a moment ago has no limit to cross.
+///
+/// `side` is which way the limit counts: a customer's limit is what the customer owes the shop, so
+/// it is read from the debit side of their balance; a supplier's is what the shop owes them,
+/// which is the same figure the other way up. The bill itself is always a positive amount.
+///
+/// The engine does not refuse the bill. A limit is the shop's own rule about its own money, and
+/// the shopkeeper typing the bill is the one deciding to break it: the note says where the
+/// account stood, and the bill posts.
+pub fn credit_check(
+    conn: &Connection,
+    company_id: i64,
+    party: &str,
+    bill: i64,
+    side: Side,
+) -> Result<Option<CreditPosition>> {
+    let Some(row) = find(conn, company_id, party)? else {
+        return Ok(None);
+    };
+    if row.credit_limit <= 0 {
+        return Ok(None);
+    }
+
+    let kept = conn
+        .query_row(
+            "SELECT debit_paise, credit_paise FROM ledger_balance WHERE ledger_id = ?1",
+            [row.id],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .optional()?;
+    let (debit, credit) = kept.unwrap_or((0, 0));
+    // The opening balance is signed the way a ledger reads it (positive = debit) and the running
+    // balance is kept in two columns, so the two only add up once they are on the same side.
+    let net = row.opening_balance + debit - credit;
+    let outstanding = match side {
+        Side::Debit => net,
+        Side::Credit => -net,
+    };
+    let after = outstanding + bill;
+    if after <= row.credit_limit {
+        return Ok(None);
+    }
+
+    Ok(Some(CreditPosition {
+        party: row.name,
+        limit: row.credit_limit,
+        outstanding,
+        bill,
+        after,
+    }))
 }
 
 fn clean(value: Option<&str>) -> Option<String> {

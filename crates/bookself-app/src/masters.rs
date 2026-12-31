@@ -41,6 +41,12 @@ pub struct Masters {
     address: String,
     ship_to: String,
     pan: String,
+    /// What the shop allows this party and what it charges when it does not pay (m113 wrote the
+    /// columns; this is the form that fills them). Blank means zero, which means no limit and no
+    /// interest -- neither changes a figure in the books, so both are written after the ledger,
+    /// the way the paper fields are.
+    credit: String,
+    interest: String,
     outcome: Option<String>,
     /// The masters files sitting in the exports folder, newest name last.
     files: Vec<PathBuf>,
@@ -63,6 +69,8 @@ impl Masters {
             address: String::new(),
             ship_to: String::new(),
             pan: String::new(),
+            credit: String::new(),
+            interest: String::new(),
             outcome: None,
             files: Vec::new(),
             chosen: 0,
@@ -291,6 +299,24 @@ impl Masters {
                         .desired_width(160.0),
                 );
                 ui.end_row();
+
+                // The two figures the bill screen reads before it bills a party over its head
+                // (m113 columns, this form the first thing to write them).
+                ui.label(lang.t(Key::FieldCreditLimit));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.credit)
+                        .hint_text(lang.t(Key::HintOpening))
+                        .desired_width(140.0),
+                );
+                ui.end_row();
+
+                ui.label(lang.t(Key::FieldInterestRate));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.interest)
+                        .hint_text(lang.t(Key::HintOpening))
+                        .desired_width(80.0),
+                );
+                ui.end_row();
             });
 
         ui.add_space(4.0);
@@ -353,6 +379,20 @@ impl Masters {
         };
         let gstin = optional(&self.gstin);
         let state = optional(&self.state);
+        let credit = match blank_is_zero(&self.credit) {
+            Ok(value) => value,
+            Err(message) => {
+                self.outcome = Some(message);
+                return false;
+            }
+        };
+        let interest = match blank_is_zero(&self.interest) {
+            Ok(value) => value,
+            Err(message) => {
+                self.outcome = Some(message);
+                return false;
+            }
+        };
 
         let result = match self.mode {
             Mode::Creating => ledger::create(
@@ -393,6 +433,19 @@ impl Masters {
                 };
                 match ledger::set_party_paper(conn, row.id, &paper) {
                     Ok(_) => {
+                        // The credit terms have their own door for the same reason the paper
+                        // does: they are not book figures, and a limit the engine refuses is
+                        // refused here, while the person is looking at the master. Written only
+                        // when a figure moved: the log is supposed to say what changed, and a
+                        // save that changed nothing must not leave a line behind.
+                        if (row.credit_limit, row.interest_rate) != (credit, interest) {
+                            if let Err(error) = ledger::set_credit_terms(
+                                conn, company.id, &row.name, credit, interest,
+                            ) {
+                                self.outcome = Some(error.to_string());
+                                return false;
+                            }
+                        }
                         self.outcome =
                             Some(format!("{} {}", lang.t(Key::MsgLedgerSaved), row.name));
                         true
@@ -428,6 +481,8 @@ impl Masters {
         self.address.clear();
         self.ship_to.clear();
         self.pan.clear();
+        self.credit.clear();
+        self.interest.clear();
         if self.group.is_empty() {
             self.group = self
                 .groups
@@ -447,6 +502,18 @@ impl Masters {
         self.address = row.address.clone().unwrap_or_default();
         self.ship_to = row.ship_to.clone().unwrap_or_default();
         self.pan = row.pan.clone().unwrap_or_default();
+        // Zero is "nothing set", so it shows as an empty box rather than a figure the person has
+        // to delete. Both are typed the way a shopkeeper says them: 18 means eighteen percent.
+        self.credit = if row.credit_limit > 0 {
+            money::format_plain(row.credit_limit)
+        } else {
+            String::new()
+        };
+        self.interest = if row.interest_rate > 0 {
+            money::format_plain(row.interest_rate)
+        } else {
+            String::new()
+        };
     }
 
     fn refresh(&mut self, conn: &Connection, company: &Company) {
@@ -471,6 +538,17 @@ impl Default for Masters {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// A figure a person may leave blank: blank is zero, which is what both credit columns mean by
+/// "not set". Anything else is read the way every other money box on the screen reads it, so a
+/// limit can be typed as `50,000` and an interest rate as `18`.
+fn blank_is_zero(text: &str) -> Result<i64, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    money::parse_amount(trimmed).map_err(|error| error.to_string())
 }
 
 /// A trimmed optional field: blank means "not set", not `Some("")`.

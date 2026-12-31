@@ -10,7 +10,7 @@
 mod common;
 
 use bookself_core::models::VoucherType;
-use bookself_core::voucher::{self, TransferInput, VoucherFilter};
+use bookself_core::voucher::{self, SaleInput, TransferInput, VoucherFilter};
 use bookself_core::{ledger, reports, BookselfError};
 use common::{fixture, seed_demo, Fixture, FY_START};
 
@@ -373,4 +373,99 @@ fn a_receipt_keeps_working_after_the_party_is_renamed() {
         .filter(|l| l.name.starts_with("Ram Traders"))
         .count();
     assert_eq!(matching, 1, "no duplicate party was created");
+}
+
+/// The limit a shop sets on a party is read for the first time here (m113 wrote the column and
+/// nothing read it). Three things must hold: a party with no limit is never warned, a bill that
+/// crosses the limit still posts and says where the account stood, and a bill inside the limit
+/// says nothing at all -- a warning that fires on every bill is a warning nobody reads.
+#[test]
+fn a_party_with_no_limit_is_never_warned() {
+    let f = fixture();
+    seed_demo(&f);
+
+    let posted = voucher::sale(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 100_000,
+            gst_rate_bp: 1800,
+            date: Some(FY_START),
+            ..Default::default()
+        },
+    )
+    .expect("sale");
+
+    assert!(
+        !posted
+            .notes
+            .iter()
+            .any(|note| note.contains("credit limit")),
+        "a party with no limit set was warned: {:?}",
+        posted.notes
+    );
+}
+
+#[test]
+fn a_bill_that_crosses_the_limit_posts_and_says_so() {
+    let f = fixture();
+    seed_demo(&f);
+    let before = receivable_total(&f);
+    // One paisa of limit: whatever the demo books already hold, this bill is over it.
+    ledger::set_credit_terms(&f.conn, f.company.id, "Ram Traders", 1, 0).expect("terms");
+
+    let posted = voucher::sale(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 100_000,
+            gst_rate_bp: 1800,
+            date: Some(FY_START),
+            ..Default::default()
+        },
+    )
+    .expect("sale");
+
+    let warning = posted
+        .notes
+        .iter()
+        .find(|note| note.contains("credit limit"))
+        .unwrap_or_else(|| panic!("no warning on a party over its limit: {:?}", posted.notes));
+    assert!(warning.contains("Ram Traders"), "{warning}");
+    assert!(warning.contains("after it"), "{warning}");
+    // The bill is in the books: a limit is a warning, not a refusal from the engine.
+    assert!(receivable_total(&f) > before);
+}
+
+#[test]
+fn a_bill_inside_the_limit_says_nothing() {
+    let f = fixture();
+    seed_demo(&f);
+    // Ten crore of limit: nothing the demo books hold, and nothing this bill adds, crosses it.
+    ledger::set_credit_terms(&f.conn, f.company.id, "Ram Traders", 10_000_000_000, 1800)
+        .expect("terms");
+
+    let posted = voucher::sale(
+        &f.conn,
+        &f.company,
+        &SaleInput {
+            party: "Ram Traders",
+            taxable: 100_000,
+            gst_rate_bp: 1800,
+            date: Some(FY_START),
+            ..Default::default()
+        },
+    )
+    .expect("sale");
+
+    assert!(
+        !posted
+            .notes
+            .iter()
+            .any(|note| note.contains("credit limit")),
+        "a bill inside the limit was warned about: {:?}",
+        posted.notes
+    );
 }

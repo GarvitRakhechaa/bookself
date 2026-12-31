@@ -1316,6 +1316,19 @@ fn sale_shared(
         };
     }
 
+    // The limit the shop set on this customer is read off the customer's own leg, after any
+    // conversion to rupees -- a limit is a rupee limit. The bill posts either way: this is a note
+    // for the person who typed it, not a refusal from the engine (m113 wrote the column, and
+    // nothing had ever read it).
+    let customer_leg: i64 = lines
+        .iter()
+        .filter(|line| line.ledger_id == party_ledger.id)
+        .map(|line| line.amount)
+        .sum();
+    if let Some(over) = ledger::credit_check(conn, company.id, party, customer_leg, Side::Debit)? {
+        notes.push(over.note());
+    }
+
     let voucher = insert(
         conn,
         company,
@@ -1555,6 +1568,19 @@ fn purchase_shared(
             rate_micro: plan.rate_micro(),
             total: totals.total,
         };
+    }
+
+    // The same limit, read the other way up: what the shop owes this supplier. A bill that takes
+    // the account past the limit posts, and says so.
+    let supplier_leg: i64 = lines
+        .iter()
+        .filter(|line| line.ledger_id == supplier_ledger.id)
+        .map(|line| line.amount)
+        .sum();
+    if let Some(over) =
+        ledger::credit_check(conn, company.id, supplier, supplier_leg, Side::Credit)?
+    {
+        notes.push(over.note());
     }
 
     let voucher = insert(
