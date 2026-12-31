@@ -292,8 +292,9 @@ fn the_group_report_reaches_the_window_and_the_file() {
         "the picker reads it back"
     );
     // The tripwire: a report kind is added on purpose, one milestone at a time, and this number
-    // moving is how a new one is noticed. 25 was m115's count, 26 is m129's (interest).
-    assert_eq!(ReportKind::ALL.len(), 26, "the report list grew by one");
+    // moving is how a new one is noticed. 26 was m129's count (interest); m130 added the two
+    // stock sheets, ageing and movement.
+    assert_eq!(ReportKind::ALL.len(), 28, "the report list grew by two");
     assert_eq!(
         ReportKind::GroupVouchers.register(),
         None,

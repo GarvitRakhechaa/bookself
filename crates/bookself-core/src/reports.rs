@@ -615,11 +615,36 @@ pub struct AgeingRow {
 impl AgeingRow {
     /// The bucket a figure belongs in, by the age in days.
     fn bucket_for(days: i64) -> usize {
-        AGEING_BUCKETS
-            .iter()
-            .position(|(_, from, to)| days >= *from && days <= *to)
-            .unwrap_or(AGEING_BUCKETS.len() - 1)
+        bucket_for_age(days)
     }
+}
+
+/// The band an age in days falls in, as an index into [`AGEING_BUCKETS`].
+///
+/// The party ageing and the stock ageing ask the same question of the same bands, so the
+/// answer is worked out once: an old rupee and an old sack are both "180+" days old.
+fn bucket_for_age(days: i64) -> usize {
+    AGEING_BUCKETS
+        .iter()
+        .position(|(_, from, to)| days >= *from && days <= *to)
+        .unwrap_or(AGEING_BUCKETS.len() - 1)
+}
+
+/// The band names, in the order every ageing sheet reads them.
+fn ageing_bucket_names() -> Vec<String> {
+    AGEING_BUCKETS
+        .iter()
+        .map(|(label, _, _)| (*label).to_string())
+        .collect()
+}
+
+/// `part` of `whole`, in basis points, rounded half-up.
+fn part_in_bp(part: i64, whole: i64) -> i64 {
+    if part <= 0 || whole <= 0 {
+        return 0;
+    }
+    let numerator = i128::from(part) * 10_000;
+    ((numerator + i128::from(whole) / 2) / i128::from(whole)) as i64
 }
 
 /// What one side of the books owes or is owed, aged as at a date.
@@ -1667,6 +1692,343 @@ fn before_start(date: &str, start: Option<&str>) -> bool {
 /// True when `date` is after a period that ends on `end`.
 fn after_end(date: &str, end: Option<&str>) -> bool {
     end.is_some_and(|end| date > end)
+}
+
+// ---------------------------------------------------------------------------
+// stock ageing: how long what is on the shelf has been sitting there (m130)
+// ---------------------------------------------------------------------------
+//
+// A bill can be aged because it carries a date. A shelf cannot: what is on it today is a
+// pile of purchases from different weeks, and the only honest way to say how old it is, is
+// to take the goods out of the pile in the order they went in -- first in, first out -- and
+// then look at what is left and when it arrived. That is the walk below, and it is the same
+// walk the party ageing does to a shop's bills, so the two sheets speak one language:
+// 0-30, 31-60, 61-90, 91-180, 180+.
+//
+// The bands hold **quantities**, not money. The books value the shelf at one moving average
+// (`stock::Stepper`), and spreading that money over five bands would be a second valuation
+// rule invented beside the first, on the same page as the stock summary. So the money stays
+// where the books keep it: one value per item, and a total at the foot.
+
+/// One item's stock, split by how long each part of it has been on the shelf.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockAgeRow {
+    pub item: String,
+    pub unit: String,
+    /// Closing milli-units as at the report's day, positive: a short item is not on this
+    /// sheet, because nothing is sitting there to age.
+    pub qty: i64,
+    /// What that quantity is worth, in paise: the shelf's own moving-average value, the
+    /// same figure the stock summary carries.
+    pub value: i64,
+    /// Milli-units in each [`AGEING_BUCKETS`] band, in the same order. They add up to `qty`.
+    pub buckets: Vec<i64>,
+    /// How old the oldest goods on this row are, in days.
+    pub oldest_days: i64,
+}
+
+/// What is on the shelf, aged as at a day.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockAgeing {
+    pub as_on: String,
+    /// The day the books open. Nothing on the shelf can be older than this, because the
+    /// opening stock is the one part of it with no purchase date of its own -- it is as old
+    /// as the books, the rule the party ageing already uses for an opening balance.
+    pub books_open: String,
+    pub buckets: Vec<String>,
+    /// One row per item with something on the shelf: the most valuable first, then by name.
+    pub rows: Vec<StockAgeRow>,
+    /// The band totals in milli-units, in the same order as [`StockAgeing::buckets`].
+    pub totals: Vec<i64>,
+    pub total_qty: i64,
+    pub total_value: i64,
+    /// Items the shop is short of. They are counted rather than hidden: a shop reading an
+    /// ageing sheet should know how many items it cannot age at all.
+    pub short_items: usize,
+}
+
+impl StockAgeing {
+    /// True when there is nothing on the shelf to age.
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// Age the shelf: replay every item first in, first out, and band what is left by its age.
+///
+/// The replay is by quantity, because that is the only thing an age can be attached to
+/// honestly -- a voucher's money has already been mixed into the average. A move after the
+/// report's day is not in the pile yet, and a cancelled voucher is not a move at all
+/// (`stock::STOCK_MOVES`), so the sheet can never include goods that never arrived.
+pub fn stock_ageing(
+    conn: &Connection,
+    company: &Company,
+    as_on: Option<&str>,
+) -> Result<StockAgeing> {
+    let as_on = match as_on {
+        Some(value) if !value.trim().is_empty() => dates::validate(value)?,
+        _ => dates::today(),
+    };
+    let (books_open, _) = fiscal_year_range(company)?;
+
+    let mut rows = Vec::new();
+    let mut short_items = 0;
+
+    for item in items::list(conn, company.id, false)? {
+        let moves = stock::movements(conn, item.id)?;
+
+        // The pile, oldest first: the day the goods arrived and how much of them is left.
+        let mut layers: Vec<(String, i64)> = Vec::new();
+        let mut short = 0i64;
+        if item.opening_qty > 0 {
+            layers.push((books_open.clone(), item.opening_qty));
+        } else if item.opening_qty < 0 {
+            short = -item.opening_qty;
+        }
+
+        // The same walk as the item ledger, so the closing figure on this sheet is the
+        // closing figure everywhere else.
+        let mut stepper = Stepper::for_item(&item);
+        for movement in &moves {
+            if movement.date.as_str() > as_on.as_str() {
+                break;
+            }
+            stepper.step(movement.quantity, movement.amount);
+
+            if movement.quantity > 0 {
+                // A bill that arrives while the shelf is short first fills the hole: only
+                // the rest of it is stock, and only the rest of it can have an age.
+                let mut landing = movement.quantity;
+                if short > 0 {
+                    let filled = landing.min(short);
+                    short -= filled;
+                    landing -= filled;
+                }
+                if landing > 0 {
+                    layers.push((movement.date.clone(), landing));
+                }
+            } else if movement.quantity < 0 {
+                let mut going = -movement.quantity;
+                while going > 0 {
+                    if layers.is_empty() {
+                        short += going;
+                        break;
+                    }
+                    let take = going.min(layers[0].1);
+                    layers[0].1 -= take;
+                    going -= take;
+                    if layers[0].1 == 0 {
+                        layers.remove(0);
+                    }
+                }
+            }
+        }
+
+        let qty: i64 = layers.iter().map(|(_, left)| *left).sum();
+        if qty <= 0 {
+            if stepper.is_short() || short > 0 {
+                short_items += 1;
+            }
+            continue;
+        }
+
+        let mut buckets = vec![0i64; AGEING_BUCKETS.len()];
+        let mut oldest_days = 0;
+        for (arrived, left) in &layers {
+            let days = dates::days_between(arrived, &as_on)?.max(0);
+            oldest_days = oldest_days.max(days);
+            buckets[bucket_for_age(days)] += *left;
+        }
+
+        rows.push(StockAgeRow {
+            item: item.name.clone(),
+            unit: item.unit.clone(),
+            qty,
+            value: stepper.value(),
+            buckets,
+            oldest_days,
+        });
+    }
+
+    // The most money first: a shop fixes the shelf it can see the cost of.
+    rows.sort_by(|a, b| b.value.cmp(&a.value).then_with(|| a.item.cmp(&b.item)));
+
+    let mut totals = vec![0i64; AGEING_BUCKETS.len()];
+    for row in &rows {
+        for (band, qty) in row.buckets.iter().enumerate() {
+            totals[band] += *qty;
+        }
+    }
+    let total_qty: i64 = rows.iter().map(|row| row.qty).sum();
+    let total_value: i64 = rows.iter().map(|row| row.value).sum();
+
+    Ok(StockAgeing {
+        as_on,
+        books_open,
+        buckets: ageing_bucket_names(),
+        rows,
+        totals,
+        total_qty,
+        total_value,
+        short_items,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// movement analysis: what moved, and how much of what was there moved (m130)
+// ---------------------------------------------------------------------------
+//
+// The stock summary says where the shelf stands. This says what happened to it between two
+// days: what the shop started with, what came in, what went out, and what that left -- in
+// the item's own unit and in rupees. The line a shopkeeper reads is the last column: of
+// everything that was on the shelf this month (the opening stock plus the purchases), how
+// much actually left the door.
+//
+// The money is the books' own, walked with the same stepper as everywhere else, and it adds
+// up by hand: opening + in - out = closing, to the paisa, on every row.
+
+/// One item's movement over a period, both in its own unit and in paise.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MovementRow {
+    pub item: String,
+    pub unit: String,
+    /// Milli-units on the shelf before the period opened.
+    pub opening_qty: i64,
+    pub opening_value: i64,
+    /// Milli-units that came in, and the value they added.
+    pub in_qty: i64,
+    pub in_value: i64,
+    /// Milli-units that went out, and the value they took off the shelf.
+    pub out_qty: i64,
+    pub out_value: i64,
+    /// Milli-units and paise after the last move in the period.
+    pub closing_qty: i64,
+    pub closing_value: i64,
+    /// How much of what the shop had moved, in basis points: 10_000 is everything that
+    /// was on the shelf went out of the door. Zero while there was nothing to move.
+    pub moved_bp: i64,
+}
+
+impl MovementRow {
+    /// True when nothing came in and nothing went out in the window.
+    pub fn is_idle(&self) -> bool {
+        self.in_qty == 0 && self.out_qty == 0
+    }
+}
+
+/// The whole shop's movement over a period: one row per item, with the totals under them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MovementAnalysis {
+    pub period_start: Option<String>,
+    pub period_end: Option<String>,
+    pub rows: Vec<MovementRow>,
+    pub total_opening_value: i64,
+    pub total_in_value: i64,
+    pub total_out_value: i64,
+    pub total_closing_value: i64,
+    /// Items that did not move at all in the window: the shelf a shop is paying for and not
+    /// selling. Counted, because that is the number the report is opened for.
+    pub idle_items: usize,
+}
+
+impl MovementAnalysis {
+    /// True when the shop has no items yet.
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// What moved between two days: opening, in, out and closing, per item.
+///
+/// The money is taken from the drop and the rise of the shelf's own value around each move,
+/// not from the bill's amount: goods sold at a profit take off what they cost the shop, not
+/// what they sold for. That is what makes the sheet add up -- opening + in - out = closing
+/// -- to the paisa.
+pub fn movement_analysis(
+    conn: &Connection,
+    company_id: i64,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<MovementAnalysis> {
+    let from = date_from.map(dates::validate).transpose()?;
+    let to = date_to.map(dates::validate).transpose()?;
+
+    let mut rows = Vec::new();
+    let mut idle_items = 0;
+    let mut total_opening_value = 0;
+    let mut total_in_value = 0;
+    let mut total_out_value = 0;
+    let mut total_closing_value = 0;
+
+    for item in items::list(conn, company_id, false)? {
+        let moves = stock::movements(conn, item.id)?;
+
+        // The shelf as it stood the day before the period opened.
+        let mut stepper = Stepper::for_item(&item);
+        for movement in &moves {
+            if before_start(&movement.date, from.as_deref()) {
+                stepper.step(movement.quantity, movement.amount);
+            }
+        }
+        let opening_qty = stepper.qty();
+        let opening_value = stepper.value();
+
+        let mut in_qty = 0;
+        let mut in_value = 0;
+        let mut out_qty = 0;
+        let mut out_value = 0;
+        for movement in &moves {
+            if before_start(&movement.date, from.as_deref())
+                || after_end(&movement.date, to.as_deref())
+            {
+                continue;
+            }
+            let before = stepper.value();
+            stepper.step(movement.quantity, movement.amount);
+            let after = stepper.value();
+            if movement.quantity > 0 {
+                in_qty += movement.quantity;
+                in_value += after - before;
+            } else if movement.quantity < 0 {
+                out_qty += -movement.quantity;
+                out_value += before - after;
+            }
+        }
+
+        let available = opening_qty + in_qty;
+        let row = MovementRow {
+            item: item.name.clone(),
+            unit: item.unit.clone(),
+            opening_qty,
+            opening_value,
+            in_qty,
+            in_value,
+            out_qty,
+            out_value,
+            closing_qty: stepper.qty(),
+            closing_value: stepper.value(),
+            moved_bp: part_in_bp(out_qty, available),
+        };
+        if row.is_idle() {
+            idle_items += 1;
+        }
+        total_opening_value += row.opening_value;
+        total_in_value += row.in_value;
+        total_out_value += row.out_value;
+        total_closing_value += row.closing_value;
+        rows.push(row);
+    }
+
+    Ok(MovementAnalysis {
+        period_start: from,
+        period_end: to,
+        rows,
+        total_opening_value,
+        total_in_value,
+        total_out_value,
+        total_closing_value,
+        idle_items,
+    })
 }
 
 // ---------------------------------------------------------------------------

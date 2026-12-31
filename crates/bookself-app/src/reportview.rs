@@ -27,8 +27,8 @@ use bookself_core::interest::Interest;
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
     BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger, LedgerStatement,
-    Outstanding, PartyRegister, ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow,
-    Statistics, StockSummary, TrialBalance,
+    MovementAnalysis, Outstanding, PartyRegister, ProfitAndLoss, RatioUnit, Ratios, Register,
+    RegisterRow, Statistics, StockAgeing, StockSummary, TrialBalance,
 };
 use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
@@ -610,6 +610,8 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::Register(register) => register_table(ui, register, lang),
         Report::PartyRegister(register) => party_register_table(ui, register, lang),
         Report::Interest(report) => interest_table(ui, report, lang),
+        Report::StockAgeing(report) => stock_ageing_table(ui, report, lang),
+        Report::MovementAnalysis(report) => movement_table(ui, report, lang),
         Report::Statistics(statistics) => statistics_table(ui, statistics, lang),
         Report::GroupVouchers(report) => group_vouchers_table(ui, report, lang),
     }
@@ -794,6 +796,144 @@ fn interest_table(ui: &mut egui::Ui, report: &Interest, lang: Lang) -> Option<Ta
         ui.add_space(6.0);
     }
 
+    wanted
+}
+
+/// How long the goods on the shelf have been sitting there (m130).
+///
+/// A shop reads this sheet for one question: what is the old stock. So the bands are the
+/// quantities, the money on the row is what that item is worth on the shelf, and the item's
+/// name is a door onto its ledger -- the moves behind the age. Nothing here is a new figure:
+/// the quantities come from the same first-in-first-out walk an ageing sheet does to a
+/// party's bills.
+fn stock_ageing_table(ui: &mut egui::Ui, report: &StockAgeing, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report("stock_ageing"));
+        ui.separator();
+        ui.strong(lang.t(Key::FieldAsOn));
+        ui.label(report.as_on.as_str());
+    });
+    ui.add_space(4.0);
+
+    if report.is_empty() {
+        ui.label(lang.t(Key::MsgStockAgeingNone));
+        return None;
+    }
+
+    let mut wanted: Option<Target> = None;
+    egui::Grid::new("report-stock-ageing")
+        .num_columns(4 + report.buckets.len())
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnItem));
+            ui.strong(lang.t(Key::ColumnQty));
+            ui.strong(lang.t(Key::ColumnValue));
+            ui.strong(lang.t(Key::ColumnOldestDays));
+            for band in &report.buckets {
+                ui.strong(band.as_str());
+            }
+            ui.end_row();
+
+            for line in &report.rows {
+                if ui.link(line.item.as_str()).clicked() {
+                    wanted = Some(Target::Item(line.item.clone()));
+                }
+                ui.monospace(items::quantity_text(line.qty));
+                ui.monospace(money::format_amount(line.value));
+                ui.monospace(line.oldest_days.to_string());
+                for qty in &line.buckets {
+                    ui.monospace(items::quantity_text(*qty));
+                }
+                ui.end_row();
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.strong(items::quantity_text(report.total_qty));
+            ui.strong(money::format_amount(report.total_value));
+            ui.label("");
+            for qty in &report.totals {
+                ui.strong(items::quantity_text(*qty));
+            }
+            ui.end_row();
+        });
+
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.weak(lang.t(Key::MsgOldestIsBooksOpen));
+        ui.weak(report.books_open.as_str());
+    });
+    wanted
+}
+
+/// What moved between two days (m130): the shelf at the start, the goods in, the goods out,
+/// the shelf at the end, and how much of what the shop had actually left the door.
+///
+/// The money column pairs are the books' own -- opening + in - out = closing, to the paisa --
+/// so a shop can read a month's trade off one sheet without opening the item ledger for each
+/// item on it.
+fn movement_table(ui: &mut egui::Ui, report: &MovementAnalysis, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report("movement_analysis"));
+        ui.separator();
+        ui.weak(format!(
+            "{}  ..  {}",
+            report.period_start.as_deref().unwrap_or("-"),
+            report.period_end.as_deref().unwrap_or("-")
+        ));
+    });
+    ui.add_space(4.0);
+
+    if report.is_empty() {
+        ui.label(lang.t(Key::MsgMovementNone));
+        return None;
+    }
+
+    let mut wanted: Option<Target> = None;
+    egui::Grid::new("report-movement")
+        .num_columns(7)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnItem));
+            ui.strong(lang.t(Key::ColumnOpening));
+            ui.strong(lang.t(Key::ColumnIn));
+            ui.strong(lang.t(Key::ColumnOut));
+            ui.strong(lang.t(Key::ColumnClosing));
+            ui.strong(lang.t(Key::ColumnValue));
+            ui.strong(lang.t(Key::ColumnMoved));
+            ui.end_row();
+
+            for line in &report.rows {
+                if ui.link(line.item.as_str()).clicked() {
+                    wanted = Some(Target::Item(line.item.clone()));
+                }
+                ui.monospace(items::quantity_text(line.opening_qty));
+                ui.monospace(items::quantity_text(line.in_qty));
+                ui.monospace(items::quantity_text(line.out_qty));
+                ui.monospace(items::quantity_text(line.closing_qty));
+                ui.monospace(money::format_amount(line.closing_value));
+                ui.monospace(money::rate_text(line.moved_bp));
+                ui.end_row();
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.label("");
+            ui.label("");
+            ui.label("");
+            ui.strong(money::format_amount(report.total_closing_value));
+            ui.label("");
+            ui.end_row();
+        });
+
+    ui.add_space(2.0);
+    if report.idle_items > 0 {
+        ui.weak(format!(
+            "{} {}",
+            lang.t(Key::MsgIdleItems),
+            report.idle_items
+        ));
+    }
     wanted
 }
 

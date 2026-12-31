@@ -18,7 +18,7 @@ use crate::models::{Company, LedgerBalance, Side, Voucher, VoucherType};
 use crate::money;
 use crate::reports::{
     self, side_label, BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger, LedgerStatement,
-    ProfitAndLoss, Ratios, StockSummary, TrialBalance,
+    MovementAnalysis, ProfitAndLoss, Ratios, StockAgeing, StockSummary, TrialBalance,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -56,6 +56,12 @@ pub enum Report {
     /// Interest on what is overdue (m129): simple interest from each bill's due date, both
     /// sides of the book on one page.
     Interest(Interest),
+    /// How long the goods on the shelf have been sitting there (m130): first in, first out,
+    /// banded by age, quantity in each band and the shelf's own value on the row.
+    StockAgeing(StockAgeing),
+    /// What moved between two days (m130): opening, in, out and closing, per item, with the
+    /// share of what was on the shelf that actually left the door.
+    MovementAnalysis(MovementAnalysis),
 }
 
 impl Report {
@@ -81,6 +87,8 @@ impl Report {
             Self::BillWise(_) => "bill_wise",
             Self::PartyRegister(register) => register.name(),
             Self::Interest(_) => "interest",
+            Self::StockAgeing(_) => "stock_ageing",
+            Self::MovementAnalysis(_) => "movement_analysis",
         }
     }
 
@@ -105,6 +113,8 @@ impl Report {
             Self::BillWise(both) => billwise_both_csv(both),
             Self::PartyRegister(register) => party_register_csv(register),
             Self::Interest(report) => interest_csv(report),
+            Self::StockAgeing(report) => stock_ageing_csv(report),
+            Self::MovementAnalysis(report) => movement_analysis_csv(report),
         }
     }
 
@@ -134,6 +144,8 @@ impl Report {
             Self::BillWise(both) => serde_json::to_value(both),
             Self::PartyRegister(register) => serde_json::to_value(register),
             Self::Interest(report) => serde_json::to_value(report),
+            Self::StockAgeing(report) => serde_json::to_value(report),
+            Self::MovementAnalysis(report) => serde_json::to_value(report),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -807,11 +819,17 @@ pub enum ReportKind {
     /// Interest on what is overdue (m129): simple interest from each bill's due date, both
     /// sides of the book on one sheet.
     Interest,
+    /// Stock ageing (m130): the shelf taken out first in, first out, and what is left banded
+    /// by how long it has been there.
+    StockAgeing,
+    /// Movement analysis (m130): opening, in, out, closing per item, and how much of what
+    /// the shop had actually moved.
+    MovementAnalysis,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 26] = [
+    pub const ALL: [ReportKind; 28] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -838,6 +856,8 @@ impl ReportKind {
         ReportKind::RegisterSaleByParty,
         ReportKind::RegisterPurchaseByParty,
         ReportKind::Interest,
+        ReportKind::StockAgeing,
+        ReportKind::MovementAnalysis,
     ];
 
     /// The eight registers, on their own: what a register screen or a menu wants.
@@ -899,6 +919,8 @@ impl ReportKind {
             Self::RegisterSaleByParty => reports::party_register_name(VoucherType::Sale),
             Self::RegisterPurchaseByParty => reports::party_register_name(VoucherType::Purchase),
             Self::Interest => "interest",
+            Self::StockAgeing => "stock_ageing",
+            Self::MovementAnalysis => "movement_analysis",
         }
     }
 
@@ -1074,6 +1096,18 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             company,
             request.date_to,
         )?)),
+        // Stock ageing is asked of a day, like every other ageing sheet.
+        ReportKind::StockAgeing => Ok(Report::StockAgeing(reports::stock_ageing(
+            conn,
+            company,
+            request.date_to,
+        )?)),
+        ReportKind::MovementAnalysis => Ok(Report::MovementAnalysis(reports::movement_analysis(
+            conn,
+            company.id,
+            request.date_from,
+            request.date_to,
+        )?)),
         // The eight registers are one report with eight names, so they are one arm here: ask
         // the kind which voucher it holds instead of writing eight arms that differ in a word.
         // Every kind that is not a register is named above, which is why this is the last arm.
@@ -1202,6 +1236,113 @@ pub fn item_ledger_json(ledger: &ItemLedger) -> Result<String> {
     envelope_json(
         "item_ledger",
         serde_json::to_value(ledger).map_err(json_error)?,
+    )
+}
+
+/// Stock ageing: one row per item, the quantity in each age band, how old the oldest goods
+/// on the row are, and what the item is worth.
+///
+/// The bands are quantities and the money is per item, because the books value the shelf at
+/// one moving average: a value in every band would be a second valuation rule printed beside
+/// the first.
+pub fn stock_ageing_csv(report: &StockAgeing) -> String {
+    let mut header = vec![
+        "Item".to_string(),
+        "Unit".to_string(),
+        "Qty".to_string(),
+        "Value".to_string(),
+        "Oldest days".to_string(),
+    ];
+    header.extend(report.buckets.iter().cloned());
+    let header: Vec<&str> = header.iter().map(String::as_str).collect();
+    let mut out = row(&header);
+
+    for line in &report.rows {
+        let mut cells = vec![
+            line.item.clone(),
+            line.unit.clone(),
+            items::quantity_text(line.qty),
+            money::format_plain(line.value),
+            line.oldest_days.to_string(),
+        ];
+        cells.extend(line.buckets.iter().map(|qty| items::quantity_text(*qty)));
+        let cells: Vec<&str> = cells.iter().map(String::as_str).collect();
+        out.push_str(&row(&cells));
+    }
+
+    let mut cells = vec![
+        "Total".to_string(),
+        String::new(),
+        items::quantity_text(report.total_qty),
+        money::format_plain(report.total_value),
+        String::new(),
+    ];
+    cells.extend(report.totals.iter().map(|qty| items::quantity_text(*qty)));
+    let cells: Vec<&str> = cells.iter().map(String::as_str).collect();
+    out.push_str(&row(&cells));
+    out
+}
+
+/// Stock ageing as JSON: the same bands, with the engine's integer paise kept.
+pub fn stock_ageing_json(report: &StockAgeing) -> Result<String> {
+    envelope_json(
+        "stock_ageing",
+        serde_json::to_value(report).map_err(json_error)?,
+    )
+}
+
+/// Movement analysis: what the shop started with, what came in, what went out, what that
+/// left, and the share of the shelf that actually moved.
+pub fn movement_analysis_csv(report: &MovementAnalysis) -> String {
+    let mut out = row(&[
+        "Item",
+        "Unit",
+        "Opening qty",
+        "Opening value",
+        "In qty",
+        "In value",
+        "Out qty",
+        "Out value",
+        "Closing qty",
+        "Closing value",
+        "Moved %",
+    ]);
+    for line in &report.rows {
+        out.push_str(&row(&[
+            &line.item,
+            &line.unit,
+            &items::quantity_text(line.opening_qty),
+            &money::format_plain(line.opening_value),
+            &items::quantity_text(line.in_qty),
+            &money::format_plain(line.in_value),
+            &items::quantity_text(line.out_qty),
+            &money::format_plain(line.out_value),
+            &items::quantity_text(line.closing_qty),
+            &money::format_plain(line.closing_value),
+            &money::rate_text(line.moved_bp),
+        ]));
+    }
+    out.push_str(&row(&[
+        "Total",
+        "",
+        "",
+        &money::format_plain(report.total_opening_value),
+        "",
+        &money::format_plain(report.total_in_value),
+        "",
+        &money::format_plain(report.total_out_value),
+        "",
+        &money::format_plain(report.total_closing_value),
+        "",
+    ]));
+    out
+}
+
+/// Movement analysis as JSON, paise and all.
+pub fn movement_analysis_json(report: &MovementAnalysis) -> Result<String> {
+    envelope_json(
+        "movement_analysis",
+        serde_json::to_value(report).map_err(json_error)?,
     )
 }
 
