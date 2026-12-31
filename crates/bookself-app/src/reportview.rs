@@ -26,8 +26,8 @@ use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
     BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger, LedgerStatement,
-    Outstanding, ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow, Statistics, StockSummary,
-    TrialBalance,
+    Outstanding, PartyRegister, ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow,
+    Statistics, StockSummary, TrialBalance,
 };
 use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
@@ -607,6 +607,7 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::Outstanding(outstanding) => outstanding_table(ui, outstanding, lang),
         Report::BillWise(both) => billwise_table(ui, both, lang),
         Report::Register(register) => register_table(ui, register, lang),
+        Report::PartyRegister(register) => party_register_table(ui, register, lang),
         Report::Statistics(statistics) => statistics_table(ui, statistics, lang),
         Report::GroupVouchers(report) => group_vouchers_table(ui, report, lang),
     }
@@ -712,6 +713,71 @@ fn register_table(ui: &mut egui::Ui, register: &Register, lang: Lang) -> Option<
     let target = voucher_list_grid(ui, &register.rows, register.total, "report-register", lang);
     ui.add_space(2.0);
     ui.weak(lang.register_line(register.count(), register.cancelled_count));
+    target
+}
+
+/// A register read party by party (m115): who bought, how many bills, and how much.
+///
+/// The party's name opens their own account, the rule this screen keeps everywhere else: a row
+/// that names somebody is a door onto the account that has the bills behind it. The foot says
+/// what the rows add up to, and how many bills of this kind named no party at all, so a figure
+/// that does not match the kind's own register has its reason on the screen instead of a silence.
+fn party_register_table(ui: &mut egui::Ui, register: &PartyRegister, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report(register.name()));
+        ui.separator();
+        ui.weak(lang.register_window(
+            register.from.as_deref().unwrap_or(""),
+            register.to.as_deref().unwrap_or(""),
+        ));
+    });
+    ui.add_space(4.0);
+
+    if register.is_empty() {
+        ui.label(lang.t(Key::MsgNoVouchers));
+        return None;
+    }
+
+    let mut target = None;
+    egui::Grid::new("party-register-grid")
+        .num_columns(3)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnParty));
+            ui.strong(lang.t(Key::ColumnBills));
+            ui.strong(lang.t(Key::ColumnAmount));
+            ui.end_row();
+
+            for line in &register.rows {
+                if ui.link(line.party.as_str()).clicked() {
+                    target = Some(Target::Ledger(line.party.clone()));
+                }
+                // A cancelled bill is on the list and out of the total, the rule every report keeps.
+                let bills = if line.cancelled > 0 {
+                    format!("{} (+{})", line.vouchers, line.cancelled)
+                } else {
+                    line.vouchers.to_string()
+                };
+                ui.monospace(bills);
+                ui.monospace(money::format_amount(line.amount));
+                ui.end_row();
+            }
+
+            ui.strong(lang.t(Key::RowTotal));
+            ui.monospace(register.count().to_string());
+            ui.strong(money::format_amount(register.total));
+            ui.end_row();
+        });
+
+    if register.unattributed > 0 {
+        ui.add_space(2.0);
+        ui.weak(format!(
+            "{} {}",
+            register.unattributed,
+            lang.t(Key::MsgPartyRegisterNoParty)
+        ));
+    }
     target
 }
 

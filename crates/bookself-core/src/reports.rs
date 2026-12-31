@@ -1738,6 +1738,177 @@ impl Register {
 /// It is the voucher kind with `_register` on the end (`sale` -> `sale_register`), written out
 /// in full rather than formatted so the value is `&'static str`: a file name, a JSON `kind` and
 /// an i18n key all need the same string without allocating it every frame.
+/// One party's line in a party-wise register: how many bills, and what they came to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PartyLine {
+    pub party: String,
+    /// Bills of this kind on this party, cancelled ones left out.
+    pub vouchers: usize,
+    /// Bills that were cancelled: on the list, out of the total, the same rule every report keeps.
+    pub cancelled: usize,
+    /// What the live bills came to, in paise.
+    pub amount: i64,
+}
+
+/// A register read party by party instead of bill by bill: "who did we sell to, and for how much".
+///
+/// The same single scan a register does, gathered by the bill's debtors (or creditors) line
+/// instead of per voucher -- and the same rule for which line names the party, so a figure here
+/// and the rate on that party's statement can never disagree: the first line of the bill in the
+/// debtor or creditor group.
+///
+/// READ-ONLY: nothing here writes, and a party's row is a sum of bill totals. A shop that wants
+/// the bills themselves asks for the kind's own register.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PartyRegister {
+    pub voucher_type: VoucherType,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// One row per party, by name.
+    pub rows: Vec<PartyLine>,
+    /// What the live bills come to, which is what the rows add up to.
+    pub total: i64,
+    /// Bills of this kind with no debtor or creditor line at all -- a cash sale, say. They are in
+    /// the book and on the kind's own register, but they belong to no party row, so they are
+    /// counted here rather than quietly dropped.
+    pub unattributed: usize,
+}
+
+impl PartyRegister {
+    /// The name the picker, the heading and the file name all use.
+    pub fn name(&self) -> &'static str {
+        party_register_name(self.voucher_type)
+    }
+
+    /// How many bills the rows hold, cancelled ones included -- the count the list shows.
+    pub fn count(&self) -> usize {
+        self.rows
+            .iter()
+            .map(|row| row.vouchers + row.cancelled)
+            .sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// The stable name of a party-wise register, by the kind of voucher it counts.
+pub fn party_register_name(kind: VoucherType) -> &'static str {
+    match kind {
+        VoucherType::Sale => "sale_register_by_party",
+        VoucherType::CreditNote => "credit_note_register_by_party",
+        VoucherType::Purchase => "purchase_register_by_party",
+        _ => "debit_note_register_by_party",
+    }
+}
+
+/// The group whose ledger line names the party on this kind of voucher, or `None` when the kind
+/// has no party at all. The same match [`register`] makes.
+pub fn party_group(kind: VoucherType) -> Option<&'static str> {
+    match kind {
+        VoucherType::Sale | VoucherType::CreditNote => Some(crate::chart::GROUP_DEBTORS),
+        VoucherType::Purchase | VoucherType::DebitNote => Some(crate::chart::GROUP_CREDITORS),
+        _ => None,
+    }
+}
+
+/// A party-wise register: `sale` or `purchase` (and their notes), over a window.
+pub fn party_register(
+    conn: &Connection,
+    company_id: i64,
+    kind: VoucherType,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<PartyRegister> {
+    let Some(wanted_group) = party_group(kind) else {
+        return Err(BookselfError::validation(format!(
+            "{} bills name no party -- only a sale, a purchase and their notes do",
+            kind.as_str().replace('_', " ")
+        )));
+    };
+    let from = given_date(from)?;
+    let to = given_date(to)?;
+
+    // One scan: the bill, its total (written when it was posted, schema v18), and the ledger line
+    // that names the party. Ordered inside the bill by position, so the first party line the scan
+    // meets is the same one the register would have named.
+    let mut stmt = conn.prepare(
+        "SELECT v.id, v.total_paise, v.cancelled_at, l.name
+         FROM voucher v
+         JOIN voucher_entry e ON e.voucher_id = v.id
+         JOIN ledger l ON l.id = e.ledger_id
+         JOIN account_group g ON g.id = l.group_id
+         WHERE v.company_id = ?1 AND v.voucher_type = ?2
+           AND (?3 IS NULL OR v.date >= ?3)
+           AND (?4 IS NULL OR v.date <= ?4)
+           AND g.name = ?5
+         ORDER BY v.date, v.id, e.position, e.id",
+    )?;
+    let rows = stmt.query_map(
+        rusqlite::params![company_id, kind.as_str(), from, to, wanted_group],
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        },
+    )?;
+
+    let mut by_party: BTreeMap<String, PartyLine> = BTreeMap::new();
+    let mut seen: HashSet<i64> = HashSet::new();
+    let mut total = 0i64;
+    for row in rows {
+        let (id, amount, cancelled_at, party) = row?;
+        // A bill with two debtor lines is still one bill: the first one names it, the rest of its
+        // lines are not a second sale.
+        if !seen.insert(id) {
+            continue;
+        }
+        let line = by_party.entry(party.clone()).or_insert(PartyLine {
+            party,
+            vouchers: 0,
+            cancelled: 0,
+            amount: 0,
+        });
+        if cancelled_at.is_some() {
+            line.cancelled += 1;
+        } else {
+            line.vouchers += 1;
+            line.amount += amount;
+            total += amount;
+        }
+    }
+
+    // Bills of this kind that carry no party line are not on any row. Counted, so a figure that
+    // does not match the kind's own register has a reason on the screen instead of a silence.
+    let unattributed: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM voucher v
+          WHERE v.company_id = ?1 AND v.voucher_type = ?2
+            AND (?3 IS NULL OR v.date >= ?3)
+            AND (?4 IS NULL OR v.date <= ?4)
+            AND NOT EXISTS (
+                SELECT 1 FROM voucher_entry e
+                  JOIN ledger l ON l.id = e.ledger_id
+                  JOIN account_group g ON g.id = l.group_id
+                 WHERE e.voucher_id = v.id AND g.name = ?5
+            )",
+        rusqlite::params![company_id, kind.as_str(), from, to, wanted_group],
+        |row| row.get(0),
+    )?;
+
+    Ok(PartyRegister {
+        voucher_type: kind,
+        from,
+        to,
+        rows: by_party.into_values().collect(),
+        total,
+        unattributed: unattributed.max(0) as usize,
+    })
+}
+
 pub fn register_name(kind: VoucherType) -> &'static str {
     match kind {
         VoucherType::Sale => "sale_register",

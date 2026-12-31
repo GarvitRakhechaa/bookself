@@ -50,6 +50,8 @@ pub enum Report {
     /// Bill-wise outstanding: every open bill on both sides, with its due date. The one
     /// report a shop reads with a telephone in its hand.
     BillWise(Both),
+    /// A register read party by party (m115): one row per party, the bills and the money.
+    PartyRegister(crate::reports::PartyRegister),
 }
 
 impl Report {
@@ -73,6 +75,7 @@ impl Report {
             Self::Statistics(_) => "statistics",
             Self::GroupVouchers(report) => report.name(),
             Self::BillWise(_) => "bill_wise",
+            Self::PartyRegister(register) => register.name(),
         }
     }
 
@@ -95,6 +98,7 @@ impl Report {
             Self::Statistics(statistics) => statistics_csv(statistics),
             Self::GroupVouchers(report) => group_vouchers_csv(report),
             Self::BillWise(both) => billwise_both_csv(both),
+            Self::PartyRegister(register) => party_register_csv(register),
         }
     }
 
@@ -122,6 +126,7 @@ impl Report {
             Self::Statistics(statistics) => serde_json::to_value(statistics),
             Self::GroupVouchers(report) => serde_json::to_value(report),
             Self::BillWise(both) => serde_json::to_value(both),
+            Self::PartyRegister(register) => serde_json::to_value(register),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -617,6 +622,31 @@ fn register_csv(register: &crate::reports::Register) -> String {
     out
 }
 
+/// The party-wise register as a file: one row per party, then the total and what was left off.
+fn party_register_csv(register: &crate::reports::PartyRegister) -> String {
+    let mut out = row(&["Party", "Bills", "Cancelled", "Amount"]);
+    for line in &register.rows {
+        let amount = money::format_plain(line.amount);
+        out.push_str(&row(&[
+            &line.party,
+            &line.vouchers.to_string(),
+            &line.cancelled.to_string(),
+            &amount,
+        ]));
+    }
+    let total = money::format_plain(register.total);
+    out.push_str(&row(&["Total", &register.count().to_string(), "", &total]));
+    if register.unattributed > 0 {
+        out.push_str(&row(&[
+            "No party on the bill",
+            &register.unattributed.to_string(),
+            "",
+            "",
+        ]));
+    }
+    out
+}
+
 /// One group's vouchers as CSV: the register's six columns, with a foot that says what the
 /// total is made of and a row that names the branch it was read off -- a file that travels
 /// without its screen still has to say which group it is about.
@@ -763,11 +793,15 @@ pub enum ReportKind {
     GroupVouchers,
     /// Bill-wise outstanding (m112): which bills, due when, how late -- both sides.
     BillWise,
+    /// The sale register read party by party (m115): who bought, how many bills, how much.
+    RegisterSaleByParty,
+    /// The purchase register read party by party (m115): who sold to us, and for how much.
+    RegisterPurchaseByParty,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 23] = [
+    pub const ALL: [ReportKind; 25] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -791,6 +825,8 @@ impl ReportKind {
         ReportKind::RegisterDebitNote,
         ReportKind::GroupVouchers,
         ReportKind::BillWise,
+        ReportKind::RegisterSaleByParty,
+        ReportKind::RegisterPurchaseByParty,
     ];
 
     /// The eight registers, on their own: what a register screen or a menu wants.
@@ -849,6 +885,8 @@ impl ReportKind {
             // cannot drift apart.
             Self::GroupVouchers => reports::GROUP_VOUCHERS_NAME,
             Self::BillWise => "bill_wise",
+            Self::RegisterSaleByParty => reports::party_register_name(VoucherType::Sale),
+            Self::RegisterPurchaseByParty => reports::party_register_name(VoucherType::Purchase),
         }
     }
 
@@ -1000,6 +1038,21 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
         ReportKind::BillWise => Ok(Report::BillWise(billwise::both(
             conn,
             company,
+            request.date_to,
+        )?)),
+        // The same report read party by party, for the two kinds a shop keeps a party on.
+        ReportKind::RegisterSaleByParty => Ok(Report::PartyRegister(reports::party_register(
+            conn,
+            company.id,
+            VoucherType::Sale,
+            request.date_from,
+            request.date_to,
+        )?)),
+        ReportKind::RegisterPurchaseByParty => Ok(Report::PartyRegister(reports::party_register(
+            conn,
+            company.id,
+            VoucherType::Purchase,
+            request.date_from,
             request.date_to,
         )?)),
         // The eight registers are one report with eight names, so they are one arm here: ask
