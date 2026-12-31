@@ -13,6 +13,9 @@ all-features = true
 # It is unmaintained, not known-vulnerable, and Bookself does hand font files to it -- the
 # Devanagari scan in `fonts.rs` -- so the risk is understood rather than assumed away. The
 # way out is egui moving to `skrifa`; when it does, this line is where we look first.
+#
+# `cargo audit` does not read this file: it has its own, `.cargo/audit.toml`. The same
+# advisory is listed there, with the same reason; change one and change the other.
 ignore = [
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained, not vulnerable; reached only through egui's ab_glyph, no safe upgrade exists" },
 ]
