@@ -23,6 +23,7 @@ use crate::drill::{self, Place, Target, Trail};
 use crate::i18n::{Key, Lang};
 use crate::vouchers::type_label;
 use bookself_core::export::{self, Report, ReportKind, ReportRequest};
+use bookself_core::interest::Interest;
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
     BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger, LedgerStatement,
@@ -608,6 +609,7 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::BillWise(both) => billwise_table(ui, both, lang),
         Report::Register(register) => register_table(ui, register, lang),
         Report::PartyRegister(register) => party_register_table(ui, register, lang),
+        Report::Interest(report) => interest_table(ui, report, lang),
         Report::Statistics(statistics) => statistics_table(ui, statistics, lang),
         Report::GroupVouchers(report) => group_vouchers_table(ui, report, lang),
     }
@@ -722,6 +724,79 @@ fn register_table(ui: &mut egui::Ui, register: &Register, lang: Lang) -> Option<
 /// that names somebody is a door onto the account that has the bills behind it. The foot says
 /// what the rows add up to, and how many bills of this kind named no party at all, so a figure
 /// that does not match the kind's own register has its reason on the screen instead of a silence.
+/// Interest on what is overdue: the two sides of the book on one page, the customers who owe
+/// the shop above and the suppliers it owes under them.
+///
+/// The figure is simple interest on the open part of each late bill, from the day it was due --
+/// bill-wise's own walk, read with the rate on the party's ledger. A party the shop charges
+/// nothing (no rate on the ledger) has no row at all: a page of zeroes would say the rate is
+/// working when nobody set one.
+fn interest_table(ui: &mut egui::Ui, report: &Interest, lang: Lang) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report("interest"));
+        ui.separator();
+        ui.strong(lang.t(Key::FieldAsOn));
+        ui.label(report.as_on.as_str());
+    });
+    ui.add_space(4.0);
+
+    if report.is_empty() {
+        ui.label(lang.t(Key::MsgInterestNone));
+        return None;
+    }
+
+    let mut wanted: Option<Target> = None;
+    for book in [&report.receivable, &report.payable] {
+        let heading = if matches!(book.side, bookself_core::reports::AgeingSide::Payable) {
+            lang.t(Key::FieldPayables)
+        } else {
+            lang.t(Key::FieldReceivables)
+        };
+        ui.strong(heading);
+        if book.is_empty() {
+            ui.label(lang.t(Key::MsgInterestNone));
+            ui.add_space(6.0);
+            continue;
+        }
+        egui::Grid::new(format!("report-interest-{:?}", book.side))
+            .num_columns(6)
+            .striped(true)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                ui.strong(lang.t(Key::ColumnParty));
+                ui.strong(lang.t(Key::ColumnRate));
+                ui.strong(lang.t(Key::ColumnBills));
+                ui.strong(lang.t(Key::RowOverdue));
+                ui.strong(lang.t(Key::ColumnAmount));
+                ui.strong(lang.t(Key::ColumnInterest));
+                ui.end_row();
+
+                for line in &book.lines {
+                    if ui.link(line.party.as_str()).clicked() {
+                        wanted = Some(Target::Ledger(line.party.clone()));
+                    }
+                    ui.monospace(money::format_amount(line.rate_bp));
+                    ui.monospace(line.bills.to_string());
+                    ui.monospace(line.oldest_overdue.to_string());
+                    ui.monospace(money::format_amount(line.principal));
+                    ui.monospace(money::format_amount(line.interest));
+                    ui.end_row();
+                }
+
+                ui.strong(lang.t(Key::RowTotal));
+                ui.label("");
+                ui.label("");
+                ui.label("");
+                ui.strong(money::format_amount(book.principal));
+                ui.strong(money::format_amount(book.interest));
+                ui.end_row();
+            });
+        ui.add_space(6.0);
+    }
+
+    wanted
+}
+
 fn party_register_table(ui: &mut egui::Ui, register: &PartyRegister, lang: Lang) -> Option<Target> {
     ui.horizontal(|ui| {
         ui.strong(lang.report(register.name()));

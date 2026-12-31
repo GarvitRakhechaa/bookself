@@ -12,6 +12,7 @@
 
 use crate::billwise::{self, BillWise, Both};
 use crate::error::{BookselfError, Result};
+use crate::interest::{self, Interest};
 use crate::items;
 use crate::models::{Company, LedgerBalance, Side, Voucher, VoucherType};
 use crate::money;
@@ -52,6 +53,9 @@ pub enum Report {
     BillWise(Both),
     /// A register read party by party (m115): one row per party, the bills and the money.
     PartyRegister(crate::reports::PartyRegister),
+    /// Interest on what is overdue (m129): simple interest from each bill's due date, both
+    /// sides of the book on one page.
+    Interest(Interest),
 }
 
 impl Report {
@@ -76,6 +80,7 @@ impl Report {
             Self::GroupVouchers(report) => report.name(),
             Self::BillWise(_) => "bill_wise",
             Self::PartyRegister(register) => register.name(),
+            Self::Interest(_) => "interest",
         }
     }
 
@@ -99,6 +104,7 @@ impl Report {
             Self::GroupVouchers(report) => group_vouchers_csv(report),
             Self::BillWise(both) => billwise_both_csv(both),
             Self::PartyRegister(register) => party_register_csv(register),
+            Self::Interest(report) => interest_csv(report),
         }
     }
 
@@ -127,6 +133,7 @@ impl Report {
             Self::GroupVouchers(report) => serde_json::to_value(report),
             Self::BillWise(both) => serde_json::to_value(both),
             Self::PartyRegister(register) => serde_json::to_value(register),
+            Self::Interest(report) => serde_json::to_value(report),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -797,11 +804,14 @@ pub enum ReportKind {
     RegisterSaleByParty,
     /// The purchase register read party by party (m115): who sold to us, and for how much.
     RegisterPurchaseByParty,
+    /// Interest on what is overdue (m129): simple interest from each bill's due date, both
+    /// sides of the book on one sheet.
+    Interest,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 25] = [
+    pub const ALL: [ReportKind; 26] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -827,6 +837,7 @@ impl ReportKind {
         ReportKind::BillWise,
         ReportKind::RegisterSaleByParty,
         ReportKind::RegisterPurchaseByParty,
+        ReportKind::Interest,
     ];
 
     /// The eight registers, on their own: what a register screen or a menu wants.
@@ -887,6 +898,7 @@ impl ReportKind {
             Self::BillWise => "bill_wise",
             Self::RegisterSaleByParty => reports::party_register_name(VoucherType::Sale),
             Self::RegisterPurchaseByParty => reports::party_register_name(VoucherType::Purchase),
+            Self::Interest => "interest",
         }
     }
 
@@ -1053,6 +1065,13 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             company.id,
             VoucherType::Purchase,
             request.date_from,
+            request.date_to,
+        )?)),
+        // Interest on what is overdue: bill-wise's own walk, read with a rate and a count of
+        // days on it (m129).
+        ReportKind::Interest => Ok(Report::Interest(interest::both(
+            conn,
+            company,
             request.date_to,
         )?)),
         // The eight registers are one report with eight names, so they are one arm here: ask
@@ -1298,6 +1317,62 @@ pub fn billwise_csv(book: &BillWise) -> String {
 /// the shape of the page.
 pub fn billwise_json(book: &BillWise) -> Result<String> {
     envelope_json("billwise", serde_json::to_value(book).map_err(json_error)?)
+}
+
+/// What an interest row is, in the order the columns come.
+const INTEREST_COLUMNS: [&str; 7] = [
+    "Party",
+    "Rate %",
+    "Late bills",
+    "Oldest overdue",
+    "Principal",
+    "Interest",
+    "Side",
+];
+
+/// One party's interest, with the side it is on so one file can hold both.
+fn interest_row(line: &crate::interest::Line, side: &str) -> String {
+    // Basis points are hundredths of a percent, so the money formatter already prints 1800 as
+    // the 18.00 a shopkeeper says.
+    row(&[
+        &line.party,
+        &money::format_plain(line.rate_bp),
+        &line.bills.to_string(),
+        &line.oldest_overdue.to_string(),
+        &money::format_plain(line.principal),
+        &money::format_plain(line.interest),
+        side,
+    ])
+}
+
+/// The line over one side's rows, and the one under them.
+fn interest_head(as_on: &str, side: &str) -> String {
+    row(&["As on", as_on, "", "", "", "", side])
+}
+
+fn interest_total(book: &crate::interest::Side) -> String {
+    row(&[
+        "Total",
+        "",
+        "",
+        "",
+        &money::format_plain(book.principal),
+        &money::format_plain(book.interest),
+        book.side.label(),
+    ])
+}
+
+/// Both sides of the interest sheet: a row per party, then the total, once for each side.
+pub fn interest_csv(report: &Interest) -> String {
+    let mut out = row(&INTEREST_COLUMNS);
+    for book in [&report.receivable, &report.payable] {
+        out.push_str(&interest_head(&report.as_on, book.side.label()));
+        for line in &book.lines {
+            out.push_str(&interest_row(line, book.side.label()));
+        }
+        out.push_str(&interest_total(book));
+    }
+    out
 }
 
 /// Both sides in one file, which is what the `bill_wise` report exports.

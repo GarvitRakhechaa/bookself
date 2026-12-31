@@ -62,6 +62,9 @@ pub mod gstr3b;
 /// Table 12 of GSTR-1: what left the shop, code by code.
 pub mod hsn;
 pub mod integrity;
+/// Interest on what is overdue: simple interest from each bill's due date, both sides -- the
+/// engine behind the interest report (m129).
+pub mod interest;
 pub mod items;
 pub mod ledger;
 pub mod masters;
