@@ -1830,20 +1830,21 @@ pub fn party_register(
     let from = given_date(from)?;
     let to = given_date(to)?;
 
-    // One scan: the bill, its total (written when it was posted, schema v18), and the ledger line
-    // that names the party. Ordered inside the bill by position, so the first party line the scan
-    // meets is the same one the register would have named.
+    // One scan, and only the rows this report is about: the bill, its total (written when it was
+    // posted, schema v18), and the ledger line that names the party. The party group is read once
+    // as an id instead of joined group by group, and the scan is left unordered -- the map below
+    // keeps its own note of which line came first. An `ORDER BY` over five lakh party lines was a
+    // temp B-tree built for nothing a min in Rust does not do.
     let mut stmt = conn.prepare(
-        "SELECT v.id, v.total_paise, v.cancelled_at, l.name
+        "SELECT v.id, v.total_paise, v.cancelled_at, e.position, e.id, l.name
          FROM voucher v
          JOIN voucher_entry e ON e.voucher_id = v.id
          JOIN ledger l ON l.id = e.ledger_id
-         JOIN account_group g ON g.id = l.group_id
          WHERE v.company_id = ?1 AND v.voucher_type = ?2
            AND (?3 IS NULL OR v.date >= ?3)
            AND (?4 IS NULL OR v.date <= ?4)
-           AND g.name = ?5
-         ORDER BY v.date, v.id, e.position, e.id",
+           AND l.group_id = (SELECT id FROM account_group
+                              WHERE company_id = ?1 AND name = ?5)",
     )?;
     let rows = stmt.query_map(
         rusqlite::params![company_id, kind.as_str(), from, to, wanted_group],
@@ -1852,28 +1853,42 @@ pub fn party_register(
                 row.get::<_, i64>(0)?,
                 row.get::<_, i64>(1)?,
                 row.get::<_, Option<String>>(2)?,
-                row.get::<_, String>(3)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, String>(5)?,
             ))
         },
     )?;
 
-    let mut by_party: BTreeMap<String, PartyLine> = BTreeMap::new();
-    let mut seen: HashSet<i64> = HashSet::new();
-    let mut total = 0i64;
+    // A bill with two debtor lines is still one bill: the first one names it, the rest of its
+    // lines are not a second sale. "First" is by position and then by id, which is the line the
+    // ordered scan used to stop at -- so the row a party lands on does not move.
+    let mut named: HashMap<i64, (i64, i64, String, i64, bool)> = HashMap::new();
     for row in rows {
-        let (id, amount, cancelled_at, party) = row?;
-        // A bill with two debtor lines is still one bill: the first one names it, the rest of its
-        // lines are not a second sale.
-        if !seen.insert(id) {
-            continue;
+        let (id, amount, cancelled_at, position, entry, party) = row?;
+        let first = match named.get(&id) {
+            Some((best_position, best_entry, ..)) => {
+                (position, entry) < (*best_position, *best_entry)
+            }
+            None => true,
+        };
+        if first {
+            named.insert(id, (position, entry, party, amount, cancelled_at.is_some()));
         }
+    }
+
+    let attributed = named.len() as i64;
+    let mut by_party: BTreeMap<String, PartyLine> = BTreeMap::new();
+    let mut total = 0i64;
+    for bill in named.into_values() {
+        let (_, _, party, amount, cancelled) = bill;
         let line = by_party.entry(party.clone()).or_insert(PartyLine {
             party,
             vouchers: 0,
             cancelled: 0,
             amount: 0,
         });
-        if cancelled_at.is_some() {
+        if cancelled {
             line.cancelled += 1;
         } else {
             line.vouchers += 1;
@@ -1883,21 +1898,20 @@ pub fn party_register(
     }
 
     // Bills of this kind that carry no party line are not on any row. Counted, so a figure that
-    // does not match the kind's own register has a reason on the screen instead of a silence.
-    let unattributed: i64 = conn.query_row(
+    // does not match the kind's own register has a reason on the screen instead of a silence --
+    // and counted by subtraction now, because the scan above already knows how many bills did
+    // name a party: the `NOT EXISTS` this used to be walked the whole book a second time to
+    // answer a question the first walk had answered. As a bonus the count is a covering read of
+    // `idx_voucher_company_type_date` (schema), with no page of the book touched at all.
+    let bills: i64 = conn.query_row(
         "SELECT COUNT(*) FROM voucher v
           WHERE v.company_id = ?1 AND v.voucher_type = ?2
             AND (?3 IS NULL OR v.date >= ?3)
-            AND (?4 IS NULL OR v.date <= ?4)
-            AND NOT EXISTS (
-                SELECT 1 FROM voucher_entry e
-                  JOIN ledger l ON l.id = e.ledger_id
-                  JOIN account_group g ON g.id = l.group_id
-                 WHERE e.voucher_id = v.id AND g.name = ?5
-            )",
-        rusqlite::params![company_id, kind.as_str(), from, to, wanted_group],
+            AND (?4 IS NULL OR v.date <= ?4)",
+        rusqlite::params![company_id, kind.as_str(), from, to],
         |row| row.get(0),
     )?;
+    let unattributed = (bills - attributed).max(0);
 
     Ok(PartyRegister {
         voucher_type: kind,
@@ -1905,7 +1919,7 @@ pub fn party_register(
         to,
         rows: by_party.into_values().collect(),
         total,
-        unattributed: unattributed.max(0) as usize,
+        unattributed: unattributed as usize,
     })
 }
 
