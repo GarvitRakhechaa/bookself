@@ -1,15 +1,15 @@
 # cargo-audit's own config. It reads this file, not `deny.toml`: the two tools keep
-# separate ignore lists, and this one was empty, which is why the `cargo audit` job
-# went red on every push while `cargo deny` -- reading the same advisory database --
-# stayed green.
+# separate ignore lists, and this one did not exist, which is why the `cargo audit` job
+# and the `cargo deny` job could disagree while reading the same advisory database.
 #
 # Keep this list and deny.toml's `[advisories] ignore` saying the same thing.
+#
+# Only keys cargo-audit's own schema knows are allowed here: anything else is a parse
+# error, not a warning (`warn_unused_ignores` was one of those -- it is cargo-deny's
+# vocabulary, not cargo-audit's). Everything left out is the default: terminal output,
+# an advisory database fetched on every run, yanked crates warned about.
 
 [advisories]
-# Warn when an entry here stops matching the lockfile, so an ignore cannot outlive
-# the problem it was written for.
-warn_unused_ignores = true
-
 # One exception, and it is a decision rather than a formality: egui draws text through
 # `ab_glyph`, which reaches `ttf-parser`, which its own author has declared unmaintained
 # (RUSTSEC-2026-0192, published 2026-06-28, no patched version: every egui release still
@@ -18,8 +18,3 @@ warn_unused_ignores = true
 # than assumed away. The way out is egui moving to `skrifa`; when it does, this line is the
 # first place to look.
 ignore = ["RUSTSEC-2026-0192"]
-
-[output]
-# Nothing here is quieter than the terminal report: a shop's maintainer should see the
-# same list on the desk that the runner saw.
-format = "terminal"
