@@ -111,6 +111,16 @@ pub const LEDGER_ROUND_OFF: &str = "Round Off";
 pub const LEDGER_TCS_PAYABLE: &str = "TCS Payable";
 /// The group the round-off ledger sits under, the way Tally files it.
 pub const GROUP_INDIRECT_EXPENSES: &str = "Indirect Expenses";
+/// Where interest a shop **earns** is booked: a customer kept waiting pays for the wait, and
+/// that money is income, not a correction of the sale. Created the first time a shop charges
+/// anybody (m133), the way TCS Payable is, so a shop that charges nobody reads no ledger it has
+/// never touched.
+pub const LEDGER_INTEREST_INCOME: &str = "Interest Income";
+/// Where interest a shop **pays** is booked: a supplier kept waiting is paid for the wait, and
+/// that is a cost of the shop's own.
+pub const LEDGER_INTEREST_EXPENSE: &str = "Interest Expense";
+/// The group interest earned sits under.
+pub const GROUP_INDIRECT_INCOMES: &str = "Indirect Incomes";
 
 pub const GROUP_DEBTORS: &str = "Sundry Debtors";
 pub const GROUP_CREDITORS: &str = "Sundry Creditors";

@@ -23,7 +23,7 @@ use crate::drill::{self, Place, Target, Trail};
 use crate::i18n::{Key, Lang};
 use crate::vouchers::type_label;
 use bookself_core::export::{self, Report, ReportKind, ReportRequest};
-use bookself_core::interest::Interest;
+use bookself_core::interest::{self, Interest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
     ActualVsBilled, BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger,
@@ -56,6 +56,10 @@ pub struct ReportView {
     report: Option<Report>,
     /// The last thing that happened: a written file, or the engine's complaint.
     outcome: Option<String>,
+    /// The interest sheet waiting for its second press: the as-on day of the sheet the button
+    /// was pressed on. `Some` only while the question is on the screen, so a stray click on a
+    /// report can never put a charge on a party's account.
+    interest_ask: Option<String>,
     loaded_for: Option<i64>,
     dirty: bool,
 }
@@ -75,6 +79,7 @@ impl ReportView {
             cash_only: false,
             report: None,
             outcome: None,
+            interest_ask: None,
             loaded_for: None,
             dirty: true,
         }
@@ -377,6 +382,11 @@ impl ReportView {
             self.rebuild(conn, company);
         }
 
+        // The one report in this window that can write (m133): the interest sheet. The press is
+        // two presses -- the button, then the sentence that says what it will do -- because a
+        // report that turns a stray click into a charge on a party is a report nobody trusts.
+        self.interest_press(ui, conn, company, lang);
+
         // At the foot, where a printed statement says it: every figure on every report is
         // in rupees, and a voucher written in another currency says so in its own column,
         // beside the rupees it became (docs/forex-scope.md, F2).
@@ -576,6 +586,88 @@ impl ReportView {
                     .collect()
             })
             .unwrap_or_default()
+    }
+}
+
+/// The interest sheet's own two presses, and the write behind them (m133).
+impl ReportView {
+    /// Ask, then post: the journals that take this sheet into the books.
+    ///
+    /// Nothing here is a new figure. The amount on each journal is the amount on the row the
+    /// shop just read, the date is the sheet's own as-on day, and the parties are the rows
+    /// themselves -- so the sheet on the screen and the vouchers in the ledger cannot disagree.
+    /// A party already charged for that day is left alone and counted, which is what makes a
+    /// double-click harmless; the engine does that, not this screen.
+    fn interest_press(
+        &mut self,
+        ui: &mut egui::Ui,
+        conn: &Connection,
+        company: &Company,
+        lang: Lang,
+    ) {
+        if self.place.kind != ReportKind::Interest {
+            self.interest_ask = None;
+            return;
+        }
+        let Some(Report::Interest(sheet)) = self.report.as_ref() else {
+            self.interest_ask = None;
+            return;
+        };
+        if sheet.is_empty() {
+            self.interest_ask = None;
+            return;
+        }
+        // What the question is asked in, copied out before `self` is borrowed again below.
+        let as_on = sheet.as_on.clone();
+        let journals = sheet.receivable.lines.len() + sheet.payable.lines.len();
+        let asking = self.interest_ask.as_deref() == Some(as_on.as_str());
+
+        ui.separator();
+        if !asking {
+            if ui.button(lang.t(Key::ButtonPostInterest)).clicked() {
+                self.interest_ask = Some(as_on);
+            } else {
+                ui.weak(lang.t(Key::HintPostInterest));
+            }
+            return;
+        }
+
+        ui.label(lang.interest_ask(journals, as_on.as_str()));
+        let mut post = false;
+        let mut later = false;
+        ui.horizontal(|ui| {
+            post = ui.button(lang.t(Key::ActionPostInterestNow)).clicked();
+            later = ui.button(lang.t(Key::ActionNotNow)).clicked();
+        });
+        if later {
+            self.interest_ask = None;
+            return;
+        }
+        if !post {
+            return;
+        }
+
+        self.interest_ask = None;
+        match interest::post(conn, company, Some(as_on.as_str())) {
+            Ok(charged) if charged.is_empty() => {
+                self.outcome = Some(lang.t(Key::MsgInterestNothingToPost).to_string());
+            }
+            Ok(charged) => {
+                let mut line = lang.interest_posted(
+                    charged.count(),
+                    &money::format_amount(charged.receivable()),
+                    &money::format_amount(charged.payable()),
+                );
+                if charged.skipped > 0 {
+                    line.push(' ');
+                    line.push_str(&lang.interest_skipped(charged.skipped));
+                }
+                self.outcome = Some(line);
+                // The books moved, so the next frame reads them again.
+                self.dirty = true;
+            }
+            Err(err) => self.outcome = Some(err.to_string()),
+        }
     }
 }
 

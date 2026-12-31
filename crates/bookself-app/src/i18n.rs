@@ -647,6 +647,11 @@ strings! {
     ReportInterest => "Interest",
     ColumnInterest => "Interest",
     MsgInterestNone => "Nothing is late yet, or no party has an interest rate set.",
+    ButtonPostInterest => "Post interest journals",
+    HintPostInterest => "Writes one journal per party on this sheet, dated its own day: the party is charged and the interest goes to Interest Income (Interest Expense, for a supplier). No GST on it.",
+    ActionPostInterestNow => "Post the journals",
+    ActionNotNow => "Not now",
+    MsgInterestNothingToPost => "Nothing to post: every party on this sheet already has a journal for this day, or nothing is late.",
     ReportStockAgeing => "Stock ageing",
     ReportMovementAnalysis => "Movement analysis",
     MsgStockAgeingNone => "Nothing is on the shelf, so there is nothing to age.",
@@ -1342,6 +1347,11 @@ hindi! {
     ReportInterest => "ब्याज",
     ColumnInterest => "ब्याज",
     MsgInterestNone => "अभी कुछ बकाया नहीं है, या किसी पार्टी का ब्याज दर सेट नहीं है।",
+    ButtonPostInterest => "ब्याज की जर्नल डालें",
+    HintPostInterest => "इस शीट की हर पार्टी के लिए एक जर्नल, उसी तारीख की: पार्टी के खाते में ब्याज चढ़ता है और ब्याज आय (सप्लायर के लिए ब्याज खर्च) में जाता है। इस पर GST नहीं।",
+    ActionPostInterestNow => "जर्नल डालें",
+    ActionNotNow => "अभी नहीं",
+    MsgInterestNothingToPost => "डालने के लिए कुछ नहीं: इस शीट की हर पार्टी का इस दिन की जर्नल पहले से किताब में है, या कुछ बकाया ही नहीं।",
     ReportStockAgeing => "स्टॉक की आयु",
     ReportMovementAnalysis => "माल की चाल",
     MsgStockAgeingNone => "शेल्फ पर कुछ नहीं है, इसलिए आयु गिनने को कुछ नहीं है।",
@@ -2046,6 +2056,11 @@ marathi! {
     ReportInterest => "व्याज",
     ColumnInterest => "व्याज",
     MsgInterestNone => "अजून काही थकीत नाही, किंवा कोणत्याही पक्षकाराचा व्याजदर सेट केलेला नाही.",
+    ButtonPostInterest => "व्याजाच्या जर्नल नोंदवा",
+    HintPostInterest => "या पत्रकातील प्रत्येक पक्षकारासाठी एक जर्नल, त्याच तारखेची: पक्षकाराच्या खात्यात व्याज चढते आणि व्याज उत्पन्नात (पुरवठादारासाठी व्याज खर्चात) जाते. यावर GST नाही.",
+    ActionPostInterestNow => "जर्नल नोंदवा",
+    ActionNotNow => "आता नाही",
+    MsgInterestNothingToPost => "नोंदवायला काही नाही: या पत्रकातील प्रत्येक पक्षकाराची या दिवसाची जर्नल आधीच वहीत आहे, किंवा काही थकीत नाही.",
     ReportStockAgeing => "मालाचे वय",
     ReportMovementAnalysis => "मालाची हालचाल",
     MsgStockAgeingNone => "शेल्फवर काहीच नाही, म्हणून वय मोजायला काही नाही.",
@@ -2749,6 +2764,11 @@ gujarati! {
     ReportInterest => "વ્યાજ",
     ColumnInterest => "વ્યાજ",
     MsgInterestNone => "હજી કંઈ બાકી નથી, અથવા કોઈ પક્ષકારનો વ્યાજદર સેટ નથી.",
+    ButtonPostInterest => "વ્યાજની જર્નલ નાખો",
+    HintPostInterest => "આ શીટના દરેક પક્ષકાર માટે એક જર્નલ, તે જ તારીખનું: પક્ષકારના ખાતામાં વ્યાજ ચઢે છે અને વ્યાજ આવકમાં (સપ્લાયર માટે વ્યાજ ખર્ચમાં) જાય છે. તેના પર GST નથી.",
+    ActionPostInterestNow => "જર્નલ નાખો",
+    ActionNotNow => "હમણાં નહીં",
+    MsgInterestNothingToPost => "નાખવા જેવું કંઈ નથી: આ શીટના દરેક પક્ષકારની આ દિવસની જર્નલ પહેલેથી ચોપડામાં છે, અથવા કંઈ બાકી નથી.",
     ReportStockAgeing => "સ્ટોકની ઉંમર",
     ReportMovementAnalysis => "માલની હિલચાલ",
     MsgStockAgeingNone => "શેલ્ફ પર કંઈ નથી, તેથી ઉંમર ગણવાનું કંઈ નથી.",
@@ -3452,6 +3472,11 @@ bengali! {
     ReportInterest => "সুদ",
     ColumnInterest => "সুদ",
     MsgInterestNone => "এখনও কিছু বাকি নেই, বা কোনো পক্ষের সুদের হার বসানো নেই।",
+    ButtonPostInterest => "সুদের জার্নাল তোলো",
+    HintPostInterest => "এই শিটের প্রতিটি পক্ষের জন্য একটি জার্নাল, একই তারিখের: পক্ষের খাতে সুদ চড়ে এবং সুদ আয়-এ (সরবরাহকারীর ক্ষেত্রে সুদ ব্যয়-এ) যায়। এর উপর GST নেই।",
+    ActionPostInterestNow => "জার্নাল তোলো",
+    ActionNotNow => "এখন নয়",
+    MsgInterestNothingToPost => "তোলার কিছু নেই: এই শিটের প্রতিটি পক্ষের এই দিনের জার্নাল আগেই খাতায় আছে, বা কিছু বাকি নেই।",
     ReportStockAgeing => "স্টকের বয়স",
     ReportMovementAnalysis => "মালের চলাচল",
     MsgStockAgeingNone => "শেলফে কিছু নেই, তাই বয়স গোনার কিছু নেই।",
@@ -4144,6 +4169,11 @@ ColumnRate => "விலை",
 ReportInterest => "வட்டி",
 ColumnInterest => "வட்டி",
 MsgInterestNone => "இன்னும் எதுவும் தாமதமில்லை, அல்லது எந்தக் கட்சிக்கும் வட்டி விகிதம் அமைக்கப்படவில்லை.",
+ButtonPostInterest => "வட்டி இனங்களை இடு",
+HintPostInterest => "இந்தத் தாளில் உள்ள ஒவ்வொரு கட்சிக்கும் ஒரு இனம், அதே தேதியில்: கட்சியின் கணக்கில் வட்டி ஏறுகிறது, வட்டி வருமானத்தில் (விற்பனையாளருக்கு வட்டி செலவில்) செல்கிறது. இதற்கு GST இல்லை.",
+ActionPostInterestNow => "இனங்களை இடு",
+ActionNotNow => "இப்போது வேண்டாம்",
+MsgInterestNothingToPost => "இட எதுவும் இல்லை: இந்தத் தாளில் உள்ள ஒவ்வொரு கட்சிக்கும் இந்த நாளின் இனம் ஏற்கனவே பேரேட்டில் உள்ளது, அல்லது எதுவும் தாமதமில்லை.",
 ReportStockAgeing => "சரக்கின் வயது",
 ReportMovementAnalysis => "சரக்கு இயக்கம்",
 MsgStockAgeingNone => "அலமாரியில் எதுவும் இல்லை, வயதை எண்ண எதுவும் இல்லை.",
@@ -4836,6 +4866,11 @@ ColumnRate => "ధర",
 ReportInterest => "వడ్డీ",
 ColumnInterest => "వడ్డీ",
 MsgInterestNone => "ఇంకా ఏదీ బాకీ లేదు, లేదా ఏ పార్టీకీ వడ్డీ రేటు పెట్టలేదు.",
+ButtonPostInterest => "వడ్డీ జర్నల్లు వేయి",
+HintPostInterest => "ఈ షీట్లోని ప్రతి పక్షానికి ఒక జర్నల్, అదే తేదీతో: పక్షం ఖాతాలో వడ్డీ ఎక్కుతుంది, వడ్డీ ఆదాయంలో (సప్లయర్కు వడ్డీ ఖర్చులో) చేరుతుంది. దీనిపై GST లేదు.",
+ActionPostInterestNow => "జర్నల్లు వేయి",
+ActionNotNow => "ఇప్పుడు కాదు",
+MsgInterestNothingToPost => "వేయడానికి ఏమీ లేదు: ఈ షీట్లోని ప్రతి పక్షానికి ఈ రోజు జర్నల్ ఇప్పటికే పుస్తకంలో ఉంది, లేదా ఏదీ బాకీ లేదు.",
 ReportStockAgeing => "స్టాక్ వయస్సు",
 ReportMovementAnalysis => "సరుకు కదలిక",
 MsgStockAgeingNone => "షెల్ఫ్‌లో ఏమీ లేదు, వయస్సు లెక్కించడానికి ఏమీ లేదు.",
@@ -5527,6 +5562,11 @@ ColumnRate => "നിരക്ക്",
 ReportInterest => "പലിശ",
 ColumnInterest => "പലിശ",
 MsgInterestNone => "ഇതുവരെ ഒന്നും കടന്നുപോയിട്ടില്ല, അല്ലെങ്കിൽ ഒരു കക്ഷിക്കും പലിശ നിരക്ക് സെറ്റ് ചെയ്തിട്ടില്ല.",
+ButtonPostInterest => "പലിശ ജേണലുകൾ ഇടുക",
+HintPostInterest => "ഈ ഷീറ്റിലെ ഓരോ കക്ഷിക്കും ഒരു ജേണൽ, അതേ തീയതിയിൽ: കക്ഷിയുടെ ഖാത്തയിൽ പലിശ കയറുന്നു, പലിശ വരുമാനത്തിലേക്ക് (വിതരണക്കാരനാണെങ്കിൽ പലിശ ചെലവിലേക്ക്) പോകുന്നു. ഇതിന് GST ഇല്ല.",
+ActionPostInterestNow => "ജേണലുകൾ ഇടുക",
+ActionNotNow => "ഇപ്പോൾ വേണ്ട",
+MsgInterestNothingToPost => "ഇടാൻ ഒന്നുമില്ല: ഈ ഷീറ്റിലെ ഓരോ കക്ഷിക്കും ഈ ദിവസത്തെ ജേണൽ ഇതിനകം പുസ്തകത്തിലുണ്ട്, അല്ലെങ്കിൽ ഒന്നും കടന്നുപോയിട്ടില്ല.",
 ReportStockAgeing => "സ്റ്റോക്കിന്റെ പ്രായം",
 ReportMovementAnalysis => "ചരക്കിന്റെ ചലനം",
 MsgStockAgeingNone => "ഷെൽഫിൽ ഒന്നുമില്ല, പ്രായം കണക്കാക്കാൻ ഒന്നുമില്ല.",
@@ -6214,6 +6254,11 @@ kannada! {
     ReportInterest => "ಬಡ್ಡಿ",
     ColumnInterest => "ಬಡ್ಡಿ",
     MsgInterestNone => "ಇನ್ನೂ ಏನೂ ಬಾಕಿ ಇಲ್ಲ, ಅಥವಾ ಯಾವ ಪಕ್ಷಕ್ಕೂ ಬಡ್ಡಿ ದರ ಹೊಂದಿಸಿಲ್ಲ.",
+    ButtonPostInterest => "ಬಡ್ಡಿ ಜರ್ನಲ್ಗಳನ್ನು ಹಾಕು",
+    HintPostInterest => "ಈ ಶೀಟ್ನ ಪ್ರತಿ ಪಕ್ಷಕ್ಕೂ ಒಂದು ಜರ್ನಲ್, ಅದೇ ದಿನಾಂಕದ್ದು: ಪಕ್ಷದ ಖಾತೆಗೆ ಬಡ್ಡಿ ಏರುತ್ತದೆ, ಬಡ್ಡಿ ಆದಾಯಕ್ಕೆ (ಪೂರೈಕೆದಾರರಿಗೆ ಬಡ್ಡಿ ಖರ್ಚಿಗೆ) ಹೋಗುತ್ತದೆ. ಇದಕ್ಕೆ GST ಇಲ್ಲ.",
+    ActionPostInterestNow => "ಜರ್ನಲ್ಗಳನ್ನು ಹಾಕು",
+    ActionNotNow => "ಈಗ ಬೇಡ",
+    MsgInterestNothingToPost => "ಹಾಕಲು ಏನೂ ಇಲ್ಲ: ಈ ಶೀಟ್ನ ಪ್ರತಿ ಪಕ್ಷಕ್ಕೂ ಈ ದಿನದ ಜರ್ನಲ್ ಈಗಾಗಲೇ ಪುಸ್ತಕದಲ್ಲಿದೆ, ಅಥವಾ ಏನೂ ಬಾಕಿ ಇಲ್ಲ.",
     ReportStockAgeing => "ಸ್ಟಾಕ್ ವಯಸ್ಸು",
     ReportMovementAnalysis => "ಸರಕಿನ ಚಲನೆ",
     MsgStockAgeingNone => "ಶೆಲ್ಫ್‌ನಲ್ಲಿ ಏನೂ ಇಲ್ಲ, ವಯಸ್ಸು ಎಣಿಸಲು ಏನೂ ಇಲ್ಲ.",
@@ -7350,6 +7395,124 @@ impl Lang {
             }
             Lang::Marathi => format!("{count} वस्तू रीऑर्डर पातळीवर किंवा खाली आहेत."),
             Lang::Hi => format!("{count} वस्तुएँ अपने रीऑर्डर स्तर पर या नीचे हैं।"),
+        }
+    }
+
+    /// What the interest sheet's one button is about to do, asked before it does it (m133).
+    ///
+    /// A journal puts a charge on a party's account, so the press says what it will write and on
+    /// what day before it writes anything. A sentence with a number in it is a method, not a
+    /// table entry: where the number and the day sit in the sentence is the language's business.
+    pub fn interest_ask(self, journals: usize, day: &str) -> String {
+        match self {
+            Lang::En if journals == 1 => format!(
+                "Post 1 journal dated {day}? It charges the one party on this sheet and cannot be edited afterwards: a journal is cancelled and written again."
+            ),
+            Lang::En => format!(
+                "Post {journals} journals dated {day}, one per party? A journal cannot be edited afterwards: it is cancelled and written again."
+            ),
+            Lang::Hi => format!(
+                "{day} तारीख की {journals} जर्नल डालें, हर पार्टी के लिए एक? जर्नल बाद में बदली नहीं जाती: उसे रद्द करके नई डाली जाती है।"
+            ),
+            Lang::Marathi => format!(
+                "{day} तारखेच्या {journals} जर्नल नोंदवायच्या, प्रत्येक पक्षकारासाठी एक? जर्नल नंतर बदलता येत नाही: ती रद्द करून नवीन नोंदवावी लागते."
+            ),
+            Lang::Gujarati => format!(
+                "{day} તારીખની {journals} જર્નલ નાખવાની, દરેક પક્ષકાર માટે એક? જર્નલ પછી બદલાતી નથી: તે રદ કરીને નવી નાખવી પડે છે."
+            ),
+            Lang::Bengali => format!(
+                "{day} তারিখে {journals} জার্নাল তোলা হবে, প্রতিটি পক্ষের জন্য একটি? জার্নাল পরে বদলানো যায় না: বাতিল করে নতুন তোলা হয়।"
+            ),
+            Lang::Tamil => format!(
+                "{day} தேதியில் {journals} இனங்கள் இடப்படும், ஒவ்வொரு கட்சிக்கும் ஒன்று? இனத்தைப் பின்னர் திருத்த முடியாது: ரத்து செய்து புதிதாக இட வேண்டும்."
+            ),
+            Lang::Telugu => format!(
+                "{day} తేదీతో {journals} జర్నల్లు వేయాలా, ప్రతి పక్షానికి ఒకటి? జర్నల్ను తర్వాత మార్చలేము: రద్దు చేసి కొత్తది వేయాలి."
+            ),
+            Lang::Malayalam => format!(
+                "{day} തീയതിയിൽ {journals} ജേണലുകൾ ഇടണോ, ഓരോ കക്ഷിക്കും ഒന്ന്? ജേണൽ പിന്നീട് മാറ്റാൻ പറ്റില്ല: റദ്ദാക്കി പുതിയത് ഇടണം."
+            ),
+            Lang::Kannada => format!(
+                "{day} ದಿನಾಂಕದ {journals} ಜರ್ನಲ್ಗಳನ್ನು ಹಾಕಬೇಕೇ, ಪ್ರತಿ ಪಕ್ಷಕ್ಕೂ ಒಂದು? ಜರ್ನಲ್ ನಂತರ ಬದಲಿಸಲಾಗದು: ರದ್ದು ಮಾಡಿ ಹೊಸದನ್ನು ಹಾಕಬೇಕು."
+            ),
+        }
+    }
+
+    /// What posting the interest sheet came to, in the shop's own figures (m133).
+    ///
+    /// The two amounts arrive already written the way the rest of the window writes money, so
+    /// this method only decides where they sit in the sentence.
+    pub fn interest_posted(self, journals: usize, receivable: &str, payable: &str) -> String {
+        match self {
+            Lang::En if journals == 1 => format!(
+                "Posted 1 interest journal: {receivable} charged to the customer, {payable} owed to the supplier."
+            ),
+            Lang::En => format!(
+                "Posted {journals} interest journals: {receivable} charged to customers, {payable} owed to suppliers."
+            ),
+            Lang::Hi => format!(
+                "{journals} ब्याज की जर्नल डाली गईं: ग्राहकों से {receivable} वसूलना है, सप्लायरों को {payable} देना है।"
+            ),
+            Lang::Marathi => format!(
+                "{journals} व्याजाच्या जर्नल नोंदवल्या: ग्राहकांकडून {receivable} वसूल करायचे, पुरवठादारांना {payable} द्यायचे."
+            ),
+            Lang::Gujarati => format!(
+                "{journals} વ્યાજની જર્નલ નાખી: ગ્રાહકો પાસેથી {receivable} વસૂલવાના, સપ્લાયરોને {payable} આપવાના."
+            ),
+            Lang::Bengali => format!(
+                "{journals} সুদের জার্নাল তোলা হল: ক্রেতাদের কাছে {receivable} আদায়যোগ্য, সরবরাহকারীদের {payable} দেয়।"
+            ),
+            Lang::Tamil => format!(
+                "{journals} வட்டி இனங்கள் இடப்பட்டன: வாடிக்கையாளர்களிடம் {receivable} வசூலிக்க, விற்பனையாளர்களுக்கு {payable} தர வேண்டும்."
+            ),
+            Lang::Telugu => format!(
+                "{journals} వడ్డీ జర్నల్లు వేశాం: వినియోగదారుల నుంచి {receivable} వసూలు చేయాలి, సప్లయర్లకు {payable} ఇవ్వాలి."
+            ),
+            Lang::Malayalam => format!(
+                "{journals} പലിശ ജേണലുകൾ ഇട്ടു: ഉപഭോക്താക്കളിൽ നിന്ന് {receivable} ഈടാക്കണം, വിതരണക്കാർക്ക് {payable} നൽകണം."
+            ),
+            Lang::Kannada => format!(
+                "{journals} ಬಡ್ಡಿ ಜರ್ನಲ್ಗಳನ್ನು ಹಾಕಲಾಗಿದೆ: ಗ್ರಾಹಕರಿಂದ {receivable} ವಸೂಲಿ, ಪೂರೈಕೆದಾರರಿಗೆ {payable} ನೀಡಬೇಕು."
+            ),
+        }
+    }
+
+    /// How many parties were left alone because the day's journal was already in the books.
+    ///
+    /// The second half of [`Lang::interest_posted`], said only when it is not zero: a shop that
+    /// pressed the button twice should be told why the second press did nothing.
+    pub fn interest_skipped(self, skipped: usize) -> String {
+        match self {
+            Lang::En if skipped == 1 => {
+                "1 party already had a journal for this day, so it was left alone.".to_string()
+            }
+            Lang::En => format!(
+                "{skipped} parties already had a journal for this day, so they were left alone."
+            ),
+            Lang::Hi => {
+                format!("{skipped} पार्टियों की इस दिन की जर्नल पहले से किताब में थी, इसलिए उन्हें छोड़ा गया।")
+            }
+            Lang::Marathi => {
+                format!("{skipped} पक्षकारांची या दिवसाची जर्नल आधीच वहीत होती, म्हणून ते सोडले.")
+            }
+            Lang::Gujarati => {
+                format!("{skipped} પક્ષકારોની આ દિવસની જર્નલ પહેલેથી ચોપડામાં હતી, તેથી તેમને છોડી દીધા.")
+            }
+            Lang::Bengali => {
+                format!("{skipped} পক্ষের এই দিনের জার্নাল আগেই খাতায় ছিল, তাই তাদের ছেড়ে দেওয়া হল।")
+            }
+            Lang::Tamil => format!(
+                "{skipped} கட்சிகளுக்கு இந்த நாளின் இனம் ஏற்கனவே பேரேட்டில் இருந்தது, அதனால் அவை விடப்பட்டன."
+            ),
+            Lang::Telugu => {
+                format!("{skipped} పక్షాలకు ఈ రోజు జర్నల్ ఇప్పటికే పుస్తకంలో ఉంది, కాబట్టి వాటిని వదిలేశాం.")
+            }
+            Lang::Malayalam => {
+                format!("{skipped} കക്ഷികൾക്ക് ഈ ദിവസത്തെ ജേണൽ ഇതിനകം പുസ്തകത്തിലുണ്ടായിരുന്നു, അതിനാൽ അവ വിട്ടു.")
+            }
+            Lang::Kannada => {
+                format!("{skipped} ಪಕ್ಷಗಳಿಗೆ ಈ ದಿನದ ಜರ್ನಲ್ ಈಗಾಗಲೇ ಪುಸ್ತಕದಲ್ಲಿತ್ತು, ಆದ್ದರಿಂದ ಅವನ್ನು ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ.")
+            }
         }
     }
 
