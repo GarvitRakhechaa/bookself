@@ -942,6 +942,9 @@ strings! {
     HintJournalQty => "e.g. -2.5",
     MsgStockJournalSign => "2.5 brings goods in, -2.5 takes them out. The rate is the shelf's own average.",
     MsgStockJournalNote => "A stock journal moves goods and no money: it posts no ledger line, so it never reaches the GST returns, the trial balance or the profit & loss.",
+    ColumnReorder => "Reorder",
+    FieldReorderLevel => "Reorder level",
+    HintReorderLevel => "e.g. 10",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1634,6 +1637,9 @@ hindi! {
     HintJournalQty => "जैसे -2.5",
     MsgStockJournalSign => "2.5 से माल अंदर, -2.5 से माल बाहर। भाव शेल्फ का औसत ही रहेगा।",
     MsgStockJournalNote => "स्टॉक जर्नल में माल हिलता है, पैसा नहीं: कोई बही नहीं बनती, इसलिए यह GST रिटर्न, trial balance या profit & loss में कभी नहीं आता।",
+    ColumnReorder => "रीऑर्डर",
+    FieldReorderLevel => "रीऑर्डर स्तर",
+    HintReorderLevel => "जैसे 10",
 }
 
 // The Marathi table, in the same order as the English one.
@@ -2335,6 +2341,9 @@ marathi! {
     HintJournalQty => "उदा. -2.5",
     MsgStockJournalSign => "2.5 माल आत येतो, -2.5 बाहेर जातो. दर शेल्फचा स्वतःचा सरासरी असतो.",
     MsgStockJournalNote => "माल जर्नल माल हलवते, पैसा नाही: ते कोणतीही खाते-नोंद करत नाही, म्हणून ते GST रिटर्न, चाचणी ताळेबंद किंवा नफा-तोट्यात कधीच येत नाही.",
+    ColumnReorder => "रीऑर्डर",
+    FieldReorderLevel => "रीऑर्डर पातळी",
+    HintReorderLevel => "उदा. 10",
 }
 
 // The Gujarati table, in the same order as the English one.
@@ -3035,6 +3044,9 @@ gujarati! {
     HintJournalQty => "જેમ કે -2.5",
     MsgStockJournalSign => "2.5 માલ અંદર આવે છે, -2.5 બહાર જાય છે. દર કોઠારનો પોતાનો સરેરાશ હોય છે.",
     MsgStockJournalNote => "માલ જર્નલ માલ હલાવે છે, પૈસા નહીં: એ કોઈ ખાતાની લીટી કરતું નથી, એટલે એ GST રિટર્ન, કાચા તાળા કે નફા-નુકસાનમાં કદી આવતું નથી.",
+    ColumnReorder => "રીઓર્ડર",
+    FieldReorderLevel => "રીઓર્ડર સ્તર",
+    HintReorderLevel => "જેમ કે 10",
 }
 
 // The Bengali table, in the same order as the English one.
@@ -3735,6 +3747,9 @@ bengali! {
     HintJournalQty => "যেমন -2.5",
     MsgStockJournalSign => "2.5 মাল ভেতরে আসে, -2.5 বাইরে যায়। দর গুদামের নিজের গড়।",
     MsgStockJournalNote => "মাল জার্নাল মাল নড়ায়, টাকা নয়: এটি কোনো খতিয়ানের লাইন করে না, তাই এটি GST রিটার্ন, রেওয়ামিল বা লাভ-ক্ষতিতে কখনও আসে না।",
+    ColumnReorder => "রিঅর্ডার",
+    FieldReorderLevel => "রিঅর্ডার স্তর",
+    HintReorderLevel => "যেমন 10",
 }
 
 // The Tamil table, in the same order as the English one.
@@ -4424,6 +4439,9 @@ FieldJournalQty => "அளவு (+ உள்ளே, - வெளியே)",
 HintJournalQty => "எ.கா. -2.5",
 MsgStockJournalSign => "2.5 சரக்கை உள்ளே கொண்டு வரும், -2.5 வெளியே எடுக்கும். விலை அலமாரியின் சொந்த சராசரி.",
 MsgStockJournalNote => "இருப்பு நாட்குறிப்பு சரக்கை நகர்த்தும், பணத்தை அல்ல: அது பேரேட்டு வரி எதுவும் பதிவு செய்யாது, எனவே ஜிஎஸ்டி தாக்கல், சோதனை இருப்பு அல்லது லாப நட்டக் கணக்கை அது அடையாது.",
+    ColumnReorder => "மறுஆர்டர்",
+    FieldReorderLevel => "மறுஆர்டர் அளவு",
+    HintReorderLevel => "எ.கா. 10",
 }
 
 // The Telugu table, in the same order as the English one.
@@ -5113,6 +5131,9 @@ FieldJournalQty => "పరిమాణం (+ లోపలికి, - బయట�
 HintJournalQty => "ఉదా. -2.5",
 MsgStockJournalSign => "2.5 సరుకును లోపలికి తెస్తుంది, -2.5 బయటికి తీస్తుంది. ధర అర సొంత సగటు.",
 MsgStockJournalNote => "సరుకు జర్నల్ సరుకును కదిలిస్తుంది, డబ్బును కాదు: అది ఖాతాలో లైను నమోదు చేయదు, అందుకే జీఎస్టీ రిటర్న్లు, ట్రయల్ బ్యాలెన్స్ లేదా లాభ నష్టాల ఖాతాకు అది చేరదు.",
+    ColumnReorder => "రీఆర్డర్",
+    FieldReorderLevel => "రీఆర్డర్ స్థాయి",
+    HintReorderLevel => "ఉదా. 10",
 }
 
 // The Malayalam table, in the same order as the English one.
@@ -5801,6 +5822,9 @@ FieldJournalQty => "അളവ് (+ അകത്ത്, - പുറത്ത്)
 HintJournalQty => "ഉദാ. -2.5",
 MsgStockJournalSign => "2.5 ചരക്ക് അകത്തേക്ക് കൊണ്ടുവരും, -2.5 പുറത്തേക്ക് എടുക്കും. നിരക്ക് റാക്കിന്റെ സ്വന്തം ശരാശരിയാണ്.",
 MsgStockJournalNote => "സ്റ്റോക്ക് ജേർണൽ ചരക്ക് നീക്കുന്നു, പണമല്ല: അത് ഒരു ലെഡ്ജർ വരിയും രേഖപ്പെടുത്തുന്നില്ല, അതിനാൽ ജിഎസ്ടി റിട്ടേണുകളിലോ ട്രയൽ ബാലൻസിലോ ലാഭനഷ്ടക്കണക്കിലോ അത് എത്തുന്നില്ല.",
+    ColumnReorder => "റീഓർഡർ",
+    FieldReorderLevel => "റീഓർഡർ നില",
+    HintReorderLevel => "ഉദാ. 10",
 }
 
 kannada! {
@@ -6485,6 +6509,9 @@ kannada! {
     HintJournalQty => "ಉದಾ. -2.5",
     MsgStockJournalSign => "2.5 ಸರಕನ್ನು ಒಳಗೆ ತರುತ್ತದೆ, -2.5 ಹೊರಗೆ ತೆಗೆಯುತ್ತದೆ. ದರ ಶೆಲ್ಫ್‌ನ ಸ್ವಂತ ಸರಾಸರಿ.",
     MsgStockJournalNote => "ದಾಸ್ತಾನು ಜರ್ನಲ್ ಸರಕನ್ನು ಅಲ್ಲಾಡಿಸುತ್ತದೆ, ಹಣವನ್ನಲ್ಲ: ಅದು ಒಂದು ಖಾತೆ ಸಾಲನ್ನೂ ದಾಖಲಿಸುವುದಿಲ್ಲ, ಹಾಗಾಗಿ ಜಿಎಸ್ಟಿ ರಿಟರ್ನ್, ತಾಳೆ ಪಟ್ಟಿ ಅಥವಾ ಲಾಭ ನಷ್ಟದ ಖಾತೆಗೆ ಅದು ತಲುಪುವುದಿಲ್ಲ.",
+    ColumnReorder => "ಮರುಆರ್ಡರ್",
+    FieldReorderLevel => "ಮರುಆರ್ಡರ್ ಮಟ್ಟ",
+    HintReorderLevel => "ಉದಾ. 10",
 }
 
 impl Lang {
@@ -7299,6 +7326,30 @@ impl Lang {
             Lang::Gujarati => format!("{count} વસ્તુનો સ્ટોક શૂન્યથી નીચે છે."),
             Lang::Marathi => format!("{count} वस्तूंचा साठा शून्यापेक्षा कमी आहे."),
             Lang::Hi => format!("{count} वस्तुओं का स्टॉक शून्य से नीचे है।"),
+        }
+    }
+
+    /// "2 items are at or below their reorder level", or nothing at all.
+    pub fn below_reorder(self, count: usize) -> String {
+        match self {
+            Lang::En if count == 1 => "1 item is at or below its reorder level.".to_string(),
+            Lang::En => format!("{count} items are at or below their reorder level."),
+            Lang::Kannada => format!("{count} ವಸ್ತುಗಳು ಅವುಗಳ ಮರುಆರ್ಡರ್ ಮಟ್ಟದಲ್ಲಿವೆ ಅಥವಾ ಕೆಳಗಿವೆ."),
+            Lang::Malayalam => {
+                format!("{count} ഇനങ്ങൾ അവയുടെ റീഓർഡർ നിലയിലോ താഴെയോ ഉണ്ട്.")
+            }
+            Lang::Telugu => {
+                format!("{count} వస్తువులు వాటి రీఆర్డర్ స్థాయిలో లేదా కింద ఉన్నాయి.")
+            }
+            Lang::Tamil => {
+                format!("{count} பொருட்கள் அவற்றின் மறுஆர்டர் அளவில் அல்லது கீழே உள்ளன.")
+            }
+            Lang::Bengali => format!("{count} পণ্য তাদের রিঅর্ডার স্তরে বা নিচে আছে."),
+            Lang::Gujarati => {
+                format!("{count} વસ્તુઓ તેમના રીઓર્ડર સ્તરે કે નીચે છે.")
+            }
+            Lang::Marathi => format!("{count} वस्तू रीऑर्डर पातळीवर किंवा खाली आहेत."),
+            Lang::Hi => format!("{count} वस्तुएँ अपने रीऑर्डर स्तर पर या नीचे हैं।"),
         }
     }
 

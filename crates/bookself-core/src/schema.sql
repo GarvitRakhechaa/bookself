@@ -157,6 +157,9 @@ CREATE TABLE IF NOT EXISTS item (
     gst_rate_bp  INTEGER NOT NULL DEFAULT 0,             -- 1800 = 18%
     opening_qty  INTEGER NOT NULL DEFAULT 0,             -- milli-units, never negative
     opening_rate INTEGER NOT NULL DEFAULT 0,             -- paise per whole unit
+    -- The level a shop wants to be told about, in milli-units. Zero is "no level": most items
+    -- have none, and a level nobody set must never look like a level of zero.
+    reorder_qty  INTEGER NOT NULL DEFAULT 0,
     is_active    INTEGER NOT NULL DEFAULT 1,
     created_at   TEXT    NOT NULL,
     UNIQUE (company_id, name)

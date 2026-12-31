@@ -1496,6 +1496,15 @@ fn stock_summary_table(
                         "closing" => {
                             ui.monospace(items::quantity_text(row.closing_qty));
                         }
+                        "reorder" => {
+                            // A dash, not a zero: the shop never set a level, and a level of
+                            // zero would say it did.
+                            if row.reorder_qty == 0 {
+                                ui.label("-");
+                            } else {
+                                ui.monospace(items::quantity_text(row.reorder_qty));
+                            }
+                        }
                         "rate" => {
                             ui.monospace(money::format_amount(row.average_rate));
                         }
@@ -1516,6 +1525,9 @@ fn stock_summary_table(
         ui.monospace(money::format_amount(summary.total_value));
         if summary.short_items > 0 {
             ui.label(lang.short_items(summary.short_items));
+        }
+        if summary.below_reorder > 0 {
+            ui.label(lang.below_reorder(summary.below_reorder));
         }
     });
     target
@@ -2161,6 +2173,7 @@ fn column_label(key: &str, lang: Lang) -> &'static str {
         "unit" => lang.t(Key::ColumnUnit),
         "hsn" => lang.t(Key::ColumnHsn),
         "closing" => lang.t(Key::ColumnClosing),
+        "reorder" => lang.t(Key::ColumnReorder),
         "rate" => lang.t(Key::ColumnRate),
         "value" => lang.t(Key::ColumnValue),
         _ => "",

@@ -43,7 +43,7 @@ impl Screen {
         match self {
             Self::TrialBalance => &["ledger", "group", "nature", "debit", "credit"],
             Self::DayBook => &["date", "voucher", "type", "narration", "amount", "currency"],
-            Self::StockSummary => &["item", "unit", "hsn", "closing", "rate", "value"],
+            Self::StockSummary => &["item", "unit", "hsn", "closing", "reorder", "rate", "value"],
         }
     }
 
@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn the_last_column_cannot_be_hidden() {
         let mut set = ColumnSet::new(Screen::StockSummary);
-        for key in ["unit", "hsn", "closing", "rate", "value"] {
+        for key in ["unit", "hsn", "closing", "reorder", "rate", "value"] {
             assert!(set.toggle(key), "{key} could be hidden");
         }
         assert_eq!(shown(&set), ["item"]);

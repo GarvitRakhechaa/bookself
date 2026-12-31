@@ -311,7 +311,7 @@ fn the_stock_reports_export_like_the_others() {
     assert_eq!(summary.kind(), "stock_summary");
     assert!(summary
         .to_csv()
-        .starts_with("Item,Unit,HSN,GST %,Opening,In,Out,Closing,Rate,Value\r\n"));
+        .starts_with("Item,Unit,HSN,GST %,Opening,In,Out,Closing,Reorder,Rate,Value\r\n"));
     assert!(summary.to_csv().contains("\r\nTotal,"));
     assert!(summary
         .to_json()

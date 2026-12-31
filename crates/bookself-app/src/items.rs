@@ -32,6 +32,8 @@ pub struct Items {
     gst_rate_bp: i64,
     opening_qty: String,
     opening_rate: String,
+    /// The level the shop wants to be told at, as typed. Blank is no level.
+    reorder_qty: String,
     outcome: Option<String>,
     loaded_for: Option<i64>,
 }
@@ -48,6 +50,7 @@ impl Items {
             gst_rate_bp: 0,
             opening_qty: String::new(),
             opening_rate: String::new(),
+            reorder_qty: String::new(),
             outcome: None,
             loaded_for: None,
         }
@@ -230,6 +233,14 @@ impl Items {
                         .desired_width(140.0),
                 );
                 ui.end_row();
+
+                ui.label(lang.t(Key::FieldReorderLevel));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.reorder_qty)
+                        .hint_text(lang.t(Key::HintReorderLevel))
+                        .desired_width(120.0),
+                );
+                ui.end_row();
             });
 
         ui.add_space(4.0);
@@ -319,6 +330,13 @@ impl Items {
                 return false;
             }
         };
+        let reorder_qty = match self.reorder() {
+            Ok(quantity) => quantity,
+            Err(message) => {
+                self.outcome = Some(message);
+                return false;
+            }
+        };
         let unit = match optional(&self.unit) {
             Some(unit) => unit,
             None => "pcs".to_string(),
@@ -338,6 +356,14 @@ impl Items {
                     opening_rate,
                 },
             )
+            .and_then(|item| {
+                // A level of zero is no level, so a new item nobody levelled is left alone.
+                if reorder_qty == 0 {
+                    Ok(item)
+                } else {
+                    items::set_reorder_level(conn, item.id, reorder_qty)
+                }
+            })
             .map(|item| format!("{} {}", lang.t(Key::MsgItemCreated), item.name)),
             Mode::Editing(id) => items::update(
                 conn,
@@ -350,6 +376,7 @@ impl Items {
                     gst_rate_bp: Some(self.gst_rate_bp),
                     opening_qty: Some(opening_qty),
                     opening_rate: Some(opening_rate),
+                    reorder_qty: Some(reorder_qty),
                     is_active: None,
                 },
             )
@@ -371,6 +398,16 @@ impl Items {
     /// The opening quantity as the engine keeps it: milli-units, at most three decimals.
     fn quantity(&self) -> Result<i64, String> {
         let text = self.opening_qty.trim();
+        if text.is_empty() {
+            return Ok(0);
+        }
+        items::parse_quantity(text).map_err(|error| error.to_string())
+    }
+
+    /// The reorder level in milli-units: blank is no level, and the engine reads a zero the
+    /// same way, so the two spellings of "nothing set" cannot disagree.
+    fn reorder(&self) -> Result<i64, String> {
+        let text = self.reorder_qty.trim();
         if text.is_empty() {
             return Ok(0);
         }
@@ -411,6 +448,7 @@ impl Items {
         self.gst_rate_bp = 0;
         self.opening_qty.clear();
         self.opening_rate.clear();
+        self.reorder_qty.clear();
     }
 
     fn start_editing(&mut self, item: &Item) {
@@ -421,6 +459,7 @@ impl Items {
         self.gst_rate_bp = item.gst_rate_bp;
         self.opening_qty = items::quantity_text(item.opening_qty);
         self.opening_rate = money::format_plain(item.opening_rate);
+        self.reorder_qty = items::quantity_text(item.reorder_qty);
     }
 }
 

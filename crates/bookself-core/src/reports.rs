@@ -1536,6 +1536,8 @@ pub struct StockRow {
     pub out_qty: i64,
     /// Closing milli-units, signed: negative means the shop is short.
     pub closing_qty: i64,
+    /// Milli-units the shop wants to be told at. Zero means no level was set.
+    pub reorder_qty: i64,
     /// What the closing quantity is worth, in paise. Never negative.
     pub value: i64,
     /// The closing value at a rate, in paise per whole unit. Zero while short.
@@ -1543,6 +1545,15 @@ pub struct StockRow {
 }
 
 impl StockRow {
+    /// True when the item is down to the level the shop set for it, or below.
+    ///
+    /// Zero is "no level", not a level of zero: an item nobody set a level for is never on this
+    /// list, however little of it is left. Being short is a different question, and
+    /// [`StockSummary::short_items`] answers it.
+    pub fn is_below_reorder(&self) -> bool {
+        self.reorder_qty > 0 && self.closing_qty <= self.reorder_qty
+    }
+
     /// True when more has gone out than came in.
     pub fn is_short(&self) -> bool {
         self.closing_qty < 0
@@ -1563,6 +1574,8 @@ pub struct StockSummary {
     /// How many items are short. A shop that is short is told on the dashboard, not here
     /// alone, but the count belongs with the figures that produced it.
     pub short_items: usize,
+    /// How many items are down to their reorder level or below: the shopping list.
+    pub below_reorder: usize,
 }
 
 impl StockSummary {
@@ -1586,6 +1599,7 @@ pub fn stock_summary(
     let mut rows = Vec::with_capacity(positions.len());
     let mut total_value = 0;
     let mut short_items = 0;
+    let mut below_reorder = 0;
 
     for position in &positions {
         let item = details.get(&position.item_id);
@@ -1593,7 +1607,7 @@ pub fn stock_summary(
             short_items += 1;
         }
         total_value += position.value;
-        rows.push(StockRow {
+        let row = StockRow {
             item: position.item_name.clone(),
             unit: position.unit.clone(),
             hsn: item.and_then(|item| item.hsn.clone()),
@@ -1602,15 +1616,21 @@ pub fn stock_summary(
             in_qty: position.in_qty,
             out_qty: position.out_qty,
             closing_qty: position.qty,
+            reorder_qty: item.map(|item| item.reorder_qty).unwrap_or(0),
             value: position.value,
             average_rate: position.average_rate(),
-        });
+        };
+        if row.is_below_reorder() {
+            below_reorder += 1;
+        }
+        rows.push(row);
     }
 
     Ok(StockSummary {
         rows,
         total_value,
         short_items,
+        below_reorder,
     })
 }
 

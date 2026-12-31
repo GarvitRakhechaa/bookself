@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 18;
+pub const SCHEMA_VERSION: i32 = 19;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -287,6 +287,13 @@ fn migrate(conn: &Connection) -> Result<()> {
             "schema.sql must create the running-balance tables before migrate runs"
         );
         crate::balances::rebuild_all(conn)?;
+    }
+
+    if version < 19 {
+        // The reorder level (m132). One column on the item master, in milli-units, and zero is
+        // "no level" -- which is what every item in a shop that has never set one is. A file that
+        // already has an item table cannot gain it from `schema.sql`, so it is added here.
+        add_column_if_missing(conn, "item", "reorder_qty", "INTEGER NOT NULL DEFAULT 0")?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

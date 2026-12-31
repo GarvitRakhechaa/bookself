@@ -371,6 +371,8 @@ pub struct Item {
     pub opening_qty: i64,
     /// Paise per whole unit.
     pub opening_rate: i64,
+    /// Milli-units the shop wants to be told at. Zero means no level was set.
+    pub reorder_qty: i64,
     /// A retired item keeps its history but stops being offered in the picker.
     pub is_active: bool,
 }

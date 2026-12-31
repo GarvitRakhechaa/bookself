@@ -78,6 +78,10 @@ pub struct MastersItem {
     pub opening_qty: i64,
     /// Paise per whole unit.
     pub opening_rate: i64,
+    /// Milli-units the shop wants to be told at; zero means no level was set. Defaulted, so a
+    /// masters file written before the level travelled still reads and simply has none.
+    #[serde(default)]
+    pub reorder_qty: i64,
     /// A retired item keeps its history but stops being offered in the picker.
     pub is_active: bool,
 }
@@ -131,6 +135,7 @@ impl Masters {
                 gst_rate_bp: item.gst_rate_bp,
                 opening_qty: item.opening_qty,
                 opening_rate: item.opening_rate,
+                reorder_qty: item.reorder_qty,
                 is_active: item.is_active,
             })
             .collect();
@@ -207,6 +212,12 @@ impl Masters {
             if item.opening_qty < 0 {
                 return Err(BookselfError::validation(format!(
                     "item {} opens with a negative quantity",
+                    item.name
+                )));
+            }
+            if item.reorder_qty < 0 {
+                return Err(BookselfError::validation(format!(
+                    "item {} has a negative reorder level",
                     item.name
                 )));
             }
@@ -407,6 +418,11 @@ pub fn import(conn: &Connection, company: &Company, document: &Masters) -> Resul
                 "item {name:?} opens with a negative quantity"
             )));
         }
+        if entry.reorder_qty < 0 {
+            return Err(BookselfError::validation(format!(
+                "item {name:?} has a negative reorder level"
+            )));
+        }
 
         match crate::items::find(&tx, company.id, name)? {
             Some(already) => {
@@ -415,6 +431,7 @@ pub fn import(conn: &Connection, company: &Company, document: &Masters) -> Resul
                     || already.gst_rate_bp != entry.gst_rate_bp
                     || already.opening_qty != entry.opening_qty
                     || already.opening_rate != entry.opening_rate
+                    || already.reorder_qty != entry.reorder_qty
                     || already.is_active != entry.is_active
                 {
                     return Err(BookselfError::validation(format!(
@@ -437,6 +454,10 @@ pub fn import(conn: &Connection, company: &Company, document: &Masters) -> Resul
                         opening_rate: entry.opening_rate,
                     },
                 )?;
+                // The level travels the same way it is set: on the item, after it exists.
+                if entry.reorder_qty != 0 {
+                    crate::items::set_reorder_level(&tx, created.id, entry.reorder_qty)?;
+                }
                 // A retired item travels retired: its history is in the books, and the picker
                 // is where a shop expects it gone.
                 if !entry.is_active {

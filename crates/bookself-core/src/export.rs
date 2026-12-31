@@ -1171,7 +1171,8 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
 /// One row per item: what came in, what went out, what is left, and what it is worth.
 pub fn stock_summary_csv(summary: &StockSummary) -> String {
     let mut out = row(&[
-        "Item", "Unit", "HSN", "GST %", "Opening", "In", "Out", "Closing", "Rate", "Value",
+        "Item", "Unit", "HSN", "GST %", "Opening", "In", "Out", "Closing", "Reorder", "Rate",
+        "Value",
     ]);
     for line in &summary.rows {
         out.push_str(&row(&[
@@ -1183,12 +1184,14 @@ pub fn stock_summary_csv(summary: &StockSummary) -> String {
             &items::quantity_text(line.in_qty),
             &items::quantity_text(line.out_qty),
             &items::quantity_text(line.closing_qty),
+            &items::quantity_text(line.reorder_qty),
             &money::format_plain(line.average_rate),
             &money::format_plain(line.value),
         ]));
     }
     out.push_str(&row(&[
         "Total",
+        "",
         "",
         "",
         "",

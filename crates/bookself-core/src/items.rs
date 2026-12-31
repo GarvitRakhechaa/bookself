@@ -22,7 +22,8 @@ use crate::models::Item;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 const ITEM_SELECT: &str = "
-SELECT id, company_id, name, unit, hsn, gst_rate_bp, opening_qty, opening_rate, is_active
+SELECT id, company_id, name, unit, hsn, gst_rate_bp, opening_qty, opening_rate, reorder_qty,
+       is_active
 FROM item
 ";
 
@@ -65,6 +66,8 @@ pub struct ItemUpdate<'a> {
     pub gst_rate_bp: Option<i64>,
     pub opening_qty: Option<i64>,
     pub opening_rate: Option<i64>,
+    /// `Some(0)` clears the level.
+    pub reorder_qty: Option<i64>,
     pub is_active: Option<bool>,
 }
 
@@ -78,6 +81,7 @@ fn map_item(row: &Row<'_>) -> rusqlite::Result<Item> {
         gst_rate_bp: row.get("gst_rate_bp")?,
         opening_qty: row.get("opening_qty")?,
         opening_rate: row.get("opening_rate")?,
+        reorder_qty: row.get("reorder_qty")?,
         is_active: row.get::<_, i64>("is_active")? != 0,
     })
 }
@@ -132,6 +136,22 @@ pub fn create(conn: &Connection, company_id: i64, input: &NewItem<'_>) -> Result
     Ok(item)
 }
 
+/// Set the level a shop wants to be told at, in milli-units; zero clears it.
+///
+/// The level is not part of [`NewItem`] for the same reason a ledger's credit limit is not part
+/// of its opening form: it is a rule the shop sets about an item it already keeps, and an item
+/// nobody has thought about yet has none. Zero is not a level of zero, it is "no level".
+pub fn set_reorder_level(conn: &Connection, item_id: i64, quantity: i64) -> Result<Item> {
+    update(
+        conn,
+        item_id,
+        &ItemUpdate {
+            reorder_qty: Some(quantity),
+            ..ItemUpdate::default()
+        },
+    )
+}
+
 /// Change an item. A rename keeps everything that points at it, because the stock lines
 /// reference the id, not the name.
 pub fn update(conn: &Connection, item_id: i64, input: &ItemUpdate<'_>) -> Result<Item> {
@@ -169,13 +189,17 @@ pub fn update(conn: &Connection, item_id: i64, input: &ItemUpdate<'_>) -> Result
         Some(value) => checked_paise(value, "opening rate")?,
         None => current.opening_rate,
     };
+    let reorder_qty = match input.reorder_qty {
+        Some(value) => checked_reorder(value)?,
+        None => current.reorder_qty,
+    };
     let active = input.is_active.unwrap_or(current.is_active);
 
     conn.execute(
         "UPDATE item
          SET name = ?1, unit = ?2, hsn = ?3, gst_rate_bp = ?4, opening_qty = ?5,
-             opening_rate = ?6, is_active = ?7
-         WHERE id = ?8",
+             opening_rate = ?6, reorder_qty = ?7, is_active = ?8
+         WHERE id = ?9",
         params![
             name,
             unit,
@@ -183,6 +207,7 @@ pub fn update(conn: &Connection, item_id: i64, input: &ItemUpdate<'_>) -> Result
             rate,
             opening_qty,
             opening_rate,
+            reorder_qty,
             if active { 1 } else { 0 },
             item_id
         ],
@@ -215,6 +240,13 @@ pub fn update(conn: &Connection, item_id: i64, input: &ItemUpdate<'_>) -> Result
             "opening rate {} -> {}",
             crate::money::format_plain(current.opening_rate),
             crate::money::format_plain(updated.opening_rate)
+        ));
+    }
+    if updated.reorder_qty != current.reorder_qty {
+        changes.push(format!(
+            "reorder level {} -> {}",
+            quantity_text(current.reorder_qty),
+            quantity_text(updated.reorder_qty)
         ));
     }
     if updated.is_active != current.is_active {
@@ -461,6 +493,17 @@ fn checked_rate(rate_bp: i64) -> Result<i64> {
     // The same rule and the same sentence as a bill's: it lives with the list it refuses
     // against, so the item master and the voucher cannot drift apart.
     crate::voucher::checked_gst_rate(rate_bp)
+}
+
+/// The reorder level: milli-units, and never negative -- because zero already means "no level",
+/// and a level of minus five would be a level nobody could ever be below.
+fn checked_reorder(quantity: i64) -> Result<i64> {
+    if quantity < 0 {
+        return Err(BookselfError::validation(
+            "a reorder level cannot be negative: zero is \"no level\"",
+        ));
+    }
+    Ok(quantity)
 }
 
 fn checked_quantity(quantity: i64) -> Result<i64> {
