@@ -1,4 +1,4 @@
-//! The returns screen: one month in, three files out.
+//! The returns screen: one month in, three return files out, plus optional e-invoice JSON.
 //!
 //! The engine does the work — [`gstr1::build`] and [`gstr3b::build`] — and this screen owns
 //! only the month, the buttons and the folder. Nothing here posts and nothing here sends:
@@ -12,10 +12,11 @@
 //! times out of ten; it stays a text field, so an earlier month is four keystrokes away.
 
 use crate::i18n::{Key, Lang};
+use bookself_core::bill::Bill;
 use bookself_core::gstr1::{self, Period};
 use bookself_core::gstr3b;
-use bookself_core::models::Company;
-use bookself_core::{appdirs, dates, money};
+use bookself_core::models::{Company, VoucherType};
+use bookself_core::{appdirs, dates, einvoice, money};
 use eframe::egui;
 use rusqlite::Connection;
 
@@ -169,6 +170,15 @@ impl Returns {
             {
                 self.save(File::Gstr3bCsv, lang);
             }
+            if ui
+                .add_enabled(
+                    self.fp.is_some(),
+                    egui::Button::new(lang.t(Key::ActionExportEinvoice)),
+                )
+                .clicked()
+            {
+                self.export_einvoices(conn, company, lang);
+            }
         });
 
         if let Some(outcome) = self.outcome.clone() {
@@ -251,6 +261,71 @@ impl Returns {
             }
             Err(error) => self.outcome = Some(error.to_string()),
         }
+    }
+
+    /// Write every outward bill of the built month as its own NIC JSON file.
+    ///
+    /// A bad bill is named in the outcome rather than silently skipped: the shopkeeper
+    /// can fix its party master or item master and press the button again. Valid files
+    /// are still useful, so the ones that passed are written and the count says how many.
+    fn export_einvoices(&mut self, conn: &Connection, company: &Company, lang: Lang) {
+        let Some(fp) = self.fp.clone() else {
+            self.outcome = Some(lang.t(Key::MsgRunFirst).to_string());
+            return;
+        };
+        let period = match Period::parse(&self.period) {
+            Ok(period) => period,
+            Err(error) => {
+                self.outcome = Some(error.to_string());
+                return;
+            }
+        };
+        if period.fp() != fp {
+            self.outcome = Some(lang.t(Key::MsgRunFirst).to_string());
+            return;
+        }
+        let documents = match gstr1::documents_of(
+            conn,
+            company,
+            &period,
+            &[VoucherType::Sale, VoucherType::CreditNote],
+        ) {
+            Ok(documents) => documents,
+            Err(error) => {
+                self.outcome = Some(error.to_string());
+                return;
+            }
+        };
+        if documents.is_empty() {
+            self.outcome = Some(lang.t(Key::MsgEinvoiceNone).to_string());
+            return;
+        }
+
+        let folder = appdirs::exports_dir().join("einvoices");
+        let mut written = 0;
+        let mut refused = Vec::new();
+        for document in documents {
+            let result = Bill::build(conn, company, document.id)
+                .and_then(|bill| einvoice::write_json(&folder, &bill));
+            match result {
+                Ok(_) => written += 1,
+                Err(error) => refused.push(format!("{}: {error}", document.number)),
+            }
+        }
+        let mut text = format!(
+            "{} {} ({})",
+            lang.t(Key::MsgEinvoiceWritten),
+            folder.display(),
+            written
+        );
+        if !refused.is_empty() {
+            text.push_str(&format!(
+                " -- {}: {}",
+                lang.t(Key::MsgEinvoiceRefused),
+                refused.join("; ")
+            ));
+        }
+        self.outcome = Some(text);
     }
 
     /// Drop the built files, keeping the month: the next build starts clean.

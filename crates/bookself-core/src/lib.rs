@@ -53,6 +53,8 @@ pub mod db;
 pub mod document_html;
 /// The edit log: what changed, when, and by what -- the audit trail behind m71.
 pub mod editlog;
+/// The NIC e-invoice JSON built from a bill, checked offline (m135).
+pub mod einvoice;
 pub mod error;
 pub mod export;
 pub mod fx;

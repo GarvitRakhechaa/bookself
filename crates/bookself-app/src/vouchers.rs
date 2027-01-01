@@ -13,9 +13,9 @@ use bookself_core::bill_details::{self, BillDetails};
 use bookself_core::bill_html::{Copy, Sheet};
 use bookself_core::db;
 use bookself_core::models::{Company, VoucherSummary, VoucherType};
-use bookself_core::money;
 use bookself_core::users::{Need, Role};
 use bookself_core::voucher::{self, VoucherFilter};
+use bookself_core::{appdirs, einvoice, money};
 use eframe::egui;
 use rusqlite::Connection;
 
@@ -382,6 +382,11 @@ impl Vouchers {
                     if has_paper(chosen.kind) && ui.button(lang.t(Key::ActionSaveText)).clicked() {
                         self.save_text(conn, company, chosen.id, lang);
                     }
+                    if matches!(chosen.kind, VoucherType::Sale | VoucherType::CreditNote)
+                        && ui.button(lang.t(Key::ActionExportEinvoice)).clicked()
+                    {
+                        self.export_einvoice(conn, company, chosen.id, lang);
+                    }
                 });
                 if clicked {
                     // Voiding a voucher that is already in the books takes something away, so
@@ -707,6 +712,28 @@ impl Vouchers {
             }
             Err(error) => {
                 self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
+            }
+        }
+    }
+
+    /// Write the selected outward bill as NIC e-invoice JSON. This is an offline file
+    /// export, not a portal login: the engine refuses B2C and incomplete bills here,
+    /// before anything is written.
+    fn export_einvoice(&mut self, conn: &Connection, company: &Company, id: i64, lang: Lang) {
+        let Some(bill) = self.bill_of(conn, company, id, lang) else {
+            return;
+        };
+        let folder = appdirs::exports_dir().join("einvoices");
+        match einvoice::write_json(&folder, &bill) {
+            Ok(path) => {
+                self.outcome = Some(format!(
+                    "{} {}",
+                    lang.t(Key::MsgEinvoiceWritten),
+                    path.display()
+                ));
+            }
+            Err(error) => {
+                self.outcome = Some(format!("{} {}", lang.t(Key::MsgEinvoiceRefused), error));
             }
         }
     }
