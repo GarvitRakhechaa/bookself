@@ -7,6 +7,21 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
+The release that finishes the update, and gives the shop its stock and its money back.
+The window now updates itself - it asks once a day, downloads in the background, shows
+what is new, and restarts on its own; a shop on 0.12.0 installs this one by hand once,
+and never thinks about it again. A bill can be paid by scanning the code printed on it.
+What is late is listed bill by bill, what is late earns simple interest at the rate on
+the party's ledger, and a party near the limit it was given is named on the bill itself.
+The shelf can be aged, its movement read, each item's margin seen, and what actually
+left the shop set against what was billed. Eight Indian languages speak in their own
+script, and a B2B bill can be written out as the offline e-invoice file the portal
+expects. Reports read figures the books keep as they go, so a trial balance over
+years of vouchers is answered in milliseconds. Six schema steps (v17 to v20) are
+carried out quietly the first time an older file is opened; no rupee moves.
+
 ### Added
 - **The window asks GitHub once a day, and says nothing about the books (m106).** One `GET` a day
   for one small file (`version.txt`, three numbers and a newline) through the `curl` that Windows
@@ -41,6 +56,92 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   updater ships inside it. [docs/update.md](docs/update.md) says all of that out loud, and includes
   the `BOOKSELF_UPDATE_BASE` hook that walks the whole download-check-swap-restart path against a
   folder on one machine, before a release exists to try it on.
+
+- **The update happens by itself (m110).** What m106 asked and m107 fetched, m110 finishes:
+  after the background download is checked, the new version restarts on its own a few
+  seconds later and shows its release notes once, so no button is part of the road any
+  more. Turning the daily check off in Settings still means the program makes no network
+  call at all, and no book is ever touched by an update - only the program file moves.
+
+- **A5 paper, and a whole day's bills in one file (m109).** The paper picker on the
+  Vouchers screen now offers A5 beside A4, remembered in the books file (`paper`), with
+  A4 unchanged byte for byte. Printing a screen's bills writes one file with a page per
+  bill instead of asking the shop to print one at a time; cancelled bills and money
+  vouchers are left out of the stack.
+
+- **Bill-wise outstanding, both sides (m111-m112).** Which bill is open, of what date,
+  due by when - credit days of the bill decide the due date - and how many days late,
+  longest late first. Settlements are FIFO and need no reference typed on a receipt;
+  part payments sit on the bill they paid, advances and on-account money keep their own
+  names, and the day book is one drill away from any row. CSV and JSON carry the same sheet.
+
+- **The stock journal (m113, `SJ`).** Goods move in and out at the moving average with
+  no money in them at all - no ledger line, so no GST return, trial balance or profit
+  and loss can ever hear about one. The sign is the direction. A line that takes more
+  than the shelf holds posts with a warning, and cancelling the journal puts the shelf
+  back exactly as it was. It is listed in the day book and the item ledger.
+
+- **Party-wise sale and purchase registers (m115).** One row per party - how many bills
+  and how much money, live and cancelled counted apart, the cancelled row kept out of
+  the money - over any date window, on both sides. Bills that name no party are counted
+  in a note rather than dropped.
+
+- **Eight Indian languages in the window.** Hindi, Marathi, Gujarati, Bengali, Tamil,
+  Telugu, Malayalam and Kannada, each in its own script beside English. The face for a
+  script is scanned from the machine the window runs on, so a script the machine cannot
+  draw is never promised.
+
+- **A credit limit, read on the bill that crosses it.** The limit (and the interest rate
+  below) are filled on the masters form and kept on the ledger. A sale or purchase bill
+  that would take the party past its limit still posts - a warning is not a refusal -
+  but it says so on the voucher, on whichever side crosses.
+
+- **Simple interest on what is late.** From each bill's due date, interest runs on the
+  open part at the ledger's rate (`interest_rate`, basis points a year), on both sides
+  of the books. The sheet is a report like any other; one press writes one journal per
+  party - Interest Income or Interest Expense, ledgers created if missing - and a
+  second press the same day charges nobody twice. A cancelled journal may be posted
+  again. No GST leg is invented.
+
+- **The shelf, aged and read four ways.** Stock ageing ages what is on the shelf in
+  FIFO layers. Movement analysis adds up per item: opening, in, out, closing, in rupees
+  at shelf value. Item profitability sets what each item sold against what it cost and
+  leaves the margin. Actual against billed sets what really left the shop (challans
+  and the like) against what was billed, so the difference has a name. An item also
+  carries a reorder level (schema v19); the stock summary carries the level on the row
+  and counts what is down to it.
+
+- **The code that pays the bill (m134).** The shop's UPI ID is kept on the company
+  (schema v20) from the My Shop screen, and a bill the buyer pays carries its QR on A4 -
+  inline, drawn as SVG, asking for the bill's own total. No UPI ID, no code: a code
+  that pays a stranger is worse than none. `qrcode` is the engine's one new arithmetic
+  dependency, with its image crate kept out.
+
+- **The offline e-invoice file.** A B2B bill can be written out as JSON in the NIC
+  schema the portal expects, after the validation the portal would do anyway - GSTIN
+  check digit, PIN, itemised lines, tax split that adds back to the paisa. B2C bills
+  are refused rather than written wrong. The IRN itself is not generated here: the
+  file is carried to the portal, which is where an IRN is born.
+
+### Changed
+- **Reports read figures the books keep (schema v18).** Each voucher now keeps its
+  total and each ledger its day-by-day and running balances (`total_paise`,
+  `ledger_balance`, `ledger_day`), maintained by post and cancel, so the trial balance,
+  balance sheet and dashboard read kept figures instead of re-adding years of entries.
+  The doctor (eight checks) now also matches the kept balances back to the entries
+  that made them. The bulk-seeded speed test at ten lakh vouchers is part of the
+  suite (ignored, run on purpose) and its numbers are on record with it.
+- **Schema v17 to v20, carried quietly.** Credit limit and interest rate on the ledger
+  (v17), running balances (v18), the reorder level on the item (v19) and the shop's
+  UPI ID (v20) join an older file the first time it is opened. Nothing is rewritten
+  that a figure depends on without the migration tests saying so.
+
+### Fixed
+- **Two zbus advisories closed, twice over.** The D-Bus tree updated past
+  RUSTSEC-2026-0751/0752 and their kin (zbus 5.19.3), `cargo audit` was given its own
+  ignore file (`.cargo/audit.toml`) saying the same thing `deny.toml` says, and the
+  engine-dependency check learned the one arithmetic crate the bill legitimately
+  carries. Dependency movement only; no figure changed.
 
 ## [0.12.0] - 2026-12-30
 
