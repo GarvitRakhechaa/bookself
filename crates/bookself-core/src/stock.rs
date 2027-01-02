@@ -21,7 +21,7 @@
 
 use crate::error::{BookselfError, Result};
 use crate::items;
-use crate::models::{Company, Item};
+use crate::models::{Company, Item, VoucherType};
 use rusqlite::Connection;
 
 /// Which voucher lines the stock book replays.
@@ -284,6 +284,79 @@ pub fn lines_of(conn: &Connection, voucher_id: i64) -> Result<Vec<ItemLine>> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// One stock journal as paper: the voucher's own heading and the goods it moved, signed.
+///
+/// This is what the journal prints. It carries no party and no tax figure because the
+/// journal has neither: a shop handing this sheet to its accountant is showing stock
+/// that moved, in and out, at the shelf's own rates.
+#[derive(Debug)]
+pub struct StockJournalPaper {
+    pub shop_name: String,
+    pub gstin: Option<String>,
+    pub date: String,
+    pub number: String,
+    pub narration: String,
+    pub lines: Vec<ItemLine>,
+}
+
+/// Build the paper of one stock journal, by voucher id, for this company.
+///
+/// A cancelled journal has no paper: cancelling already put the goods back, and a sheet
+/// saying they moved would be a second, false count. Anything that is not a stock
+/// journal is refused by name, the way a bill refuses a payment voucher.
+pub fn journal_paper(
+    conn: &Connection,
+    company: &Company,
+    voucher_id: i64,
+) -> Result<StockJournalPaper> {
+    let mut stmt = conn.prepare(
+        "SELECT date, number, narration, voucher_type, cancelled_at
+         FROM voucher WHERE id = ?1 AND company_id = ?2",
+    )?;
+    let found = stmt.query_row([voucher_id, company.id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, Option<String>>(4)?,
+        ))
+    });
+    let (date, number, narration, voucher_type, cancelled_at) = match found {
+        Ok(parts) => parts,
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            return Err(BookselfError::validation(format!(
+                "voucher {voucher_id} was not found in these books"
+            )));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if voucher_type != VoucherType::StockJournal.as_str() {
+        return Err(BookselfError::validation(format!(
+            "voucher {number} is not a stock journal, so it has no stock journal paper"
+        )));
+    }
+    if cancelled_at.is_some() {
+        return Err(BookselfError::validation(format!(
+            "stock journal {number} is cancelled, so it has no paper to print"
+        )));
+    }
+    let lines = lines_of(conn, voucher_id)?;
+    if lines.is_empty() {
+        return Err(BookselfError::validation(format!(
+            "stock journal {number} carries no goods, so there is nothing to print"
+        )));
+    }
+    Ok(StockJournalPaper {
+        shop_name: company.name.clone(),
+        gstin: company.gstin.clone(),
+        date,
+        number,
+        narration,
+        lines,
+    })
 }
 
 /// One item line read as a movement through the stock book, with the voucher behind it.

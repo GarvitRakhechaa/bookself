@@ -15,7 +15,7 @@ use bookself_core::db;
 use bookself_core::models::{Company, VoucherSummary, VoucherType};
 use bookself_core::users::{Need, Role};
 use bookself_core::voucher::{self, VoucherFilter};
-use bookself_core::{appdirs, einvoice, money};
+use bookself_core::{appdirs, einvoice, money, stock};
 use eframe::egui;
 use rusqlite::Connection;
 
@@ -387,6 +387,11 @@ impl Vouchers {
                     {
                         self.export_einvoice(conn, company, chosen.id, lang);
                     }
+                    if chosen.kind == VoucherType::StockJournal
+                        && ui.button(lang.t(Key::ActionPrintStockJournal)).clicked()
+                    {
+                        self.print_stock_journal(conn, company, chosen.id, lang);
+                    }
                 });
                 if clicked {
                     // Voiding a voucher that is already in the books takes something away, so
@@ -430,6 +435,33 @@ impl Vouchers {
             }
             Err(error) => {
                 self.outcome = Some(format!("{} {}", lang.t(Key::MsgBillRefused), error));
+            }
+        }
+    }
+
+    /// Write a stock journal's sheet and hand it to the shop's browser.
+    ///
+    /// The journal moves goods and no money, so its paper is the goods list alone: what
+    /// came in, what went out, at the shelf's rates. A cancelled journal is refused by
+    /// the engine's own words before any file is written.
+    fn print_stock_journal(&mut self, conn: &Connection, company: &Company, id: i64, lang: Lang) {
+        let paper = match stock::journal_paper(conn, company, id) {
+            Ok(paper) => paper,
+            Err(error) => {
+                self.outcome = Some(format!("{} {error}", lang.t(Key::MsgBillRefused)));
+                return;
+            }
+        };
+        match print::write_stock_journal(&paper, lang) {
+            Ok(path) => {
+                let mut line = format!("{} {}", lang.t(Key::MsgPaperWritten), path.display());
+                if let Err(error) = print::open_in_browser(&path) {
+                    line.push_str(&format!(" -- {error}"));
+                }
+                self.outcome = Some(line);
+            }
+            Err(error) => {
+                self.outcome = Some(format!("{} {error}", lang.t(Key::MsgBillRefused)));
             }
         }
     }

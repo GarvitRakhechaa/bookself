@@ -563,3 +563,53 @@ fn a_books_file_from_before_stock_journal_gains_it() {
     assert_eq!(set.credit_limit, 5_000_000);
     assert_eq!(set.interest_rate, 1800);
 }
+
+#[test]
+fn the_journals_paper_carries_the_goods_it_moved() {
+    let f = fixture();
+    sugar(&f);
+    an_item(&f, "Salt 1kg", 50_000, 2_000);
+    let posted = journal(&f, &[("Sugar 1kg", -2_500), ("Salt 1kg", 1_000)]);
+    let paper = stock::journal_paper(&f.conn, &f.company, posted.voucher.id).expect("paper");
+    assert_eq!(paper.number, posted.voucher.number);
+    assert_eq!(paper.lines.len(), 2);
+    assert_eq!(paper.lines[0].item_name, "Sugar 1kg");
+    assert_eq!(paper.lines[0].quantity, -2_500);
+    assert_eq!(
+        paper.lines[0].base_rate, 4_500,
+        "the shelf average, not a typed rate"
+    );
+    assert_eq!(paper.lines[1].item_name, "Salt 1kg");
+    assert_eq!(paper.lines[1].quantity, 1_000);
+}
+
+#[test]
+fn a_cancelled_journal_has_no_paper_and_a_money_voucher_is_not_a_journal() {
+    let f = fixture();
+    sugar(&f);
+    let posted = journal(&f, &[("Sugar 1kg", -1_000)]);
+    voucher::cancel(&f.conn, posted.voucher.id, "counted wrong").expect("cancel");
+    let cancelled = stock::journal_paper(&f.conn, &f.company, posted.voucher.id)
+        .expect_err("a cancelled journal prints nothing");
+    assert!(cancelled.to_string().contains("cancelled"), "{cancelled}");
+
+    let money_voucher = voucher::journal(
+        &f.conn,
+        &f.company,
+        &JournalInput {
+            debit: "Cash",
+            credit: "Capital",
+            amount: 100_000,
+            date: Some(FY_START),
+            narration: "opening capital",
+            number: None,
+        },
+    )
+    .expect("journal");
+    let refused = stock::journal_paper(&f.conn, &f.company, money_voucher.voucher.id)
+        .expect_err("a money voucher is not a journal");
+    assert!(
+        refused.to_string().contains("not a stock journal"),
+        "{refused}"
+    );
+}

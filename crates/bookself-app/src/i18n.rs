@@ -972,6 +972,7 @@ strings! {
     HintMarkupPercent => "e.g. 20",
     ActionPrintPriceList => "Print rate list",
     MsgSuggestedBasis => "Suggested is the last sale rate, or the cost marked up by the percentage above. A dash means the books hold no rate for that item yet.",
+    ActionPrintStockJournal => "Print stock journal",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1694,6 +1695,7 @@ hindi! {
     HintMarkupPercent => "जैसे 20",
     ActionPrintPriceList => "भाव सूची छापें",
     MsgSuggestedBasis => "सुझाया दाम आखिरी बिक्री भाव है, या ऊपर दिए प्रतिशत से बढ़ा हुआ लागत भाव। डैश का मतलब है कि बही में उस माल का अभी कोई भाव नहीं है।",
+    ActionPrintStockJournal => "स्टॉक जर्नल छापें",
 }
 
 // The Marathi table, in the same order as the English one.
@@ -2425,6 +2427,7 @@ marathi! {
     HintMarkupPercent => "उदा. 20",
     ActionPrintPriceList => "भाव सूची छापा",
     MsgSuggestedBasis => "सुचवलेली किंमत म्हणजे शेवटची विक्री किंमत, किंवा वरील टक्केवारीने वाढवलेली किंमत. डॅश म्हणजे पुस्तकांत त्या मालाची किंमत अजून नाही.",
+    ActionPrintStockJournal => "माल जर्नल छापा",
 }
 
 // The Gujarati table, in the same order as the English one.
@@ -3155,6 +3158,7 @@ gujarati! {
     HintMarkupPercent => "જેમ કે 20",
     ActionPrintPriceList => "ભાવ યાદી છાપો",
     MsgSuggestedBasis => "સૂચવેલો ભાવ એટલે છેલ્લો વેચાણ ભાવ, અથવા ઉપરના ટકાથી વધારેલો પડતર ભાવ. ડેશ એટલે ચોપડામાં તે માલનો ભાવ હજી નથી.",
+    ActionPrintStockJournal => "માલ જર્નલ છાપો",
 }
 
 // The Bengali table, in the same order as the English one.
@@ -3885,6 +3889,7 @@ bengali! {
     HintMarkupPercent => "যেমন 20",
     ActionPrintPriceList => "দামের তালিকা ছাপুন",
     MsgSuggestedBasis => "প্রস্তাবিত দাম হলো শেষ বিক্রির দাম, অথবা উপরের শতাংশে বাড়ানো কেনা দাম। ড্যাশ মানে খাতায় ওই মালের দাম এখনো নেই।",
+    ActionPrintStockJournal => "মাল জার্নাল ছাপুন",
 }
 
 // The Tamil table, in the same order as the English one.
@@ -4604,6 +4609,7 @@ MsgStockJournalNote => "இருப்பு நாட்குறிப்ப�
     HintMarkupPercent => "எ.கா. 20",
     ActionPrintPriceList => "விலை பட்டியலை அச்சிடு",
     MsgSuggestedBasis => "பரிந்துரைக்கப்பட்ட விலை என்பது கடைசி விற்பனை விலை அல்லது மேலே உள்ள சதவீதத்தால் உயர்த்தப்பட்ட அடக்க விலை. கோடு என்றால் புத்தகங்களில் அந்த சரக்குக்கு விலை இன்னும் இல்லை.",
+    ActionPrintStockJournal => "இருப்பு நாட்குறிப்பை அச்சிடு",
 }
 
 // The Telugu table, in the same order as the English one.
@@ -5323,6 +5329,7 @@ MsgStockJournalNote => "సరుకు జర్నల్ సరుకును
     HintMarkupPercent => "ఉదా. 20",
     ActionPrintPriceList => "ధర జాబితా ముద్రించండి",
     MsgSuggestedBasis => "సూచించిన ధర అంటే చివరి అమ్మకపు ధర, లేదా పైన ఇచ్చిన శాతంతో పెంచిన అసలు ధర. డాష్ అంటే పుస్తకాలలో ఆ సరుకుకు ధర ఇంకా లేదు.",
+    ActionPrintStockJournal => "సరుకు జర్నల్ ముద్రించండి",
 }
 
 // The Malayalam table, in the same order as the English one.
@@ -6041,6 +6048,7 @@ MsgStockJournalNote => "സ്റ്റോക്ക് ജേർണൽ ചരക
     HintMarkupPercent => "ഉദാ. 20",
     ActionPrintPriceList => "വില പട്ടിക അച്ചടിക്കുക",
     MsgSuggestedBasis => "നിർദ്ദേശിച്ച വില എന്നാൽ അവസാന വിൽപ്പന വില, അല്ലെങ്കിൽ മുകളിലുള്ള ശതമാനം കൊണ്ട് ഉയർത്തിയ വാങ്ങൽ വില. ഡാഷ് എന്നാൽ പുസ്തകങ്ങളിൽ ആ ചരക്കിന് വില ഇതുവരെ ഇല്ല.",
+    ActionPrintStockJournal => "സ്റ്റോക്ക് ജേർണൽ അച്ചടിക്കുക",
 }
 
 kannada! {
@@ -6755,6 +6763,7 @@ kannada! {
     HintMarkupPercent => "ಉದಾ. 20",
     ActionPrintPriceList => "ಬೆಲೆ ಪಟ್ಟಿಯನ್ನು ಮುದ್ರಿಸಿ",
     MsgSuggestedBasis => "ಸೂಚಿಸಿದ ಬೆಲೆ ಎಂದರೆ ಕೊನೆಯ ಮಾರಾಟದ ಬೆಲೆ, ಅಥವಾ ಮೇಲಿನ ಶೇಕಡಾದಿಂದ ಏರಿಸಿದ ಕೊಳ್ಳುವ ಬೆಲೆ. ಡ್ಯಾಶ್ ಎಂದರೆ ಪುಸ್ತಕಗಳಲ್ಲಿ ಆ ಸರಕಿಗೆ ಬೆಲೆ ಇನ್ನೂ ಇಲ್ಲ.",
+    ActionPrintStockJournal => "ದಾಸ್ತಾನು ಜರ್ನಲ್ ಮುದ್ರಿಸಿ",
 }
 
 impl Lang {

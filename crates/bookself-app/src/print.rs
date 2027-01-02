@@ -14,6 +14,9 @@ use bookself_core::appdirs;
 use bookself_core::bill::Bill;
 use bookself_core::bill_html::{self, Copy, Labels, Sheet};
 use bookself_core::document_html::{self, DocLabels, DocumentPaper};
+use bookself_core::items;
+use bookself_core::money;
+use bookself_core::stock::StockJournalPaper;
 use std::path::{Path, PathBuf};
 
 /// The sheet's words in the shop's language.
@@ -139,6 +142,149 @@ pub fn documents_dir() -> PathBuf {
 /// Where a rate list is written: its own folder, beside the bills and the documents.
 pub fn price_lists_dir() -> PathBuf {
     appdirs::exports_dir().join("price-lists")
+}
+
+/// Where a stock journal's sheet is written: its own folder, beside the rate lists.
+pub fn stock_journals_dir() -> PathBuf {
+    appdirs::exports_dir().join("stock-journals")
+}
+
+/// Write a stock journal's sheet and return the file it landed in.
+pub fn write_stock_journal(paper: &StockJournalPaper, lang: Lang) -> std::io::Result<PathBuf> {
+    write_stock_journal_to(&stock_journals_dir(), paper, lang)
+}
+
+/// The same sheet, into a folder the caller names.
+pub fn write_stock_journal_to(
+    dir: &Path,
+    paper: &StockJournalPaper,
+    lang: Lang,
+) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(stock_journal_file_name(paper));
+    std::fs::write(&path, stock_journal_html(paper, lang))?;
+    Ok(path)
+}
+
+/// `SJ-0007-2026-04-01.html`: the number a shop knows it by, and the day it moved goods.
+fn stock_journal_file_name(paper: &StockJournalPaper) -> String {
+    format!("{}-{}.html", slug(&paper.number), paper.date)
+}
+
+/// A voucher number as a file name: anything a file name cannot wear becomes a dash.
+fn slug(text: &str) -> String {
+    let mut out = String::new();
+    let mut dashed = true;
+    for c in text.chars() {
+        if c.is_alphanumeric() {
+            out.push(c);
+            dashed = false;
+        } else if !dashed {
+            out.push('-');
+            dashed = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "stock-journal".to_string()
+    } else {
+        out
+    }
+}
+
+/// Escape a piece of the shop's own words for the sheet, as every other sheet does.
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+/// The journal's paper as a sheet: the goods that moved, signed, at the shelf's rates.
+///
+/// There is no party, no tax and no total money figure, because the journal has none of
+/// those to give: what it has to say is that this much came in and this much went out.
+fn stock_journal_html(paper: &StockJournalPaper, lang: Lang) -> String {
+    let mut html = String::new();
+    html.push_str("<!doctype html>\n<html><head><meta charset=\"utf-8\">");
+    html.push_str(&format!(
+        "<title>{} {}</title>",
+        escape_html(lang.t(Key::NavStockJournal)),
+        escape_html(&paper.number)
+    ));
+    html.push_str(
+        "<style>body{font-family:sans-serif;margin:24px}table{border-collapse:collapse;         width:100%}th,td{border:1px solid #999;padding:4px 8px;text-align:left}         td.num,th.num{text-align:right}</style>",
+    );
+    html.push_str("</head><body>");
+    html.push_str(&format!("<h1>{}</h1>", escape_html(&paper.shop_name)));
+    if let Some(gstin) = paper
+        .gstin
+        .as_deref()
+        .map(str::trim)
+        .filter(|gstin| !gstin.is_empty())
+    {
+        html.push_str(&format!(
+            "<p>{}: {}</p>",
+            escape_html(lang.t(Key::FieldGstin)),
+            escape_html(gstin)
+        ));
+    }
+    html.push_str(&format!(
+        "<h2>{} {}</h2>",
+        escape_html(lang.t(Key::NavStockJournal)),
+        escape_html(&paper.number)
+    ));
+    html.push_str(&format!(
+        "<p>{}: {}</p>",
+        escape_html(lang.t(Key::ColumnDate)),
+        escape_html(&paper.date)
+    ));
+    let narration = paper.narration.trim();
+    if !narration.is_empty() {
+        html.push_str(&format!("<p>{}</p>", escape_html(narration)));
+    }
+    html.push_str("<table><thead><tr>");
+    let headings = [
+        Key::ColumnItem,
+        Key::ColumnQty,
+        Key::ColumnRate,
+        Key::ColumnValue,
+    ];
+    for (index, key) in headings.iter().enumerate() {
+        let class = if index >= 1 { " class=\"num\"" } else { "" };
+        html.push_str(&format!("<th{class}>{}</th>", escape_html(lang.t(*key))));
+    }
+    html.push_str("</tr></thead><tbody>");
+    for line in &paper.lines {
+        html.push_str("<tr>");
+        html.push_str(&format!("<td>{}</td>", escape_html(&line.item_name)));
+        let quantity = format!("{} {}", items::quantity_text(line.quantity), line.unit)
+            .trim_end()
+            .to_string();
+        html.push_str(&format!(
+            "<td class=\"num\">{}</td>",
+            escape_html(&quantity)
+        ));
+        html.push_str(&format!(
+            "<td class=\"num\">{}</td>",
+            money::format_amount(line.base_rate)
+        ));
+        html.push_str(&format!(
+            "<td class=\"num\">{}</td>",
+            money::format_amount(line.base_amount)
+        ));
+        html.push_str("</tr>");
+    }
+    html.push_str("</tbody></table>");
+    html.push_str(&format!(
+        "<p>{}</p>",
+        escape_html(lang.t(Key::MsgStockJournalNote))
+    ));
+    html.push_str("</body></html>\n");
+    html
 }
 
 /// Write the sheet and return the file it landed in.
@@ -674,5 +820,42 @@ mod tests {
             "the folder is named after what is in it: {dir:?}"
         );
         assert_eq!(dir.parent().map(|p| p.ends_with("exports")), Some(true));
+    }
+
+    fn a_stock_journal() -> StockJournalPaper {
+        StockJournalPaper {
+            shop_name: "Test <Traders>".to_string(),
+            gstin: Some("08ABCDE1234F1Z5".to_string()),
+            date: "2026-04-01".to_string(),
+            number: "SJ-0007".to_string(),
+            narration: "count <found>".to_string(),
+            lines: vec![bookself_core::stock::ItemLine {
+                item_id: 1,
+                item_name: "<b>Sugar</b>".to_string(),
+                unit: "kg".to_string(),
+                quantity: -2_500,
+                rate: 4_500,
+                amount: -11_250,
+                base_rate: 4_500,
+                base_amount: -11_250,
+            }],
+        }
+    }
+
+    #[test]
+    fn a_stock_journals_sheet_is_written_and_escaped() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let path =
+            write_stock_journal_to(dir.path(), &a_stock_journal(), Lang::En).expect("written");
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("SJ-0007-2026-04-01.html")
+        );
+        let html = std::fs::read_to_string(&path).expect("read back");
+        assert!(html.contains("Test &lt;Traders&gt;"));
+        assert!(html.contains("&lt;b&gt;Sugar&lt;/b&gt;"));
+        assert!(!html.contains("<b>Sugar</b>"));
+        assert!(html.contains("-2.5 kg"));
+        assert!(html.contains("SJ-0007"));
     }
 }
