@@ -75,6 +75,8 @@ fn a_request_builds_the_report_it_names() {
             ledger: Some("Cash"),
             item: Some("Rice"),
             group: Some("Sundry Debtors"),
+            portal_json: (kind == export::ReportKind::GstReconciliation)
+                .then_some(r#"{"gstin": "08ABCDE1234F1Z5", "fp": "042026", "b2b": []}"#),
             ..Default::default()
         };
         let report = build(&f, &request);
@@ -247,6 +249,8 @@ fn an_empty_company_reports_the_engine_rule() {
             ledger: Some("Cash"),
             item: Some("Rice"),
             group: Some("Sundry Debtors"),
+            portal_json: (kind == export::ReportKind::GstReconciliation)
+                .then_some(r#"{"gstin": "08ABCDE1234F1Z5", "fp": "042026", "b2b": []}"#),
             ..Default::default()
         };
         match export::build(&f.conn, &f.company, &request) {

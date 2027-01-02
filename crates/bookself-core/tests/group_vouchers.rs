@@ -294,8 +294,9 @@ fn the_group_report_reaches_the_window_and_the_file() {
     // The tripwire: a report kind is added on purpose, one milestone at a time, and this number
     // moving is how a new one is noticed. 28 was m130's count (stock ageing and movement);
     // m131 added the margin sheet and the challan-against-bill sheet, and the stock journal
-    // register took the list to 31. The monthly profit-and-loss columns took it to 32.
-    assert_eq!(ReportKind::ALL.len(), 32, "the report list grew by one");
+    // register took the list to 31. The monthly profit-and-loss columns took it to 32,
+    // and the GSTR-2B reconciliation took it to 33.
+    assert_eq!(ReportKind::ALL.len(), 33, "the report list grew by one");
     assert_eq!(
         ReportKind::GroupVouchers.register(),
         None,

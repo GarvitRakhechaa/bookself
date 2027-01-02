@@ -58,6 +58,7 @@ pub mod einvoice;
 pub mod error;
 pub mod export;
 pub mod fx;
+pub mod gst_recon;
 pub mod gstr1;
 pub mod gstr3b;
 

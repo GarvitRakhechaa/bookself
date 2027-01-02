@@ -12,6 +12,7 @@
 
 use crate::billwise::{self, BillWise, Both};
 use crate::error::{BookselfError, Result};
+use crate::gst_recon::{self, GstReconciliation, ReconRow};
 use crate::interest::{self, Interest};
 use crate::items;
 use crate::models::{Company, LedgerBalance, Side, Voucher, VoucherType};
@@ -40,6 +41,9 @@ pub enum Report {
     ProfitAndLossByPeriod(PeriodColumns),
     BalanceSheet(BalanceSheet),
     GstSummary(GstSummary),
+    /// One month's inward supplies, portal against books: matched, apart, or
+    /// seen from one side only.
+    GstReconciliation(GstReconciliation),
     Ratios(Ratios),
     CashFlow(CashFlow),
     FundsFlow(FundsFlow),
@@ -89,6 +93,7 @@ impl Report {
             Self::ProfitAndLossByPeriod(_) => "profit_and_loss_by_period",
             Self::BalanceSheet(_) => "balance_sheet",
             Self::GstSummary(_) => "gst_summary",
+            Self::GstReconciliation(_) => "gst_reconciliation",
             Self::Ratios(_) => "ratios",
             Self::CashFlow(_) => "cash_flow",
             Self::FundsFlow(_) => "funds_flow",
@@ -119,6 +124,7 @@ impl Report {
             Self::ProfitAndLossByPeriod(report) => profit_and_loss_by_period_csv(report),
             Self::BalanceSheet(sheet) => balance_sheet_csv(sheet),
             Self::GstSummary(gst) => gst_summary_csv(gst),
+            Self::GstReconciliation(report) => gst_reconciliation_csv(report),
             Self::Ratios(ratios) => ratios_csv(ratios),
             Self::CashFlow(flow) => cash_flow_csv(flow),
             Self::FundsFlow(flow) => funds_flow_csv(flow),
@@ -154,6 +160,7 @@ impl Report {
             Self::ProfitAndLossByPeriod(report) => serde_json::to_value(report),
             Self::BalanceSheet(sheet) => serde_json::to_value(sheet),
             Self::GstSummary(gst) => serde_json::to_value(gst),
+            Self::GstReconciliation(report) => serde_json::to_value(report),
             Self::Ratios(ratios) => serde_json::to_value(ratios),
             Self::CashFlow(flow) => serde_json::to_value(flow),
             Self::FundsFlow(flow) => serde_json::to_value(flow),
@@ -545,6 +552,71 @@ fn gst_summary_csv(gst: &GstSummary) -> String {
     out
 }
 
+fn recon_line(cells: &[String]) -> String {
+    let refs: Vec<&str> = cells.iter().map(String::as_str).collect();
+    row(&refs)
+}
+
+fn recon_row_cells(row: &ReconRow) -> Vec<String> {
+    vec![
+        row.status.name().to_string(),
+        row.gstin.clone().unwrap_or_default(),
+        row.supplier.clone(),
+        row.portal_invoice.clone().unwrap_or_default(),
+        row.date.clone(),
+        row.books_voucher.clone().unwrap_or_default(),
+        money::format_plain(row.portal_taxable),
+        money::format_plain(row.books_taxable),
+        money::format_plain(row.diff_taxable()),
+        money::format_plain(row.portal_cgst),
+        money::format_plain(row.portal_sgst),
+        money::format_plain(row.portal_igst),
+        money::format_plain(row.books_cgst),
+        money::format_plain(row.books_sgst),
+        money::format_plain(row.books_igst),
+        money::format_plain(row.diff_tax()),
+    ]
+}
+
+fn gst_reconciliation_csv(report: &GstReconciliation) -> String {
+    let header: Vec<String> = [
+        "Status",
+        "Supplier GSTIN",
+        "Supplier",
+        "Portal invoice",
+        "Date",
+        "Books voucher",
+        "Portal taxable",
+        "Books taxable",
+        "Difference taxable",
+        "Portal CGST",
+        "Portal SGST",
+        "Portal IGST",
+        "Books CGST",
+        "Books SGST",
+        "Books IGST",
+        "Difference tax",
+    ]
+    .iter()
+    .map(|heading| heading.to_string())
+    .collect();
+    let mut out = recon_line(&header);
+    for row in &report.rows {
+        out.push_str(&recon_line(&recon_row_cells(row)));
+    }
+    for (label, amount) in [
+        ("Portal tax (all of it)", report.summary.portal_tax),
+        ("Books tax claimed", report.summary.books_tax),
+        ("Tax in books, not in portal", report.summary.at_risk_tax),
+    ] {
+        let mut cells: Vec<String> = vec![String::new(); header.len()];
+        cells[0] = label.to_string();
+        cells[header.len() - 1] = money::format_plain(amount);
+        out.push_str(&recon_line(&cells));
+    }
+    out
+}
+
 /// Ratios as a small table: the ratio, its number, its unit and the two figures it came
 /// from. A ratio that could not be computed is an empty value, not a zero.
 fn ratios_csv(ratios: &Ratios) -> String {
@@ -871,6 +943,8 @@ pub enum ReportKind {
     ProfitAndLossByPeriod,
     BalanceSheet,
     GstSummary,
+    /// GSTR-2B reconciliation: one portal file against the month's purchases.
+    GstReconciliation,
     Ratios,
     CashFlow,
     FundsFlow,
@@ -917,7 +991,7 @@ pub enum ReportKind {
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 32] = [
+    pub const ALL: [ReportKind; 33] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -925,6 +999,7 @@ impl ReportKind {
         ReportKind::ProfitAndLossByPeriod,
         ReportKind::BalanceSheet,
         ReportKind::GstSummary,
+        ReportKind::GstReconciliation,
         ReportKind::Ratios,
         ReportKind::CashFlow,
         ReportKind::FundsFlow,
@@ -990,6 +1065,7 @@ impl ReportKind {
             Self::ProfitAndLossByPeriod => "profit_and_loss_by_period",
             Self::BalanceSheet => "balance_sheet",
             Self::GstSummary => "gst_summary",
+            Self::GstReconciliation => "gst_reconciliation",
             Self::Ratios => "ratios",
             Self::CashFlow => "cash_flow",
             Self::FundsFlow => "funds_flow",
@@ -1047,6 +1123,8 @@ pub struct ReportRequest<'a> {
     pub item: Option<&'a str>,
     /// Only group vouchers uses this: the group whose branch is read.
     pub group: Option<&'a str>,
+    /// Only GST reconciliation uses this: the portal file's own JSON text.
+    pub portal_json: Option<&'a str>,
 }
 
 /// Build the report a caller asked for.
@@ -1104,6 +1182,21 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             request.date_from,
             request.date_to,
         )?)),
+        ReportKind::GstReconciliation => {
+            let portal_json = match request.portal_json {
+                Some(text) if !text.trim().is_empty() => text,
+                _ => {
+                    return Err(BookselfError::validation(
+                        "load the portal's GSTR-2B file first — reconciliation reads the file, not the portal",
+                    ));
+                }
+            };
+            Ok(Report::GstReconciliation(gst_recon::reconcile(
+                conn,
+                company,
+                portal_json,
+            )?))
+        }
         ReportKind::Ratios => Ok(Report::Ratios(reports::ratios(
             conn,
             company,

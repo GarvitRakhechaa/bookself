@@ -140,6 +140,7 @@ fn the_ratios_export_like_every_other_report() {
         ledger: None,
         item: None,
         group: None,
+        portal_json: None,
     };
     let report = export::build(&f.conn, &f.company, &request).expect("build");
     match &report {

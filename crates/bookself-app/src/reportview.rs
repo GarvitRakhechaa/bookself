@@ -23,6 +23,7 @@ use crate::drill::{self, Place, Target, Trail};
 use crate::i18n::{Key, Lang};
 use crate::vouchers::type_label;
 use bookself_core::export::{self, Report, ReportKind, ReportRequest};
+use bookself_core::gst_recon::GstReconciliation;
 use bookself_core::interest::{self, Interest};
 use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
@@ -441,6 +442,7 @@ impl ReportView {
             ledger: ledger.as_deref(),
             item: item.as_deref(),
             group: group.as_deref(),
+            portal_json: None,
         };
         match export::build(conn, company, &request) {
             Ok(report) => self.report = Some(report),
@@ -692,6 +694,7 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::ProfitAndLossByPeriod(report) => period_columns_table(ui, report, lang),
         Report::BalanceSheet(sheet) => balance_sheet_table(ui, sheet, lang),
         Report::GstSummary(gst) => gst_table(ui, gst, lang),
+        Report::GstReconciliation(report) => gst_reconciliation_table(ui, report, lang),
         Report::Ratios(ratios) => ratios_table(ui, ratios, lang),
         Report::CashFlow(flow) => cash_flow_table(ui, flow, lang),
         Report::FundsFlow(flow) => funds_flow_table(ui, flow, lang),
@@ -2252,6 +2255,94 @@ fn period_total_row(ui: &mut egui::Ui, label: &str, amounts: &[i64], total: i64)
     }
     ui.strong(money::format_amount(total));
     ui.end_row();
+}
+
+/// One month's inward supplies as the portal tells it against the books: matched to
+/// the paisa, apart in figures, or seen from one side only. The tax in the books with
+/// no portal invoice under it stands in the heading, because that is the figure a
+/// shop reads first.
+fn gst_reconciliation_table(
+    ui: &mut egui::Ui,
+    report: &GstReconciliation,
+    lang: Lang,
+) -> Option<Target> {
+    ui.strong(lang.report("gst_reconciliation"));
+    ui.label(format!("{}  {}", report.period, report.gstin));
+    ui.add_space(4.0);
+    let summary = &report.summary;
+    ui.horizontal(|ui| {
+        ui.label(format!("{} {}", lang.t(Key::ReconMatched), summary.matched));
+        ui.separator();
+        ui.label(format!(
+            "{} {}",
+            lang.t(Key::ReconMismatch),
+            summary.amount_mismatches
+        ));
+        ui.separator();
+        ui.label(format!(
+            "{} {}",
+            lang.t(Key::ReconOnlyPortal),
+            summary.only_in_portal
+        ));
+        ui.separator();
+        ui.label(format!(
+            "{} {}",
+            lang.t(Key::ReconOnlyBooks),
+            summary.only_in_books
+        ));
+        ui.separator();
+        ui.strong(format!(
+            "{} {}",
+            lang.t(Key::ReconAtRisk),
+            money::format_amount(summary.at_risk_tax)
+        ));
+    });
+    ui.add_space(4.0);
+    egui::Grid::new("report-gst-reconciliation")
+        .striped(true)
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::FieldStatus));
+            ui.strong(lang.t(Key::FieldParty));
+            ui.strong(lang.t(Key::FieldPortalInvoice));
+            ui.strong(lang.t(Key::ColumnDate));
+            ui.strong(lang.t(Key::ColumnVoucher));
+            ui.strong(lang.t(Key::FieldPortalTaxable));
+            ui.strong(lang.t(Key::FieldBooksTaxable));
+            ui.strong(lang.t(Key::FieldTaxDifference));
+            ui.end_row();
+            for row in &report.rows {
+                ui.label(lang.recon_status(row.status.name()));
+                let supplier = match (&row.supplier, &row.gstin) {
+                    (name, Some(gstin)) if !name.is_empty() => format!("{name} ({gstin})"),
+                    (name, _) if !name.is_empty() => name.clone(),
+                    (_, Some(gstin)) => gstin.clone(),
+                    _ => "-".to_string(),
+                };
+                ui.label(supplier);
+                ui.label(row.portal_invoice.as_deref().unwrap_or("-"));
+                ui.label(&row.date);
+                ui.label(row.books_voucher.as_deref().unwrap_or("-"));
+                recon_amount(ui, row.portal_taxable);
+                recon_amount(ui, row.books_taxable);
+                recon_amount(ui, row.diff_tax());
+                ui.end_row();
+            }
+        });
+    for note in &report.notes {
+        ui.add_space(4.0);
+        ui.label(note);
+    }
+    None
+}
+
+/// A money cell of the reconciliation: blank when nothing moved on that side, so a
+/// one-sided row reads as one-sided instead of as a row of zeroes.
+fn recon_amount(ui: &mut egui::Ui, amount: i64) {
+    if amount == 0 {
+        ui.label("");
+    } else {
+        ui.label(money::format_amount(amount));
+    }
 }
 
 fn balance_sheet_table(ui: &mut egui::Ui, sheet: &BalanceSheet, lang: Lang) -> Option<Target> {

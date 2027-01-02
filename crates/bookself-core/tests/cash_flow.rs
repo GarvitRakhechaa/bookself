@@ -362,6 +362,7 @@ fn the_cash_flow_exports_like_every_other_report() {
             ledger: None,
             item: None,
             group: None,
+            portal_json: None,
         },
     )
     .expect("build");
