@@ -61,6 +61,11 @@ pub struct ReportView {
     /// was pressed on. `Some` only while the question is on the screen, so a stray click on a
     /// report can never put a charge on a party's account.
     interest_ask: Option<String>,
+    /// The portal file for the reconciliation: the path as typed, and the text read
+    /// from it. Kept until another file replaces it, like the bank screen keeps its
+    /// statement.
+    portal_path: String,
+    portal_text: Option<String>,
     loaded_for: Option<i64>,
     dirty: bool,
 }
@@ -81,6 +86,8 @@ impl ReportView {
             report: None,
             outcome: None,
             interest_ask: None,
+            portal_path: String::new(),
+            portal_text: None,
             loaded_for: None,
             dirty: true,
         }
@@ -101,6 +108,8 @@ impl ReportView {
             self.trail.clear();
             self.report = None;
             self.outcome = None;
+            self.portal_path.clear();
+            self.portal_text = None;
             self.dirty = true;
         }
         // A blank range means "the year so far", which is what someone opening the
@@ -324,6 +333,20 @@ impl ReportView {
             });
         }
 
+        if self.place.kind == ReportKind::GstReconciliation {
+            ui.horizontal(|ui| {
+                ui.label(lang.t(Key::FieldPortalFile));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.portal_path)
+                        .hint_text("GSTR2B.json")
+                        .desired_width(360.0),
+                );
+                if ui.button(lang.t(Key::ActionReadFile)).clicked() {
+                    self.load_portal_file(lang);
+                }
+            });
+        }
+
         // The way back, and where the screen actually is: after two presses the report on
         // screen is rarely the one the picker says, so the line says both.
         let mut back = false;
@@ -428,6 +451,31 @@ impl ReportView {
         self.dirty = true;
     }
 
+    /// Read the portal file the path box names, and rebuild against it.
+    ///
+    /// The text is kept rather than the path alone: the shop downloads a fresh file
+    /// each month, and the sheet on screen should keep showing the file it was loaded
+    /// against, not whatever the path holds by the time it is read again.
+    fn load_portal_file(&mut self, lang: Lang) {
+        let path = self.portal_path.trim().to_string();
+        if path.is_empty() {
+            self.portal_text = None;
+            self.outcome = Some(lang.t(Key::MsgPortalFileFirst).to_string());
+            return;
+        }
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                self.portal_text = Some(text);
+                self.outcome = None;
+                self.dirty = true;
+            }
+            Err(error) => {
+                self.portal_text = None;
+                self.outcome = Some(format!("{} {error}", lang.t(Key::FieldPortalFile)));
+            }
+        }
+    }
+
     /// Ask the engine for the report the picker names.
     fn rebuild(&mut self, conn: &Connection, company: &Company) {
         let from = optional(&self.place.from);
@@ -442,7 +490,7 @@ impl ReportView {
             ledger: ledger.as_deref(),
             item: item.as_deref(),
             group: group.as_deref(),
-            portal_json: None,
+            portal_json: self.portal_text.as_deref(),
         };
         match export::build(conn, company, &request) {
             Ok(report) => self.report = Some(report),
