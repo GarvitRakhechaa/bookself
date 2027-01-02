@@ -136,6 +136,11 @@ pub fn documents_dir() -> PathBuf {
     appdirs::exports_dir().join("documents")
 }
 
+/// Where a rate list is written: its own folder, beside the bills and the documents.
+pub fn price_lists_dir() -> PathBuf {
+    appdirs::exports_dir().join("price-lists")
+}
+
 /// Write the sheet and return the file it landed in.
 ///
 /// The file is replaced if it is already there: reprinting a bill should print today's

@@ -964,6 +964,14 @@ strings! {
     MsgCountMatches => "The count matches the books: nothing to post.",
     ActionPostCount => "Post count",
     MsgCountNoItems => "There are no items to count yet. Add items in the item master first.",
+    NavPriceList => "Price list",
+    ColumnLastPurchase => "Last purchase",
+    ColumnLastSale => "Last sale",
+    ColumnSuggestedPrice => "Suggested price",
+    FieldMarkupPercent => "Markup %",
+    HintMarkupPercent => "e.g. 20",
+    ActionPrintPriceList => "Print rate list",
+    MsgSuggestedBasis => "Suggested is the last sale rate, or the cost marked up by the percentage above. A dash means the books hold no rate for that item yet.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1678,6 +1686,14 @@ hindi! {
     MsgCountMatches => "गिनती बही से मिलती है: पोस्ट करने को कुछ नहीं है।",
     ActionPostCount => "गिनती पोस्ट करें",
     MsgCountNoItems => "अभी गिनने के लिए कोई माल नहीं है। पहले माल मास्टर में माल जोड़ें।",
+    NavPriceList => "भाव सूची",
+    ColumnLastPurchase => "आखिरी खरीद",
+    ColumnLastSale => "आखिरी बिक्री",
+    ColumnSuggestedPrice => "सुझाया दाम",
+    FieldMarkupPercent => "मार्कअप %",
+    HintMarkupPercent => "जैसे 20",
+    ActionPrintPriceList => "भाव सूची छापें",
+    MsgSuggestedBasis => "सुझाया दाम आखिरी बिक्री भाव है, या ऊपर दिए प्रतिशत से बढ़ा हुआ लागत भाव। डैश का मतलब है कि बही में उस माल का अभी कोई भाव नहीं है।",
 }
 
 // The Marathi table, in the same order as the English one.
@@ -2401,6 +2417,14 @@ marathi! {
     MsgCountMatches => "मोजणी पुस्तकांशी जुळते: पोस्ट करण्यासाठी काहीही नाही.",
     ActionPostCount => "मोजणी पोस्ट करा",
     MsgCountNoItems => "मोजण्यासाठी अजून कोणताही माल नाही. आधी माल मास्टरमध्ये माल जोडा.",
+    NavPriceList => "भाव सूची",
+    ColumnLastPurchase => "शेवटची खरेदी",
+    ColumnLastSale => "शेवटची विक्री",
+    ColumnSuggestedPrice => "सुचवलेली किंमत",
+    FieldMarkupPercent => "मार्कअप %",
+    HintMarkupPercent => "उदा. 20",
+    ActionPrintPriceList => "भाव सूची छापा",
+    MsgSuggestedBasis => "सुचवलेली किंमत म्हणजे शेवटची विक्री किंमत, किंवा वरील टक्केवारीने वाढवलेली किंमत. डॅश म्हणजे पुस्तकांत त्या मालाची किंमत अजून नाही.",
 }
 
 // The Gujarati table, in the same order as the English one.
@@ -3123,6 +3147,14 @@ gujarati! {
     MsgCountMatches => "ગણતરી ચોપડા સાથે મળે છે: પોસ્ટ કરવા માટે કંઈ નથી.",
     ActionPostCount => "ગણતરી પોસ્ટ કરો",
     MsgCountNoItems => "હજી ગણવા માટે કોઈ માલ નથી. પહેલાં માલ માસ્ટરમાં માલ ઉમેરો.",
+    NavPriceList => "ભાવ યાદી",
+    ColumnLastPurchase => "છેલ્લી ખરીદી",
+    ColumnLastSale => "છેલ્લી વેચાણ",
+    ColumnSuggestedPrice => "સૂચવેલો ભાવ",
+    FieldMarkupPercent => "માર્કઅપ %",
+    HintMarkupPercent => "જેમ કે 20",
+    ActionPrintPriceList => "ભાવ યાદી છાપો",
+    MsgSuggestedBasis => "સૂચવેલો ભાવ એટલે છેલ્લો વેચાણ ભાવ, અથવા ઉપરના ટકાથી વધારેલો પડતર ભાવ. ડેશ એટલે ચોપડામાં તે માલનો ભાવ હજી નથી.",
 }
 
 // The Bengali table, in the same order as the English one.
@@ -3845,6 +3877,14 @@ bengali! {
     MsgCountMatches => "গণনা খাতার সঙ্গে মেলে: পোস্ট করার কিছু নেই।",
     ActionPostCount => "গণনা পোস্ট করুন",
     MsgCountNoItems => "এখন গণনার জন্য কোনো মাল নেই। আগে মাল মাস্টারে মাল যোগ করুন।",
+    NavPriceList => "দাম তালিকা",
+    ColumnLastPurchase => "শেষ কেনা",
+    ColumnLastSale => "শেষ বিক্রি",
+    ColumnSuggestedPrice => "প্রস্তাবিত দাম",
+    FieldMarkupPercent => "মার্কআপ %",
+    HintMarkupPercent => "যেমন 20",
+    ActionPrintPriceList => "দামের তালিকা ছাপুন",
+    MsgSuggestedBasis => "প্রস্তাবিত দাম হলো শেষ বিক্রির দাম, অথবা উপরের শতাংশে বাড়ানো কেনা দাম। ড্যাশ মানে খাতায় ওই মালের দাম এখনো নেই।",
 }
 
 // The Tamil table, in the same order as the English one.
@@ -4556,6 +4596,14 @@ MsgStockJournalNote => "இருப்பு நாட்குறிப்ப�
     MsgCountMatches => "எண்ணிக்கை புத்தகங்களுடன் பொருந்துகிறது: பதிவு செய்ய எதுவுமில்லை.",
     ActionPostCount => "எண்ணிக்கையைப் பதிவு செய்க",
     MsgCountNoItems => "எண்ணுவதற்கு இன்னும் சரக்கு எதுவும் இல்லை. முதலில் சரக்கு மாஸ்டரில் சரக்கு சேர்க்கவும்.",
+    NavPriceList => "விலை பட்டியல்",
+    ColumnLastPurchase => "கடைசி கொள்முதல்",
+    ColumnLastSale => "கடைசி விற்பனை",
+    ColumnSuggestedPrice => "பரிந்துரைக்கப்பட்ட விலை",
+    FieldMarkupPercent => "மார்க்அப் %",
+    HintMarkupPercent => "எ.கா. 20",
+    ActionPrintPriceList => "விலை பட்டியலை அச்சிடு",
+    MsgSuggestedBasis => "பரிந்துரைக்கப்பட்ட விலை என்பது கடைசி விற்பனை விலை அல்லது மேலே உள்ள சதவீதத்தால் உயர்த்தப்பட்ட அடக்க விலை. கோடு என்றால் புத்தகங்களில் அந்த சரக்குக்கு விலை இன்னும் இல்லை.",
 }
 
 // The Telugu table, in the same order as the English one.
@@ -5267,6 +5315,14 @@ MsgStockJournalNote => "సరుకు జర్నల్ సరుకును
     MsgCountMatches => "లెక్క పుస్తకాలతో సరిపోతుంది: పోస్ట్ చేయడానికి ఏమీ లేదు.",
     ActionPostCount => "లెక్కను పోస్ట్ చేయండి",
     MsgCountNoItems => "లెక్కించడానికి ఇంకా సరుకు ఏదీ లేదు. ముందు సరుకు మాస్టర్‌లో సరుకు చేర్చండి.",
+    NavPriceList => "ధర జాబితా",
+    ColumnLastPurchase => "చివరి కొనుగోలు",
+    ColumnLastSale => "చివరి అమ్మకం",
+    ColumnSuggestedPrice => "సూచించిన ధర",
+    FieldMarkupPercent => "మార్కప్ %",
+    HintMarkupPercent => "ఉదా. 20",
+    ActionPrintPriceList => "ధర జాబితా ముద్రించండి",
+    MsgSuggestedBasis => "సూచించిన ధర అంటే చివరి అమ్మకపు ధర, లేదా పైన ఇచ్చిన శాతంతో పెంచిన అసలు ధర. డాష్ అంటే పుస్తకాలలో ఆ సరుకుకు ధర ఇంకా లేదు.",
 }
 
 // The Malayalam table, in the same order as the English one.
@@ -5977,6 +6033,14 @@ MsgStockJournalNote => "സ്റ്റോക്ക് ജേർണൽ ചരക
     MsgCountMatches => "എണ്ണൽ പുസ്തകങ്ങളുമായി പൊരുത്തപ്പെടുന്നു: പോസ്റ്റ് ചെയ്യാൻ ഒന്നുമില്ല.",
     ActionPostCount => "എണ്ണൽ പോസ്റ്റ് ചെയ്യുക",
     MsgCountNoItems => "എണ്ണാൻ ഇതുവരെ ചരക്കൊന്നുമില്ല. ആദ്യം ചരക്ക് മാസ്റ്ററിൽ ചരക്ക് ചേർക്കുക.",
+    NavPriceList => "വില പട്ടിക",
+    ColumnLastPurchase => "അവസാന വാങ്ങൽ",
+    ColumnLastSale => "അവസാന വിൽപ്പന",
+    ColumnSuggestedPrice => "നിർദ്ദേശിച്ച വില",
+    FieldMarkupPercent => "മാർക്കപ്പ് %",
+    HintMarkupPercent => "ഉദാ. 20",
+    ActionPrintPriceList => "വില പട്ടിക അച്ചടിക്കുക",
+    MsgSuggestedBasis => "നിർദ്ദേശിച്ച വില എന്നാൽ അവസാന വിൽപ്പന വില, അല്ലെങ്കിൽ മുകളിലുള്ള ശതമാനം കൊണ്ട് ഉയർത്തിയ വാങ്ങൽ വില. ഡാഷ് എന്നാൽ പുസ്തകങ്ങളിൽ ആ ചരക്കിന് വില ഇതുവരെ ഇല്ല.",
 }
 
 kannada! {
@@ -6683,6 +6747,14 @@ kannada! {
     MsgCountMatches => "ಎಣಿಕೆ ಪುಸ್ತಕಗಳೊಂದಿಗೆ ಹೊಂದುತ್ತದೆ: ಪೋಸ್ಟ್ ಮಾಡಲು ಏನೂ ಇಲ್ಲ.",
     ActionPostCount => "ಎಣಿಕೆಯನ್ನು ಪೋಸ್ಟ್ ಮಾಡಿ",
     MsgCountNoItems => "ಎಣಿಸಲು ಇನ್ನೂ ಸರಕು ಏನೂ ಇಲ್ಲ. ಮೊದಲು ಸರಕು ಮಾಸ್ಟರ್‌ನಲ್ಲಿ ಸರಕು ಸೇರಿಸಿ.",
+    NavPriceList => "ಬೆಲೆ ಪಟ್ಟಿ",
+    ColumnLastPurchase => "ಕೊನೆಯ ಖರೀದಿ",
+    ColumnLastSale => "ಕೊನೆಯ ಮಾರಾಟ",
+    ColumnSuggestedPrice => "ಸೂಚಿಸಿದ ಬೆಲೆ",
+    FieldMarkupPercent => "ಮಾರ್ಕಪ್ %",
+    HintMarkupPercent => "ಉದಾ. 20",
+    ActionPrintPriceList => "ಬೆಲೆ ಪಟ್ಟಿಯನ್ನು ಮುದ್ರಿಸಿ",
+    MsgSuggestedBasis => "ಸೂಚಿಸಿದ ಬೆಲೆ ಎಂದರೆ ಕೊನೆಯ ಮಾರಾಟದ ಬೆಲೆ, ಅಥವಾ ಮೇಲಿನ ಶೇಕಡಾದಿಂದ ಏರಿಸಿದ ಕೊಳ್ಳುವ ಬೆಲೆ. ಡ್ಯಾಶ್ ಎಂದರೆ ಪುಸ್ತಕಗಳಲ್ಲಿ ಆ ಸರಕಿಗೆ ಬೆಲೆ ಇನ್ನೂ ಇಲ್ಲ.",
 }
 
 impl Lang {

@@ -23,6 +23,7 @@ use crate::items::Items;
 use crate::keys::{self, Action};
 use crate::masters::Masters;
 use crate::nav;
+use crate::pricelist::PriceList;
 use crate::recurring::Recurring;
 use crate::reportview::ReportView;
 use crate::returns::Returns;
@@ -138,6 +139,9 @@ pub(crate) enum Screen {
     /// The physical count: the shelf as counted against the shelf as booked, posted as
     /// one stock journal of the differences.
     Count,
+    /// The price list: cost, the last rates charged, and a suggested price, read off
+    /// the books rather than typed and maintained by hand.
+    PriceList,
     /// The shop's own details, the ones that print on a bill.
     Shop,
 }
@@ -145,7 +149,7 @@ pub(crate) enum Screen {
 impl Screen {
     /// Every screen, in the order the bar draws them -- the voucher form beside the list it
     /// feeds -- which is the order the "go to" list shows and the order `Ctrl+1` .. counts in.
-    pub(crate) const ALL: [Screen; 20] = [
+    pub(crate) const ALL: [Screen; 21] = [
         Screen::Dashboard,
         Screen::Books,
         Screen::Chart,
@@ -166,6 +170,7 @@ impl Screen {
         Screen::EditLog,
         Screen::Settings,
         Screen::Count,
+        Screen::PriceList,
     ];
 }
 
@@ -234,6 +239,7 @@ pub struct Books {
     recurring: Recurring,
     documents: Documents,
     count: Count,
+    pricelist: PriceList,
     shop: Shop,
     new_ledger: String,
     status: String,
@@ -324,6 +330,7 @@ impl Books {
             recurring: Recurring::new(),
             documents: Documents::new(),
             count: Count::new(),
+            pricelist: PriceList::new(),
             shop: Shop::new(),
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
@@ -415,6 +422,7 @@ impl Books {
         self.items.invalidate();
         self.documents.invalidate();
         self.count.invalidate();
+        self.pricelist.invalidate();
         self.shop.invalidate();
         match ledger::list(conn, company.id, None) {
             Ok(list) => self.ledgers = list,
@@ -774,6 +782,7 @@ impl Books {
             Screen::Recurring => self.recurring.invalidate(),
             Screen::Documents => self.documents.invalidate(),
             Screen::Count => self.count.invalidate(),
+            Screen::PriceList => self.pricelist.invalidate(),
             Screen::Shop => self.shop.invalidate(),
             Screen::Exchange => self.exchange.invalidate(),
             Screen::Clarify => self.clarify.invalidate(),
@@ -2045,6 +2054,12 @@ impl eframe::App for Books {
                     }
                     if carry_bill {
                         self.screen = Screen::Entry;
+                    }
+                }
+                Screen::PriceList => {
+                    if let (Some(company), Some(conn)) = (self.current.clone(), self.conn.as_ref())
+                    {
+                        self.pricelist.ui(ui, conn, &company, self.lang);
                     }
                 }
                 Screen::Count => {

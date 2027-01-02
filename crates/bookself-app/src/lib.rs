@@ -141,6 +141,11 @@ pub mod items;
 #[cfg(feature = "gui")]
 pub mod count;
 
+/// The price list: the shelf's cost, the last rates actually charged, and a suggested
+/// price read off both, with its sheet and CSV beside the bills.
+#[cfg(feature = "gui")]
+pub mod pricelist;
+
 /// The recurring vouchers screen: the templates that come round again, and the one button
 /// that posts what has come due. Nothing here posts by itself.
 #[cfg(feature = "gui")]
