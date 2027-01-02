@@ -304,6 +304,12 @@ pub fn to_text(bill: &Bill, labels: &Labels) -> String {
     if let Some(gstin) = &bill.buyer.gstin {
         push_line(&mut out, &format!("{}: {}", labels.gstin, gstin));
     }
+    if let Some(phone) = &bill.buyer.phone {
+        push_line(&mut out, &format!("{}: {}", labels.mobile, phone));
+    }
+    if let Some(email) = &bill.buyer.email {
+        push_line(&mut out, &format!("{}: {}", labels.email, email));
+    }
     push_line(&mut out, &rule(TEXT_WIDTH));
 
     // The goods: a line of description, then the quantity and rate under it when the bill was
@@ -783,6 +789,43 @@ fn parties(html: &mut String, bill: &Bill, labels: &Labels) {
         ));
     }
 
+    if let Some(phone) = &buyer.phone {
+        html.push_str(&format!(
+            "<div class=\"nums\">{} : {}</div>\n",
+            escape(labels.mobile),
+            escape(phone)
+        ));
+    }
+    if let Some(email) = &buyer.email {
+        html.push_str(&format!(
+            "<div class=\"nums\">{} : {}</div>\n",
+            escape(labels.email),
+            escape(email)
+        ));
+    }
+    // The buyer's own bank, when the shop keeps it on the party master: on a purchase
+    // bill this is the supplier's account, the one the payment goes to.
+    let mut bank: Vec<String> = Vec::new();
+    if let Some(name) = &buyer.bank_name {
+        bank.push(escape(name));
+    }
+    if let Some(account) = &buyer.bank_account {
+        bank.push(format!(
+            "{} : {}",
+            escape(labels.account_no),
+            escape(account)
+        ));
+    }
+    if let Some(ifsc) = &buyer.bank_ifsc {
+        bank.push(format!("{} : {}", escape(labels.ifsc), escape(ifsc)));
+    }
+    if !bank.is_empty() {
+        html.push_str(&format!(
+            "<div class=\"nums\">{}</div>\n",
+            bank.join(" &nbsp; ")
+        ));
+    }
+
     // Where the goods actually go. A shop that has not said gets the buyer's own address,
     // because that is where the goods go unless somebody writes otherwise.
     html.push_str("</td>\n<td>\n");
@@ -1246,6 +1289,19 @@ pub fn to_thermal(bill: &Bill, labels: &Labels) -> String {
             "<div class=\"small\">{}: {}</div>\n",
             escape(labels.gstin),
             escape(gstin)
+        ));
+    }
+    let mut buyer_contact: Vec<String> = Vec::new();
+    if let Some(phone) = &bill.buyer.phone {
+        buyer_contact.push(phone.clone());
+    }
+    if let Some(email) = &bill.buyer.email {
+        buyer_contact.push(email.clone());
+    }
+    if !buyer_contact.is_empty() {
+        html.push_str(&format!(
+            "<div class=\"small\">{}</div>\n",
+            escape(&buyer_contact.join(" "))
         ));
     }
     html.push_str("<div class=\"rule\"></div>\n");
@@ -1722,6 +1778,11 @@ mod tests {
                 address: Some("Shed 108, Bhoor Road, Pune 412205".to_string()),
                 ship_to: Some("Shed 183, Gut 194, Bhoor Road, Pune 412205".to_string()),
                 pan: None,
+                phone: None,
+                email: None,
+                bank_name: None,
+                bank_account: None,
+                bank_ifsc: None,
             },
             kind: VoucherType::Sale,
             number: "134/2026-27".to_string(),

@@ -78,6 +78,16 @@ pub struct Buyer {
     /// The buyer's PAN: typed on the party master, or read off the GSTIN -- characters three
     /// to twelve of `27AABCCIS91G1ZR` are `AABCCIS91G`.
     pub pan: Option<String>,
+    /// How the shop reaches the buyer, from the party master (schema v21): printed in the
+    /// buyer block under the PAN when they are there.
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    /// The buyer's own bank, from the party master: printed under the contact lines when
+    /// the shop has filled it in -- on a purchase bill, where the buyer is the supplier,
+    /// it is the account the payment goes to.
+    pub bank_name: Option<String>,
+    pub bank_account: Option<String>,
+    pub bank_ifsc: Option<String>,
 }
 
 /// One line of goods on the paper.
@@ -266,6 +276,11 @@ impl Bill {
                 .or_else(|| pan_from_gstin(party.gstin.as_deref())),
             address: party.address.clone(),
             ship_to: party.ship_to.clone(),
+            phone: party.phone.clone(),
+            email: party.email.clone(),
+            bank_name: party.bank_name.clone(),
+            bank_account: party.bank_account.clone(),
+            bank_ifsc: party.bank_ifsc.clone(),
         };
         if !buyer.registered {
             notes.push(format!(

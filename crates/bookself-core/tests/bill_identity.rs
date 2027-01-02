@@ -139,6 +139,7 @@ fn a_partys_address_ship_to_and_pan_are_stored_and_printed_where_they_belong() {
             ),
             ship_to: Some("Shed No. 183, GUT No. 194, Bhoor Road\nPune 412205"),
             pan: Some("abcde1234f"),
+            ..PartyPaper::default()
         },
     )
     .expect("party paper");

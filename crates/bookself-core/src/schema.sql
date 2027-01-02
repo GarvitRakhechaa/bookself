@@ -47,6 +47,11 @@ CREATE TABLE IF NOT EXISTS ledger (
     address         TEXT,                             -- where the party is: the bill-to block
     ship_to         TEXT,                             -- where the goods go, when it is elsewhere
     pan             TEXT,
+    phone           TEXT,                             -- how the shop reaches the party (v21)
+    email           TEXT,
+    bank_name       TEXT,                             -- the party's own bank, for payments to them
+    bank_account    TEXT,
+    bank_ifsc       TEXT,
     created_at      TEXT    NOT NULL,
     -- A party's credit terms (m113). A limit is a warning the bill screen shows and the
     -- interest is what the shop charges when it charges it: neither changes a single figure in

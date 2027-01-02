@@ -41,6 +41,14 @@ pub struct Masters {
     address: String,
     ship_to: String,
     pan: String,
+    /// How the shop reaches this party, and the bank money going to them travels through
+    /// (schema v21). Written through the same paper door as the address: the engine checks
+    /// the phone, the email, the account and the IFSC before anything is stored.
+    phone: String,
+    email: String,
+    bank_name: String,
+    bank_account: String,
+    bank_ifsc: String,
     /// What the shop allows this party and what it charges when it does not pay (m113 wrote the
     /// columns; this is the form that fills them). Blank means zero, which means no limit and no
     /// interest -- neither changes a figure in the books, so both are written after the ledger,
@@ -69,6 +77,11 @@ impl Masters {
             address: String::new(),
             ship_to: String::new(),
             pan: String::new(),
+            phone: String::new(),
+            email: String::new(),
+            bank_name: String::new(),
+            bank_account: String::new(),
+            bank_ifsc: String::new(),
             credit: String::new(),
             interest: String::new(),
             outcome: None,
@@ -300,6 +313,26 @@ impl Masters {
                 );
                 ui.end_row();
 
+                ui.label(lang.t(Key::FieldPhone));
+                ui.add(egui::TextEdit::singleline(&mut self.phone).desired_width(200.0));
+                ui.end_row();
+
+                ui.label(lang.t(Key::FieldEmail));
+                ui.add(egui::TextEdit::singleline(&mut self.email).desired_width(260.0));
+                ui.end_row();
+
+                ui.label(lang.t(Key::FieldBankName));
+                ui.add(egui::TextEdit::singleline(&mut self.bank_name).desired_width(220.0));
+                ui.end_row();
+
+                ui.label(lang.t(Key::FieldBankAccount));
+                ui.add(egui::TextEdit::singleline(&mut self.bank_account).desired_width(220.0));
+                ui.end_row();
+
+                ui.label(lang.t(Key::FieldBankIfsc));
+                ui.add(egui::TextEdit::singleline(&mut self.bank_ifsc).desired_width(160.0));
+                ui.end_row();
+
                 // The two figures the bill screen reads before it bills a party over its head
                 // (m113 columns, this form the first thing to write them).
                 ui.label(lang.t(Key::FieldCreditLimit));
@@ -430,6 +463,11 @@ impl Masters {
                     address: Some(self.address.as_str()),
                     ship_to: Some(self.ship_to.as_str()),
                     pan: Some(self.pan.as_str()),
+                    phone: Some(self.phone.as_str()),
+                    email: Some(self.email.as_str()),
+                    bank_name: Some(self.bank_name.as_str()),
+                    bank_account: Some(self.bank_account.as_str()),
+                    bank_ifsc: Some(self.bank_ifsc.as_str()),
                 };
                 match ledger::set_party_paper(conn, row.id, &paper) {
                     Ok(_) => {
@@ -481,6 +519,11 @@ impl Masters {
         self.address.clear();
         self.ship_to.clear();
         self.pan.clear();
+        self.phone.clear();
+        self.email.clear();
+        self.bank_name.clear();
+        self.bank_account.clear();
+        self.bank_ifsc.clear();
         self.credit.clear();
         self.interest.clear();
         if self.group.is_empty() {
@@ -502,6 +545,11 @@ impl Masters {
         self.address = row.address.clone().unwrap_or_default();
         self.ship_to = row.ship_to.clone().unwrap_or_default();
         self.pan = row.pan.clone().unwrap_or_default();
+        self.phone = row.phone.clone().unwrap_or_default();
+        self.email = row.email.clone().unwrap_or_default();
+        self.bank_name = row.bank_name.clone().unwrap_or_default();
+        self.bank_account = row.bank_account.clone().unwrap_or_default();
+        self.bank_ifsc = row.bank_ifsc.clone().unwrap_or_default();
         // Zero is "nothing set", so it shows as an empty box rather than a figure the person has
         // to delete. Both are typed the way a shopkeeper says them: 18 means eighteen percent.
         self.credit = if row.credit_limit > 0 {

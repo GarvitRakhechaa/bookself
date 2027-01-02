@@ -236,6 +236,15 @@ pub struct Ledger {
     /// Where the goods go, when that is not the same place. The ship-to block.
     pub ship_to: Option<String>,
     pub pan: Option<String>,
+    /// How the shop reaches this party (schema v21): the phone and the email, printed in
+    /// the buyer block of a bill when they are there. `None` is "never filled in".
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    /// The party's own bank (schema v21): the name, the account money going to them is
+    /// paid into, and its IFSC. Printed under the contact lines when filled in.
+    pub bank_name: Option<String>,
+    pub bank_account: Option<String>,
+    pub bank_ifsc: Option<String>,
     /// The most this party may owe the shop, in paise. Zero is "no limit set", which is what
     /// every party says until the shop fills the form in (m113).
     pub credit_limit: i64,

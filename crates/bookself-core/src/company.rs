@@ -313,7 +313,7 @@ fn pick(given: Option<&str>, current: Option<String>) -> Option<String> {
 }
 
 /// An email has to look like one: an `@`, and no spaces.
-fn check_email(value: &str) -> Result<()> {
+pub(crate) fn check_email(value: &str) -> Result<()> {
     let at = value.matches('@').count();
     let clean = !value.chars().any(char::is_whitespace) && at == 1;
     let (local, domain) = value.split_once('@').unwrap_or((value, ""));
@@ -330,7 +330,7 @@ fn check_email(value: &str) -> Result<()> {
 ///
 /// Six, not ten: a shop's bill may carry a landline with an STD code, and a wrong refusal
 /// is worse than a loose one here.
-fn check_phone(value: &str) -> Result<()> {
+pub(crate) fn check_phone(value: &str) -> Result<()> {
     let digits = value.chars().filter(char::is_ascii_digit).count();
     let clean = value
         .chars()
@@ -341,6 +341,38 @@ fn check_phone(value: &str) -> Result<()> {
     Err(BookselfError::validation(format!(
         "phone {value:?} is not a phone number: digits, spaces, +, - and brackets, at least \
          six digits"
+    )))
+}
+
+/// A bank account number: digits, with the spaces a person writes them in, at least nine
+/// digits. Loose on purpose -- the shop copies it off a cancelled cheque, and a refusal here
+/// would only teach them to type it somewhere else.
+pub(crate) fn check_bank_account(value: &str) -> Result<()> {
+    let digits = value.chars().filter(char::is_ascii_digit).count();
+    let clean = value.chars().all(|c| c.is_ascii_digit() || c == ' ');
+    if clean && digits >= 9 {
+        return Ok(());
+    }
+    Err(BookselfError::validation(format!(
+        "bank account {value:?} is not an account number: digits, at least nine of them"
+    )))
+}
+
+/// An IFSC: four letters for the bank, a zero, and six letters or digits for the branch,
+/// stored upper case -- the way every cheque prints it.
+pub(crate) fn check_ifsc(value: &str) -> Result<String> {
+    let upper = value.trim().to_ascii_uppercase();
+    let bytes = upper.as_bytes();
+    let shaped = bytes.len() == 11
+        && bytes[..4].iter().all(u8::is_ascii_uppercase)
+        && bytes[4] == b'0'
+        && bytes[5..].iter().all(u8::is_ascii_alphanumeric);
+    if shaped {
+        return Ok(upper);
+    }
+    Err(BookselfError::validation(format!(
+        "IFSC {value:?} is not an IFSC: four letters, a zero and six characters, e.g. \
+         SBIN0123456"
     )))
 }
 

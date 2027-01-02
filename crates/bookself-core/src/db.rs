@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Bumped whenever `schema.sql` changes. `migrate` carries an older file forward to
 /// this version, so shipped databases keep opening after an update.
-pub const SCHEMA_VERSION: i32 = 20;
+pub const SCHEMA_VERSION: i32 = 21;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -301,6 +301,18 @@ fn migrate(conn: &Connection) -> Result<()> {
         // NULL is "this shop has no such account", which is every file written before the
         // column existed -- and the bill prints no QR, rather than a QR that goes nowhere.
         add_column_if_missing(conn, "company", "upi_vpa", "TEXT")?;
+    }
+
+    if version < 21 {
+        // A party's phone, email and bank details (schema v21). Five columns on the ledger
+        // master, the same shape as the address/PAN block of v15: NULL is "the shop never
+        // filled it in", which is every party in every file written before the column
+        // existed -- and the bill prints no contact line rather than a blank one.
+        add_column_if_missing(conn, "ledger", "phone", "TEXT")?;
+        add_column_if_missing(conn, "ledger", "email", "TEXT")?;
+        add_column_if_missing(conn, "ledger", "bank_name", "TEXT")?;
+        add_column_if_missing(conn, "ledger", "bank_account", "TEXT")?;
+        add_column_if_missing(conn, "ledger", "bank_ifsc", "TEXT")?;
     }
 
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

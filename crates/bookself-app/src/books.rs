@@ -179,6 +179,11 @@ mod tests {
             pan: None,
             credit_limit: 0,
             interest_rate: 0,
+            phone: None,
+            email: None,
+            bank_name: None,
+            bank_account: None,
+            bank_ifsc: None,
         };
 
         assert!(is_cash_or_bank(&to_ledger(cash, false)));

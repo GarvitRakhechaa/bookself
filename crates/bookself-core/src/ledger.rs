@@ -10,7 +10,8 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 const LEDGER_SELECT: &str = "
 SELECT l.id, l.company_id, l.name, l.group_id, g.name AS group_name, g.nature,
        l.opening_balance, l.gstin, l.state_code, l.is_bank, l.address, l.ship_to, l.pan,
-       l.credit_limit, l.interest_rate
+       l.credit_limit, l.interest_rate, l.phone, l.email, l.bank_name,
+       l.bank_account, l.bank_ifsc
 FROM ledger l
 JOIN account_group g ON g.id = l.group_id
 ";
@@ -32,6 +33,11 @@ fn map_ledger(row: &Row<'_>) -> rusqlite::Result<Ledger> {
         pan: row.get("pan")?,
         credit_limit: row.get("credit_limit")?,
         interest_rate: row.get("interest_rate")?,
+        phone: row.get("phone")?,
+        email: row.get("email")?,
+        bank_name: row.get("bank_name")?,
+        bank_account: row.get("bank_account")?,
+        bank_ifsc: row.get("bank_ifsc")?,
     })
 }
 
@@ -283,12 +289,21 @@ pub struct PartyPaper<'a> {
     pub address: Option<&'a str>,
     pub ship_to: Option<&'a str>,
     pub pan: Option<&'a str>,
+    /// One line each, checked the way the shop's own phone and email are.
+    pub phone: Option<&'a str>,
+    pub email: Option<&'a str>,
+    /// The party's own bank: where a payment to them goes. The IFSC is checked and stored
+    /// upper case, like a PAN.
+    pub bank_name: Option<&'a str>,
+    pub bank_account: Option<&'a str>,
+    pub bank_ifsc: Option<&'a str>,
 }
 
 /// Set what prints on a bill about the party, and hand the ledger back as it now stands.
 ///
 /// `None` leaves a field alone and `Some("")` clears it, the same rule the shop's own details
-/// follow. A PAN is checked when one is given.
+/// follow. A PAN, a phone, an email, a bank account and an IFSC are checked when one
+/// is given, and a refused one writes nothing at all.
 pub fn set_party_paper(
     conn: &Connection,
     ledger_id: i64,
@@ -301,12 +316,41 @@ pub fn set_party_paper(
         Some(_) => None,
         None => current.pan,
     };
+    let bank_ifsc = match paper.bank_ifsc {
+        Some(text) if !text.trim().is_empty() => Some(crate::company::check_ifsc(text)?),
+        Some(_) => None,
+        None => current.bank_ifsc,
+    };
     let address = paper_text(paper.address, current.address);
     let ship_to = paper_text(paper.ship_to, current.ship_to);
+    let phone = paper_text(paper.phone, current.phone);
+    let email = paper_text(paper.email, current.email);
+    let bank_name = paper_text(paper.bank_name, current.bank_name);
+    let bank_account = paper_text(paper.bank_account, current.bank_account);
+    if let Some(value) = phone.as_deref() {
+        crate::company::check_phone(value)?;
+    }
+    if let Some(value) = email.as_deref() {
+        crate::company::check_email(value)?;
+    }
+    if let Some(value) = bank_account.as_deref() {
+        crate::company::check_bank_account(value)?;
+    }
 
     conn.execute(
-        "UPDATE ledger SET address = ?1, ship_to = ?2, pan = ?3 WHERE id = ?4",
-        params![address, ship_to, pan, ledger_id],
+        "UPDATE ledger SET address = ?1, ship_to = ?2, pan = ?3, phone = ?4, email = ?5, \
+         bank_name = ?6, bank_account = ?7, bank_ifsc = ?8 WHERE id = ?9",
+        params![
+            address,
+            ship_to,
+            pan,
+            phone,
+            email,
+            bank_name,
+            bank_account,
+            bank_ifsc,
+            ledger_id
+        ],
     )?;
     get_by_id(conn, ledger_id)
 }
