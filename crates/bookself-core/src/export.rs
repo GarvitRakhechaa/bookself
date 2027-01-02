@@ -18,8 +18,8 @@ use crate::models::{Company, LedgerBalance, Side, Voucher, VoucherType};
 use crate::money;
 use crate::reports::{
     self, side_label, ActualVsBilled, BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger,
-    ItemProfitability, LedgerStatement, MovementAnalysis, ProfitAndLoss, Ratios, StockAgeing,
-    StockJournalRegister, StockSummary, TrialBalance,
+    ItemProfitability, LedgerStatement, MovementAnalysis, PeriodColumns, PeriodRow, ProfitAndLoss,
+    Ratios, StockAgeing, StockJournalRegister, StockSummary, TrialBalance,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -35,6 +35,9 @@ pub enum Report {
     DayBook(Vec<Voucher>),
     LedgerStatement(LedgerStatement),
     ProfitAndLoss(ProfitAndLoss),
+    /// The profit and loss with a column per month: the same statement at a
+    /// narrower width, so months can be read against each other.
+    ProfitAndLossByPeriod(PeriodColumns),
     BalanceSheet(BalanceSheet),
     GstSummary(GstSummary),
     Ratios(Ratios),
@@ -83,6 +86,7 @@ impl Report {
             Self::DayBook(_) => "day_book",
             Self::LedgerStatement(_) => "ledger_statement",
             Self::ProfitAndLoss(_) => "profit_and_loss",
+            Self::ProfitAndLossByPeriod(_) => "profit_and_loss_by_period",
             Self::BalanceSheet(_) => "balance_sheet",
             Self::GstSummary(_) => "gst_summary",
             Self::Ratios(_) => "ratios",
@@ -112,6 +116,7 @@ impl Report {
             Self::DayBook(vouchers) => day_book_csv(vouchers),
             Self::LedgerStatement(statement) => ledger_statement_csv(statement),
             Self::ProfitAndLoss(pnl) => profit_and_loss_csv(pnl),
+            Self::ProfitAndLossByPeriod(report) => profit_and_loss_by_period_csv(report),
             Self::BalanceSheet(sheet) => balance_sheet_csv(sheet),
             Self::GstSummary(gst) => gst_summary_csv(gst),
             Self::Ratios(ratios) => ratios_csv(ratios),
@@ -146,6 +151,7 @@ impl Report {
             Self::DayBook(vouchers) => serde_json::to_value(vouchers),
             Self::LedgerStatement(statement) => serde_json::to_value(statement),
             Self::ProfitAndLoss(pnl) => serde_json::to_value(pnl),
+            Self::ProfitAndLossByPeriod(report) => serde_json::to_value(report),
             Self::BalanceSheet(sheet) => serde_json::to_value(sheet),
             Self::GstSummary(gst) => serde_json::to_value(gst),
             Self::Ratios(ratios) => serde_json::to_value(ratios),
@@ -400,6 +406,59 @@ fn profit_and_loss_csv(pnl: &ProfitAndLoss) -> String {
         "Net loss"
     };
     out.push_str(&row(&[label, "", "", &money::format_plain(pnl.profit())]));
+    out
+}
+
+fn period_section_rows(out: &mut String, rows: &[PeriodRow]) {
+    for period_row in rows {
+        let mut cells: Vec<String> = vec![period_row.name.clone(), period_row.group_name.clone()];
+        cells.extend(
+            period_row
+                .amounts
+                .iter()
+                .map(|amount| money::format_plain(*amount)),
+        );
+        cells.push(money::format_plain(period_row.total));
+        let refs: Vec<&str> = cells.iter().map(String::as_str).collect();
+        out.push_str(&row(&refs));
+    }
+}
+
+fn period_total_cells(label: &str, amounts: &[i64], total: i64) -> String {
+    let mut cells: Vec<String> = vec![label.to_string(), String::new()];
+    cells.extend(amounts.iter().map(|amount| money::format_plain(*amount)));
+    cells.push(money::format_plain(total));
+    let refs: Vec<&str> = cells.iter().map(String::as_str).collect();
+    row(&refs)
+}
+
+fn profit_and_loss_by_period_csv(report: &PeriodColumns) -> String {
+    let mut header = vec!["Ledger".to_string(), "Group".to_string()];
+    header.extend(report.periods.iter().map(|span| span.label.clone()));
+    header.push("Total".to_string());
+    let header_refs: Vec<&str> = header.iter().map(String::as_str).collect();
+    let mut out = row(&header_refs);
+    period_section_rows(&mut out, &report.income);
+    out.push_str(&period_total_cells(
+        "Total income",
+        &report.total_income,
+        report.grand_income,
+    ));
+    period_section_rows(&mut out, &report.expense);
+    out.push_str(&period_total_cells(
+        "Total expense",
+        &report.total_expense,
+        report.grand_expense,
+    ));
+    let label = if report.is_profit() {
+        "Net profit"
+    } else {
+        "Net loss"
+    };
+    let per_period: Vec<i64> = (0..report.periods.len())
+        .map(|index| report.period_profit(index))
+        .collect();
+    out.push_str(&period_total_cells(label, &per_period, report.profit()));
     out
 }
 
@@ -808,6 +867,8 @@ pub enum ReportKind {
     DayBook,
     LedgerStatement,
     ProfitAndLoss,
+    /// The profit and loss with a column per month, over the stretch asked for.
+    ProfitAndLossByPeriod,
     BalanceSheet,
     GstSummary,
     Ratios,
@@ -856,11 +917,12 @@ pub enum ReportKind {
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 31] = [
+    pub const ALL: [ReportKind; 32] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
         ReportKind::ProfitAndLoss,
+        ReportKind::ProfitAndLossByPeriod,
         ReportKind::BalanceSheet,
         ReportKind::GstSummary,
         ReportKind::Ratios,
@@ -925,6 +987,7 @@ impl ReportKind {
             Self::DayBook => "day_book",
             Self::LedgerStatement => "ledger_statement",
             Self::ProfitAndLoss => "profit_and_loss",
+            Self::ProfitAndLossByPeriod => "profit_and_loss_by_period",
             Self::BalanceSheet => "balance_sheet",
             Self::GstSummary => "gst_summary",
             Self::Ratios => "ratios",
@@ -1027,6 +1090,9 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             request.date_from,
             request.date_to,
         )?)),
+        ReportKind::ProfitAndLossByPeriod => Ok(Report::ProfitAndLossByPeriod(
+            reports::period_columns(conn, company, request.date_from, request.date_to)?,
+        )),
         ReportKind::BalanceSheet => Ok(Report::BalanceSheet(reports::balance_sheet(
             conn,
             company,

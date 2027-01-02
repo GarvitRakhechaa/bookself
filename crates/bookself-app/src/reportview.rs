@@ -28,8 +28,8 @@ use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
     ActualVsBilled, BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger,
     ItemProfitability, LedgerStatement, MovementAnalysis, Outstanding, PartyRegister,
-    ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow, Statistics, StockAgeing,
-    StockJournalRegister, StockSummary, TrialBalance,
+    PeriodColumns, PeriodRow, ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow, Statistics,
+    StockAgeing, StockJournalRegister, StockSummary, TrialBalance,
 };
 use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
@@ -689,6 +689,7 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         }
         Report::LedgerStatement(statement) => statement_table(ui, statement, lang),
         Report::ProfitAndLoss(pnl) => pnl_table(ui, pnl, lang),
+        Report::ProfitAndLossByPeriod(report) => period_columns_table(ui, report, lang),
         Report::BalanceSheet(sheet) => balance_sheet_table(ui, sheet, lang),
         Report::GstSummary(gst) => gst_table(ui, gst, lang),
         Report::Ratios(ratios) => ratios_table(ui, ratios, lang),
@@ -2164,6 +2165,93 @@ fn pnl_table(ui: &mut egui::Ui, pnl: &ProfitAndLoss, lang: Lang) -> Option<Targe
         ));
     }
     income.or(expense)
+}
+
+/// The profit and loss with a column per month: the same statement [`pnl_table`] draws,
+/// at a narrower width, so a shop can read March against April without running the
+/// statement twice. A month a ledger never touched stays blank rather than printing a
+/// row of zeroes across the page.
+fn period_columns_table(ui: &mut egui::Ui, report: &PeriodColumns, lang: Lang) -> Option<Target> {
+    ui.strong(lang.report("profit_and_loss_by_period"));
+    ui.label(format!(
+        "{}  ..  {}",
+        report.period_start, report.period_end
+    ));
+    ui.add_space(4.0);
+    let columns = report.periods.len() + 2;
+    egui::Grid::new("report-pnl-by-period")
+        .num_columns(columns)
+        .striped(true)
+        .show(ui, |ui| {
+            ui.strong(lang.t(Key::ColumnLedger));
+            for span in &report.periods {
+                ui.strong(&span.label);
+            }
+            ui.strong(lang.t(Key::RowTotal));
+            ui.end_row();
+            period_section(ui, lang.t(Key::SectionIncome), columns);
+            period_rows(ui, &report.income);
+            period_total_row(
+                ui,
+                lang.t(Key::RowTotalIncome),
+                &report.total_income,
+                report.grand_income,
+            );
+            period_section(ui, lang.t(Key::SectionExpense), columns);
+            period_rows(ui, &report.expense);
+            period_total_row(
+                ui,
+                lang.t(Key::RowTotalExpense),
+                &report.total_expense,
+                report.grand_expense,
+            );
+            let label = if report.is_profit() {
+                lang.t(Key::RowNetProfit)
+            } else {
+                lang.t(Key::RowNetLoss)
+            };
+            ui.strong(label);
+            for index in 0..report.periods.len() {
+                ui.strong(money::format_amount(report.period_profit(index)));
+            }
+            ui.strong(money::format_amount(report.profit()));
+            ui.end_row();
+        });
+    None
+}
+
+/// A section heading across the columnar table: the words in the ledger column, and the
+/// period columns left blank under it.
+fn period_section(ui: &mut egui::Ui, title: &str, columns: usize) {
+    ui.strong(title);
+    for _ in 1..columns {
+        ui.label("");
+    }
+    ui.end_row();
+}
+
+fn period_rows(ui: &mut egui::Ui, rows: &[PeriodRow]) {
+    for row in rows {
+        ui.label(&row.name);
+        for amount in &row.amounts {
+            if *amount == 0 {
+                ui.label("");
+            } else {
+                ui.label(money::format_amount(*amount));
+            }
+        }
+        ui.label(money::format_amount(row.total));
+        ui.end_row();
+    }
+}
+
+fn period_total_row(ui: &mut egui::Ui, label: &str, amounts: &[i64], total: i64) {
+    ui.strong(label);
+    for amount in amounts {
+        ui.strong(money::format_amount(*amount));
+    }
+    ui.strong(money::format_amount(total));
+    ui.end_row();
 }
 
 fn balance_sheet_table(ui: &mut egui::Ui, sheet: &BalanceSheet, lang: Lang) -> Option<Target> {

@@ -194,3 +194,81 @@ fn side_label_reports_dr_and_cr() {
     assert_eq!(reports::side_label(500), ("Dr", 500));
     assert_eq!(reports::side_label(-500), ("Cr", 500));
 }
+
+#[test]
+fn period_columns_split_the_year_into_months_that_add_up() {
+    let f = fixture();
+    bookself_core::voucher::sale(
+        &f.conn,
+        &f.company,
+        &bookself_core::voucher::SaleInput {
+            party: "Ram Traders",
+            taxable: 100_000,
+            gst_rate_bp: 1800,
+            date: Some(FY_START),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    bookself_core::voucher::sale(
+        &f.conn,
+        &f.company,
+        &bookself_core::voucher::SaleInput {
+            party: "Ram Traders",
+            taxable: 50_000,
+            gst_rate_bp: 1800,
+            date: Some("2026-05-10"),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    bookself_core::voucher::purchase(
+        &f.conn,
+        &f.company,
+        &bookself_core::voucher::PurchaseInput {
+            supplier: "Shyam Suppliers",
+            taxable: 40_000,
+            gst_rate_bp: 1800,
+            date: Some("2026-04-15"),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let report = reports::period_columns(&f.conn, &f.company, None, None).unwrap();
+    assert_eq!(report.periods.len(), 12);
+    assert_eq!(report.periods[0].label, "2026-04");
+    assert_eq!(report.periods[11].label, "2027-03");
+    assert_eq!(report.period_start, FY_START);
+
+    let sales = report
+        .income
+        .iter()
+        .find(|row| row.name == "Sales A/c")
+        .expect("a sales row");
+    assert_eq!(sales.amounts[0], 100_000);
+    assert_eq!(sales.amounts[1], 50_000);
+    assert_eq!(sales.amounts[2], 0);
+    assert_eq!(sales.total, 150_000);
+    assert_eq!(report.total_income[0], 100_000);
+    assert_eq!(report.total_income[1], 50_000);
+    assert_eq!(report.grand_income, 150_000);
+    assert_eq!(report.grand_expense, 40_000);
+    assert_eq!(report.period_profit(0), 60_000);
+    assert_eq!(report.profit(), 110_000);
+
+    // The columns are the whole-period statement at a narrower width.
+    let whole = reports::profit_and_loss(&f.conn, &f.company, None, None).unwrap();
+    assert_eq!(report.grand_income, whole.total_income);
+    assert_eq!(report.grand_expense, whole.total_expense);
+}
+
+#[test]
+fn period_columns_refuse_a_decade_and_a_backwards_stretch() {
+    let f = fixture();
+    let decade = reports::period_columns(&f.conn, &f.company, Some(FY_START), Some("2036-03-31"));
+    assert!(decade.is_err());
+    let backwards =
+        reports::period_columns(&f.conn, &f.company, Some("2026-05-01"), Some(FY_START));
+    assert!(backwards.is_err());
+}

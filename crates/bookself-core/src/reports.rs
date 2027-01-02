@@ -365,6 +365,206 @@ pub fn profit_and_loss(
     })
 }
 
+/// One month of a columnar statement (the ends clipped to the stretch itself).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PeriodSpan {
+    /// `2026-04`: the month the column is about.
+    pub label: String,
+    pub from: String,
+    pub to: String,
+}
+
+/// One ledger across the periods: an amount per column, and the whole stretch's total.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PeriodRow {
+    pub ledger_id: i64,
+    pub name: String,
+    pub group_name: String,
+    /// Paise per period, aligned with [`PeriodColumns::periods`]. Income rows carry
+    /// credits, expense rows debits -- the same reading the one-period statement gives,
+    /// per column.
+    pub amounts: Vec<i64>,
+    pub total: i64,
+}
+
+/// The profit and loss month by month: the same statement, with a column per month.
+///
+/// A shop that wants to know whether March was better than April should not have to run
+/// the statement twelve times and compare twelve screens. Each column is the ordinary
+/// [`profit_and_loss`] over that month, so the columns and the whole-period statement
+/// cannot disagree: they are the same arithmetic at different widths.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PeriodColumns {
+    pub period_start: String,
+    pub period_end: String,
+    pub periods: Vec<PeriodSpan>,
+    pub income: Vec<PeriodRow>,
+    pub expense: Vec<PeriodRow>,
+    /// Income per period, aligned with `periods`.
+    pub total_income: Vec<i64>,
+    /// Expense per period, aligned with `periods`.
+    pub total_expense: Vec<i64>,
+    pub grand_income: i64,
+    pub grand_expense: i64,
+}
+
+impl PeriodColumns {
+    /// Positive = profit over the whole stretch.
+    pub fn profit(&self) -> i64 {
+        self.grand_income - self.grand_expense
+    }
+
+    pub fn is_profit(&self) -> bool {
+        self.profit() >= 0
+    }
+
+    /// One column's profit: its income less its expense. `0` outside the stretch.
+    pub fn period_profit(&self, index: usize) -> i64 {
+        let income = self.total_income.get(index).copied().unwrap_or(0);
+        let expense = self.total_expense.get(index).copied().unwrap_or(0);
+        income - expense
+    }
+}
+
+/// How many month-columns one stretch may hold at most. Beyond two years the columns
+/// stop reading as comparisons and start reading as wallpaper: ask for a shorter
+/// stretch, or run the whole-period statement.
+const MAX_PERIOD_COLUMNS: i64 = 24;
+
+pub fn period_columns(
+    conn: &Connection,
+    company: &Company,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<PeriodColumns> {
+    let (fy_start, fy_end) = fiscal_period(company)?;
+    let start = date_from
+        .filter(|s| !s.trim().is_empty())
+        .map(dates::validate)
+        .transpose()?
+        .unwrap_or(fy_start);
+    let end = date_to
+        .filter(|s| !s.trim().is_empty())
+        .map(dates::validate)
+        .transpose()?
+        .unwrap_or(fy_end);
+    if start > end {
+        return Err(BookselfError::validation(
+            "the period ends before it begins — pick the stretch the other way round",
+        ));
+    }
+
+    let periods = period_spans(&start, &end)?;
+    let count = periods.len();
+    let mut income: Vec<PeriodRow> = Vec::new();
+    let mut expense: Vec<PeriodRow> = Vec::new();
+    let mut income_at: HashMap<i64, usize> = HashMap::new();
+    let mut expense_at: HashMap<i64, usize> = HashMap::new();
+    let mut total_income = vec![0; count];
+    let mut total_expense = vec![0; count];
+    for (index, span) in periods.iter().enumerate() {
+        let pnl = profit_and_loss(conn, company, Some(&span.from), Some(&span.to))?;
+        total_income[index] = pnl.total_income;
+        total_expense[index] = pnl.total_expense;
+        for balance in &pnl.income {
+            let row = period_row_at(&mut income, &mut income_at, balance, count);
+            row.amounts[index] = balance.credit_movement();
+        }
+        for balance in &pnl.expense {
+            let row = period_row_at(&mut expense, &mut expense_at, balance, count);
+            row.amounts[index] = balance.debit_movement();
+        }
+    }
+    for row in income.iter_mut().chain(expense.iter_mut()) {
+        row.total = row.amounts.iter().sum();
+    }
+
+    Ok(PeriodColumns {
+        grand_income: total_income.iter().sum(),
+        grand_expense: total_expense.iter().sum(),
+        period_start: start,
+        period_end: end,
+        periods,
+        income,
+        expense,
+        total_income,
+        total_expense,
+    })
+}
+
+/// The row for a ledger, made on first sight: the statement reads in the order the
+/// months first touched each account, which is also the order the whole-period
+/// statement meets them in.
+fn period_row_at<'a>(
+    rows: &'a mut Vec<PeriodRow>,
+    at: &mut HashMap<i64, usize>,
+    balance: &LedgerBalance,
+    count: usize,
+) -> &'a mut PeriodRow {
+    if let Some(&index) = at.get(&balance.ledger_id) {
+        return &mut rows[index];
+    }
+    at.insert(balance.ledger_id, rows.len());
+    rows.push(PeriodRow {
+        ledger_id: balance.ledger_id,
+        name: balance.name.clone(),
+        group_name: balance.group_name.clone(),
+        amounts: vec![0; count],
+        total: 0,
+    });
+    rows.last_mut().expect("just pushed")
+}
+
+/// Split a stretch into its months, clipping the first and last to the stretch itself:
+/// a period that opens mid-April has an April column beginning on the opening day,
+/// not on the first.
+fn period_spans(start: &str, end: &str) -> Result<Vec<PeriodSpan>> {
+    let (start_year, start_month) = year_month(start);
+    let (end_year, end_month) = year_month(end);
+    let months = (end_year - start_year) * 12 + i64::from(end_month) - i64::from(start_month) + 1;
+    if months > MAX_PERIOD_COLUMNS {
+        return Err(BookselfError::validation(format!(
+            "that stretch is {months} months wide — columnar reads two years at a time; pick a shorter stretch"
+        )));
+    }
+    let mut spans = Vec::new();
+    let (mut year, mut month) = (start_year, start_month);
+    while (year, month) <= (end_year, end_month) {
+        let first = format!("{year:04}-{month:02}-01");
+        let last = format!(
+            "{year:04}-{month:02}-{:02}",
+            dates::days_in_month(year, month)
+        );
+        spans.push(PeriodSpan {
+            label: format!("{year:04}-{month:02}"),
+            from: if first.as_str() > start {
+                first
+            } else {
+                start.to_string()
+            },
+            to: if last.as_str() < end {
+                last
+            } else {
+                end.to_string()
+            },
+        });
+        month += 1;
+        if month > 12 {
+            month = 1;
+            year += 1;
+        }
+    }
+    Ok(spans)
+}
+
+/// The year and month of a validated date (`2026-04-01` -> `(2026, 4)`). The caller has
+/// already run the date past [`dates::validate`], so the slices cannot miss.
+fn year_month(date: &str) -> (i64, u32) {
+    let year = date[..4].parse::<i64>().unwrap_or(0);
+    let month = date[5..7].parse::<u32>().unwrap_or(0);
+    (year, month)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BalanceSheet {
     pub as_of: String,
