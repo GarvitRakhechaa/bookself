@@ -2631,8 +2631,8 @@ pub fn register_name(kind: VoucherType) -> &'static str {
         VoucherType::DebitNote => "debit_note_register",
         // The documents are not money and have no register: the callers that ask are told so
         // by `register` itself, and this name is what a caller that did not ask gets. A stock
-        // journal is not money either -- it has no legs to register -- and its movements are on
-        // the item ledger (m113).
+        // journal is not money either -- it has no legs to register -- but it has a register
+        // of its own, line by line: `stock_journal_register` below.
         VoucherType::PurchaseOrder | VoucherType::SalesOrder | VoucherType::DeliveryChallan => {
             "document_register"
         }
@@ -2738,7 +2738,7 @@ pub fn register(
             if kind.is_document() {
                 "a document has its own register on the documents screen"
             } else {
-                "its movements are on the item ledger"
+                "a stock journal has its own register of the goods it moved"
             }
         )));
     }
@@ -2846,6 +2846,149 @@ pub fn register(
         rows: built,
         total,
         cancelled_count,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// the stock journal register: goods in and out, and no money at all
+// ---------------------------------------------------------------------------
+//
+// A stock journal cannot join the eight money registers above: it has no legs, so a register
+// row's `amount` -- a voucher's money total -- would be a figure it never had. What it has is
+// item lines, each with its own direction, so its register is read line by line instead: the
+// journal, the item, the signed quantity, and what the goods were worth moving at the shelf's
+// own rate. The foot separates what came in from what went out, the way the stock reports do,
+// and a cancelled journal is on the list and out of both totals -- the register rule everywhere.
+
+/// One line of the stock journal register: one item line of one journal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StockJournalRow {
+    pub date: String,
+    pub number: String,
+    pub item: String,
+    pub unit: String,
+    /// Signed milli-units: positive brought goods in, negative took them out.
+    pub quantity: i64,
+    /// Paise per whole unit, in rupees -- the shelf's moving average at posting, read off the
+    /// line's base figures the way every stock report reads them.
+    pub rate: i64,
+    /// Paise, always positive as the line stores it: the direction is the quantity's sign,
+    /// never the amount's.
+    pub amount: i64,
+    pub narration: String,
+    /// A cancelled journal stays on the register, marked, and its goods are out of the totals.
+    pub cancelled: bool,
+}
+
+/// Every stock journal in a window, line by line: what came in, what went out, and the
+/// difference between them, in paise of goods moved -- never a money total, because a stock
+/// journal posts no money.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StockJournalRegister {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub rows: Vec<StockJournalRow>,
+    /// Paise of goods the live journals brought in.
+    pub total_in_value: i64,
+    /// Paise of goods the live journals took out, as a positive magnitude.
+    pub total_out_value: i64,
+    /// How many journals the rows came from, cancelled ones included.
+    pub journals: usize,
+    /// How many of those journals are cancelled: on the list, out of the totals.
+    pub cancelled_count: usize,
+}
+
+impl StockJournalRegister {
+    /// How many lines the register has, cancelled ones included. A journal with three items
+    /// is three lines here, where a money register would have called it one voucher.
+    pub fn count(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// What the live journals added to the shelf, in paise: in less out, signed.
+    pub fn net_value(&self) -> i64 {
+        self.total_in_value - self.total_out_value
+    }
+
+    /// The name a file and a heading both use: `stock_journal_register`.
+    pub fn name(&self) -> &'static str {
+        register_name(VoucherType::StockJournal)
+    }
+}
+
+/// The stock journal register over a window: every journal of the company, each item line
+/// signed the way it was posted.
+///
+/// A blank date is "not given", the register's habit everywhere. One scan of the journals
+/// with their lines beside them, oldest first -- the same order the day book reads them in.
+pub fn stock_journal_register(
+    conn: &Connection,
+    company_id: i64,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<StockJournalRegister> {
+    let from = given_date(from)?;
+    let to = given_date(to)?;
+    let mut stmt = conn.prepare(
+        "SELECT v.date, v.number, v.narration, v.cancelled_at,
+                i.name, i.unit, l.quantity,
+                CASE WHEN l.base_rate <> 0 THEN l.base_rate ELSE l.rate END,
+                CASE WHEN l.base_amount <> 0 THEN l.base_amount ELSE l.amount END
+         FROM voucher v
+         JOIN voucher_line l ON l.voucher_id = v.id
+         JOIN item i ON i.id = l.item_id
+         WHERE v.company_id = ?1 AND v.voucher_type = ?2
+           AND (?3 IS NULL OR v.date >= ?3)
+           AND (?4 IS NULL OR v.date <= ?4)
+         ORDER BY v.date, v.id, l.position, l.id",
+    )?;
+    let rows = stmt.query_map(
+        rusqlite::params![company_id, VoucherType::StockJournal.as_str(), from, to],
+        |row| {
+            Ok(StockJournalRow {
+                date: row.get(0)?,
+                number: row.get(1)?,
+                narration: row.get(2)?,
+                cancelled: row.get::<_, Option<String>>(3)?.is_some(),
+                item: row.get(4)?,
+                unit: row.get(5)?,
+                quantity: row.get(6)?,
+                rate: row.get(7)?,
+                amount: row.get(8)?,
+            })
+        },
+    )?;
+
+    let mut built = Vec::new();
+    let mut total_in_value = 0i64;
+    let mut total_out_value = 0i64;
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut cancelled: HashSet<String> = HashSet::new();
+    for row in rows {
+        let row = row?;
+        seen.insert(row.number.clone());
+        if row.cancelled {
+            cancelled.insert(row.number.clone());
+        } else if row.quantity > 0 {
+            total_in_value += row.amount;
+        } else if row.quantity < 0 {
+            total_out_value += row.amount;
+        }
+        built.push(row);
+    }
+
+    Ok(StockJournalRegister {
+        from,
+        to,
+        journals: seen.len(),
+        cancelled_count: cancelled.len(),
+        rows: built,
+        total_in_value,
+        total_out_value,
     })
 }
 

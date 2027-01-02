@@ -19,7 +19,7 @@ use crate::money;
 use crate::reports::{
     self, side_label, ActualVsBilled, BalanceSheet, CashFlow, FundsFlow, GstSummary, ItemLedger,
     ItemProfitability, LedgerStatement, MovementAnalysis, ProfitAndLoss, Ratios, StockAgeing,
-    StockSummary, TrialBalance,
+    StockJournalRegister, StockSummary, TrialBalance,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -69,6 +69,9 @@ pub enum Report {
     /// What left the shop on a challan against what was billed (m131): the difference, and
     /// how much of it still has no bill against it.
     ActualVsBilled(ActualVsBilled),
+    /// The stock journal register: every journal line by line -- the goods in, the goods
+    /// out, and what they were worth moving. No money total: a stock journal posts none.
+    StockJournalRegister(StockJournalRegister),
 }
 
 impl Report {
@@ -98,6 +101,7 @@ impl Report {
             Self::MovementAnalysis(_) => "movement_analysis",
             Self::ItemProfitability(_) => "item_profitability",
             Self::ActualVsBilled(_) => "actual_vs_billed",
+            Self::StockJournalRegister(register) => register.name(),
         }
     }
 
@@ -126,6 +130,7 @@ impl Report {
             Self::MovementAnalysis(report) => movement_analysis_csv(report),
             Self::ItemProfitability(report) => item_profitability_csv(report),
             Self::ActualVsBilled(report) => actual_vs_billed_csv(report),
+            Self::StockJournalRegister(report) => stock_journal_register_csv(report),
         }
     }
 
@@ -159,6 +164,7 @@ impl Report {
             Self::MovementAnalysis(report) => serde_json::to_value(report),
             Self::ItemProfitability(report) => serde_json::to_value(report),
             Self::ActualVsBilled(report) => serde_json::to_value(report),
+            Self::StockJournalRegister(report) => serde_json::to_value(report),
         }
         .map_err(json_error)?;
         envelope_json(self.kind(), data)
@@ -842,11 +848,15 @@ pub enum ReportKind {
     ItemProfitability,
     /// Actual vs billed (m131): goods out on a challan against the bills written for them.
     ActualVsBilled,
+    /// The stock journal register: goods in and out, line by line. It is not one of the
+    /// eight money registers -- a journal has no legs to total -- so `register()` stays
+    /// `None` for it and it has a report shape of its own.
+    RegisterStockJournal,
 }
 
 impl ReportKind {
     /// Every kind, in the order a month-end reads them.
-    pub const ALL: [ReportKind; 30] = [
+    pub const ALL: [ReportKind; 31] = [
         ReportKind::TrialBalance,
         ReportKind::DayBook,
         ReportKind::LedgerStatement,
@@ -877,6 +887,7 @@ impl ReportKind {
         ReportKind::MovementAnalysis,
         ReportKind::ItemProfitability,
         ReportKind::ActualVsBilled,
+        ReportKind::RegisterStockJournal,
     ];
 
     /// The eight registers, on their own: what a register screen or a menu wants.
@@ -942,6 +953,7 @@ impl ReportKind {
             Self::MovementAnalysis => "movement_analysis",
             Self::ItemProfitability => "item_profitability",
             Self::ActualVsBilled => "actual_vs_billed",
+            Self::RegisterStockJournal => reports::register_name(VoucherType::StockJournal),
         }
     }
 
@@ -1138,6 +1150,10 @@ pub fn build(conn: &Connection, company: &Company, request: &ReportRequest<'_>) 
             request.date_from,
             request.date_to,
         )?)),
+        // The stock journal's own register: its lines, not a money register's legs.
+        ReportKind::RegisterStockJournal => Ok(Report::StockJournalRegister(
+            reports::stock_journal_register(conn, company.id, request.date_from, request.date_to)?,
+        )),
         // The eight registers are one report with eight names, so they are one arm here: ask
         // the kind which voucher it holds instead of writing eight arms that differ in a word.
         // Every kind that is not a register is named above, which is why this is the last arm.
@@ -1451,6 +1467,84 @@ pub fn actual_vs_billed_csv(report: &ActualVsBilled) -> String {
 pub fn actual_vs_billed_json(report: &ActualVsBilled) -> Result<String> {
     envelope_json(
         "actual_vs_billed",
+        serde_json::to_value(report).map_err(json_error)?,
+    )
+}
+
+/// The stock journal register as a file: one row per journal line, then what came in,
+/// what went out, and the difference -- the three figures the screen's foot shows.
+///
+/// Quantities are plain decimals with their sign, amounts plain rupees, and a cancelled
+/// journal's lines are here, marked, and out of all three foot figures.
+pub fn stock_journal_register_csv(report: &StockJournalRegister) -> String {
+    let mut out = row(&[
+        "Date",
+        "Voucher",
+        "Item",
+        "Unit",
+        "Quantity",
+        "Rate",
+        "Value",
+        "Narration",
+        "Status",
+    ]);
+    for line in &report.rows {
+        out.push_str(&row(&[
+            &line.date,
+            &line.number,
+            &line.item,
+            &line.unit,
+            &items::quantity_text(line.quantity),
+            &money::format_plain(line.rate),
+            &money::format_plain(line.amount),
+            &line.narration,
+            if line.cancelled { "cancelled" } else { "live" },
+        ]));
+    }
+    let counted = format!(
+        "{} journal(s), {} cancelled",
+        report.journals, report.cancelled_count
+    );
+    out.push_str(&row(&[
+        "Total in",
+        "",
+        "",
+        "",
+        "",
+        "",
+        &money::format_plain(report.total_in_value),
+        "",
+        "",
+    ]));
+    out.push_str(&row(&[
+        "Total out",
+        "",
+        "",
+        "",
+        "",
+        "",
+        &money::format_plain(report.total_out_value),
+        "",
+        "",
+    ]));
+    out.push_str(&row(&[
+        "Net",
+        "",
+        &counted,
+        "",
+        "",
+        "",
+        &money::format_plain(report.net_value()),
+        "",
+        "",
+    ]));
+    out
+}
+
+/// The stock journal register as JSON, paise and signed quantities and all.
+pub fn stock_journal_register_json(report: &StockJournalRegister) -> Result<String> {
+    envelope_json(
+        "stock_journal_register",
         serde_json::to_value(report).map_err(json_error)?,
     )
 }

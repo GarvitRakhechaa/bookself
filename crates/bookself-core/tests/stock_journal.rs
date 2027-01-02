@@ -9,6 +9,7 @@
 
 mod common;
 
+use bookself_core::export::{self, Report, ReportKind, ReportRequest};
 use bookself_core::items::{self, NewItem};
 use bookself_core::models::Item;
 use bookself_core::reports;
@@ -611,5 +612,163 @@ fn a_cancelled_journal_has_no_paper_and_a_money_voucher_is_not_a_journal() {
     assert!(
         refused.to_string().contains("not a stock journal"),
         "{refused}"
+    );
+}
+
+#[test]
+fn the_stock_journal_register_lists_its_lines_signed() {
+    let f = fixture();
+    sugar(&f);
+    an_item(&f, "Salt 1kg", 50_000, 2_000);
+
+    let empty = reports::stock_journal_register(&f.conn, f.company.id, None, None)
+        .expect("an empty register");
+    assert!(empty.is_empty());
+    assert_eq!(empty.journals, 0);
+    assert_eq!(empty.net_value(), 0);
+
+    journal(&f, &[("Sugar 1kg", -2_500), ("Salt 1kg", 1_000)]);
+
+    let register =
+        reports::stock_journal_register(&f.conn, f.company.id, None, None).expect("register");
+    assert_eq!(register.name(), "stock_journal_register");
+    assert_eq!(register.journals, 1, "one journal, two lines");
+    assert_eq!(register.count(), 2);
+    assert_eq!(register.cancelled_count, 0);
+    assert!(register.from.is_none() && register.to.is_none());
+
+    let out = &register.rows[0];
+    assert_eq!(out.number, "SJ-0001");
+    assert_eq!(out.date, LATER);
+    assert_eq!(out.item, "Sugar 1kg");
+    assert_eq!(out.unit, "kg");
+    assert_eq!(out.quantity, -2_500, "the sign the line was posted with");
+    assert_eq!(out.rate, 4_500, "the shelf's average, in rupees");
+    assert_eq!(out.amount, 11_250, "2.5 kg at 45.00, held positive");
+    assert_eq!(out.narration, "stock journal");
+    assert!(!out.cancelled);
+
+    assert_eq!(register.rows[1].item, "Salt 1kg");
+    assert_eq!(register.rows[1].quantity, 1_000);
+    assert_eq!(register.rows[1].amount, 2_000);
+
+    // The foot separates the directions, the way the stock reports do: a journal has no
+    // single money total to add up to.
+    assert_eq!(register.total_in_value, 2_000);
+    assert_eq!(register.total_out_value, 11_250);
+    assert_eq!(register.net_value(), -9_250);
+}
+
+#[test]
+fn the_register_obeys_its_window_and_a_cancelled_journal_is_out_of_its_totals() {
+    let f = fixture();
+    sugar(&f);
+    journal_on(&f, FY_START, &[("Sugar 1kg", -1_000)]);
+    let cancelled = journal(&f, &[("Sugar 1kg", 2_000)]);
+    voucher::cancel(&f.conn, cancelled.voucher.id, "counted wrong").expect("cancel");
+
+    let all = reports::stock_journal_register(&f.conn, f.company.id, None, None).expect("register");
+    assert_eq!(all.journals, 2);
+    assert_eq!(all.cancelled_count, 1);
+    assert_eq!(all.count(), 2);
+    assert!(all.rows[1].cancelled);
+    assert_eq!(
+        all.total_in_value, 0,
+        "the cancelled line is out of the foot"
+    );
+    assert_eq!(all.total_out_value, 4_500);
+    assert_eq!(all.net_value(), -4_500);
+
+    let first_day =
+        reports::stock_journal_register(&f.conn, f.company.id, Some(FY_START), Some(FY_START))
+            .expect("windowed");
+    assert_eq!(first_day.journals, 1);
+    assert_eq!(first_day.cancelled_count, 0);
+    assert_eq!(first_day.rows[0].date, FY_START);
+    assert_eq!(first_day.from.as_deref(), Some(FY_START));
+
+    // A blank box is no window; a wrong date is refused, as on every register.
+    let blank = reports::stock_journal_register(&f.conn, f.company.id, Some("  "), Some(""))
+        .expect("blank dates");
+    assert_eq!(blank.journals, 2);
+    let error = reports::stock_journal_register(&f.conn, f.company.id, Some("2026-13-01"), None)
+        .expect_err("13 is not a month");
+    assert!(error.to_string().contains("invalid date"), "{error}");
+
+    // The money register still refuses a journal by name: this one is its own shape.
+    let refused = reports::register(&f.conn, f.company.id, VoucherType::StockJournal, None, None)
+        .expect_err("no money register");
+    assert!(
+        refused.to_string().contains("no money register"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn the_stock_journal_register_is_a_report_like_any_other() {
+    let f = fixture();
+    sugar(&f);
+    journal(&f, &[("Sugar 1kg", -20_000)]);
+
+    assert_eq!(
+        ReportKind::RegisterStockJournal.name(),
+        "stock_journal_register"
+    );
+    assert_eq!(
+        ReportKind::parse("stock_journal_register"),
+        Some(ReportKind::RegisterStockJournal)
+    );
+    // Its own shape, not a money register's: the eight registers stay the money eight.
+    assert_eq!(ReportKind::RegisterStockJournal.register(), None);
+    assert_eq!(ReportKind::REGISTERS.len(), 8);
+    assert!(!reports::REGISTER_KINDS.contains(&VoucherType::StockJournal));
+
+    let request = ReportRequest {
+        kind: ReportKind::RegisterStockJournal,
+        date_from: Some(FY_START),
+        date_to: Some(LATER),
+        ..Default::default()
+    };
+    let report = export::build(&f.conn, &f.company, &request).expect("register report");
+    let register = match &report {
+        Report::StockJournalRegister(register) => register,
+        other => panic!("asked for the stock journal register, got {}", other.kind()),
+    };
+    assert_eq!(report.kind(), "stock_journal_register");
+    assert_eq!(register.journals, 1);
+    assert_eq!(register.total_out_value, 90_000);
+
+    let csv = report.to_csv();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "Date,Voucher,Item,Unit,Quantity,Rate,Value,Narration,Status"
+    );
+    assert_eq!(
+        lines.len(),
+        5,
+        "header, one line, and the three foot figures"
+    );
+    assert!(lines[1].contains("SJ-0001"), "{}", lines[1]);
+    assert!(lines[1].contains("-20"), "{}", lines[1]);
+    assert!(lines[1].contains("45.00"), "{}", lines[1]);
+    assert!(lines[1].contains("900.00"), "{}", lines[1]);
+    assert!(lines[1].contains("live"), "{}", lines[1]);
+    assert!(lines[2].starts_with("Total in,"), "{}", lines[2]);
+    assert!(lines[3].starts_with("Total out,"), "{}", lines[3]);
+    assert!(lines[3].contains("900.00"), "{}", lines[3]);
+    assert!(lines[4].starts_with("Net,"), "{}", lines[4]);
+    assert!(lines[4].contains("1 journal(s)"), "{}", lines[4]);
+    assert!(lines[4].contains("-900.00"), "{}", lines[4]);
+
+    let json = report.to_json().expect("json");
+    assert!(
+        json.contains("\"kind\": \"stock_journal_register\""),
+        "{json}"
+    );
+    assert!(json.contains("-20000"), "{json}");
+    assert_eq!(
+        report.file_name("2026-12-26", "csv"),
+        "stock_journal_register-2026-12-26.csv"
     );
 }

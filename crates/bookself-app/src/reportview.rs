@@ -28,8 +28,8 @@ use bookself_core::models::{Company, LedgerBalance};
 use bookself_core::reports::{
     ActualVsBilled, BalanceSheet, CashFlow, FundsFlow, GroupVouchers, GstSummary, ItemLedger,
     ItemProfitability, LedgerStatement, MovementAnalysis, Outstanding, PartyRegister,
-    ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow, Statistics, StockAgeing, StockSummary,
-    TrialBalance,
+    ProfitAndLoss, RatioUnit, Ratios, Register, RegisterRow, Statistics, StockAgeing,
+    StockJournalRegister, StockSummary, TrialBalance,
 };
 use bookself_core::search::{self, Hit, HitKind};
 use bookself_core::{appdirs, dates, items, ledger, money};
@@ -707,6 +707,7 @@ fn body(ui: &mut egui::Ui, report: &Report, lang: Lang, columns: &[ColumnSet]) -
         Report::MovementAnalysis(report) => movement_table(ui, report, lang),
         Report::ItemProfitability(report) => profit_table(ui, report, lang),
         Report::ActualVsBilled(report) => billed_table(ui, report, lang),
+        Report::StockJournalRegister(report) => stock_journal_table(ui, report, lang),
         Report::Statistics(statistics) => statistics_table(ui, statistics, lang),
         Report::GroupVouchers(report) => group_vouchers_table(ui, report, lang),
     }
@@ -813,6 +814,98 @@ fn register_table(ui: &mut egui::Ui, register: &Register, lang: Lang) -> Option<
     ui.add_space(2.0);
     ui.weak(lang.register_line(register.count(), register.cancelled_count));
     target
+}
+/// The stock journal register: every journal, line by line -- the goods in, the goods out,
+/// and what they were worth at the shelf's own rate.
+///
+/// A money register's foot is one total, because a voucher's legs add up to its money. A
+/// journal has no money to add up, so the foot here separates the two directions -- what
+/// came in, what went out -- and the net between them: the three figures a stock-take is
+/// checked against. The journal's number opens the day it was written on, as on a register,
+/// and the item's name opens its ledger, as on every stock sheet; cancelled journals are on
+/// the list, marked, and out of all three foot figures.
+fn stock_journal_table(
+    ui: &mut egui::Ui,
+    register: &StockJournalRegister,
+    lang: Lang,
+) -> Option<Target> {
+    ui.horizontal(|ui| {
+        ui.strong(lang.report(register.name()));
+        ui.separator();
+        ui.weak(lang.register_window(
+            register.from.as_deref().unwrap_or(""),
+            register.to.as_deref().unwrap_or(""),
+        ));
+    });
+    ui.add_space(4.0);
+
+    if register.is_empty() {
+        ui.label(lang.t(Key::MsgNoVouchers));
+        return None;
+    }
+
+    let mut wanted = None;
+    egui::Grid::new("report-stock-journal-register")
+        .num_columns(8)
+        .striped(true)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            for heading in [
+                Key::ColumnDate,
+                Key::ColumnVoucher,
+                Key::ColumnItem,
+                Key::ColumnQty,
+                Key::ColumnRate,
+                Key::ColumnValue,
+                Key::ColumnNarration,
+                Key::ColumnStatus,
+            ] {
+                ui.strong(lang.t(heading));
+            }
+            ui.end_row();
+
+            for line in &register.rows {
+                ui.monospace(line.date.as_str());
+                if ui.selectable_label(false, line.number.as_str()).clicked() {
+                    wanted = Some(Target::Day(line.date.clone()));
+                }
+                if ui.link(line.item.as_str()).clicked() {
+                    wanted = Some(Target::Item(line.item.clone()));
+                }
+                let quantity = format!("{} {}", items::quantity_text(line.quantity), line.unit);
+                ui.monospace(quantity.trim_end());
+                ui.monospace(money::format_amount(line.rate));
+                ui.monospace(money::format_amount(line.amount));
+                ui.weak(line.narration.as_str());
+                if line.cancelled {
+                    let dark = ui.visuals().dark_mode;
+                    ui.colored_label(crate::gui::bad_colour(dark), lang.t(Key::BadgeCancelled));
+                } else {
+                    ui.label("");
+                }
+                ui.end_row();
+            }
+
+            for (label, value) in [
+                (Key::RowTotalIn, register.total_in_value),
+                (Key::RowTotalOut, register.total_out_value),
+                (Key::RowNet, register.net_value()),
+            ] {
+                ui.strong(lang.t(label));
+                ui.label("");
+                ui.label("");
+                ui.label("");
+                ui.label("");
+                ui.strong(money::format_amount(value));
+                ui.label("");
+                ui.label("");
+                ui.end_row();
+            }
+        });
+
+    ui.add_space(2.0);
+    ui.weak(lang.register_line(register.journals, register.cancelled_count));
+    wanted
 }
 
 /// A register read party by party (m115): who bought, how many bills, and how much.
