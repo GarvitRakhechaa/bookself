@@ -351,6 +351,7 @@ pub(crate) fn screen_key(screen: Screen) -> Key {
         Screen::Settings => Key::NavSettings,
         Screen::Masters => Key::HeadingMasters,
         Screen::Items => Key::NavItems,
+        Screen::Count => Key::NavPhysicalCount,
         Screen::Recurring => Key::NavRecurring,
         Screen::Documents => Key::NavDocuments,
         Screen::Shop => Key::NavShop,

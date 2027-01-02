@@ -957,6 +957,13 @@ strings! {
     ColumnReorder => "Reorder",
     FieldReorderLevel => "Reorder level",
     HintReorderLevel => "e.g. 10",
+    NavPhysicalCount => "Physical count",
+    ColumnBookQty => "Book qty",
+    ColumnCounted => "Counted qty",
+    MsgCountBlank => "A blank box means that item was not counted, so it is skipped - not taken as zero.",
+    MsgCountMatches => "The count matches the books: nothing to post.",
+    ActionPostCount => "Post count",
+    MsgCountNoItems => "There are no items to count yet. Add items in the item master first.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1664,6 +1671,13 @@ hindi! {
     ColumnReorder => "रीऑर्डर",
     FieldReorderLevel => "रीऑर्डर स्तर",
     HintReorderLevel => "जैसे 10",
+    NavPhysicalCount => "माल गिनती",
+    ColumnBookQty => "बही मात्रा",
+    ColumnCounted => "गिनी मात्रा",
+    MsgCountBlank => "खाली बॉक्स का मतलब है कि वह माल गिना नहीं गया, इसलिए उसे छोड़ा जाएगा - शून्य नहीं माना जाएगा।",
+    MsgCountMatches => "गिनती बही से मिलती है: पोस्ट करने को कुछ नहीं है।",
+    ActionPostCount => "गिनती पोस्ट करें",
+    MsgCountNoItems => "अभी गिनने के लिए कोई माल नहीं है। पहले माल मास्टर में माल जोड़ें।",
 }
 
 // The Marathi table, in the same order as the English one.
@@ -2380,6 +2394,13 @@ marathi! {
     ColumnReorder => "रीऑर्डर",
     FieldReorderLevel => "रीऑर्डर पातळी",
     HintReorderLevel => "उदा. 10",
+    NavPhysicalCount => "माल मोजणी",
+    ColumnBookQty => "पुस्तक मात्रा",
+    ColumnCounted => "मोजणी मात्रा",
+    MsgCountBlank => "रिकामा बॉक्स म्हणजे तो माल मोजला नाही, म्हणून तो वगळला जाईल - शून्य मानले जाणार नाही.",
+    MsgCountMatches => "मोजणी पुस्तकांशी जुळते: पोस्ट करण्यासाठी काहीही नाही.",
+    ActionPostCount => "मोजणी पोस्ट करा",
+    MsgCountNoItems => "मोजण्यासाठी अजून कोणताही माल नाही. आधी माल मास्टरमध्ये माल जोडा.",
 }
 
 // The Gujarati table, in the same order as the English one.
@@ -3095,6 +3116,13 @@ gujarati! {
     ColumnReorder => "રીઓર્ડર",
     FieldReorderLevel => "રીઓર્ડર સ્તર",
     HintReorderLevel => "જેમ કે 10",
+    NavPhysicalCount => "માલ ગણતરી",
+    ColumnBookQty => "ચોપડે જથ્થો",
+    ColumnCounted => "ગણેલો જથ્થો",
+    MsgCountBlank => "ખાલી ખાનાનો અર્થ છે કે તે માલ ગણ્યો નથી, તેથી તે છોડી દેવામાં આવશે - શૂન્ય માનવામાં આવશે નહીં.",
+    MsgCountMatches => "ગણતરી ચોપડા સાથે મળે છે: પોસ્ટ કરવા માટે કંઈ નથી.",
+    ActionPostCount => "ગણતરી પોસ્ટ કરો",
+    MsgCountNoItems => "હજી ગણવા માટે કોઈ માલ નથી. પહેલાં માલ માસ્ટરમાં માલ ઉમેરો.",
 }
 
 // The Bengali table, in the same order as the English one.
@@ -3810,6 +3838,13 @@ bengali! {
     ColumnReorder => "রিঅর্ডার",
     FieldReorderLevel => "রিঅর্ডার স্তর",
     HintReorderLevel => "যেমন 10",
+    NavPhysicalCount => "মাল গণনা",
+    ColumnBookQty => "খাতার পরিমাণ",
+    ColumnCounted => "গোনা পরিমাণ",
+    MsgCountBlank => "খালি ঘর মানে সেই মাল গণনা করা হয়নি, তাই তা বাদ যাবে - শূন্য ধরা হবে না।",
+    MsgCountMatches => "গণনা খাতার সঙ্গে মেলে: পোস্ট করার কিছু নেই।",
+    ActionPostCount => "গণনা পোস্ট করুন",
+    MsgCountNoItems => "এখন গণনার জন্য কোনো মাল নেই। আগে মাল মাস্টারে মাল যোগ করুন।",
 }
 
 // The Tamil table, in the same order as the English one.
@@ -4514,6 +4549,13 @@ MsgStockJournalNote => "இருப்பு நாட்குறிப்ப�
     ColumnReorder => "மறுஆர்டர்",
     FieldReorderLevel => "மறுஆர்டர் அளவு",
     HintReorderLevel => "எ.கா. 10",
+    NavPhysicalCount => "சரக்கு எண்ணிக்கை",
+    ColumnBookQty => "புத்தக அளவு",
+    ColumnCounted => "எண்ணிய அளவு",
+    MsgCountBlank => "வெற்று பெட்டி என்றால் அந்த சரக்கு எண்ணப்படவில்லை, எனவே அது தவிர்க்கப்படும் - பூஜ்ஜியமாக எடுத்துக்கொள்ளப்படாது.",
+    MsgCountMatches => "எண்ணிக்கை புத்தகங்களுடன் பொருந்துகிறது: பதிவு செய்ய எதுவுமில்லை.",
+    ActionPostCount => "எண்ணிக்கையைப் பதிவு செய்க",
+    MsgCountNoItems => "எண்ணுவதற்கு இன்னும் சரக்கு எதுவும் இல்லை. முதலில் சரக்கு மாஸ்டரில் சரக்கு சேர்க்கவும்.",
 }
 
 // The Telugu table, in the same order as the English one.
@@ -5218,6 +5260,13 @@ MsgStockJournalNote => "సరుకు జర్నల్ సరుకును
     ColumnReorder => "రీఆర్డర్",
     FieldReorderLevel => "రీఆర్డర్ స్థాయి",
     HintReorderLevel => "ఉదా. 10",
+    NavPhysicalCount => "సరుకు లెక్క",
+    ColumnBookQty => "పుస్తక పరిమాణం",
+    ColumnCounted => "లెక్కించిన పరిమాణం",
+    MsgCountBlank => "ఖాళీ పెట్టె అంటే ఆ సరుకు లెక్కించలేదు, కాబట్టి అది వదిలేయబడుతుంది - సున్నాగా తీసుకోబడదు.",
+    MsgCountMatches => "లెక్క పుస్తకాలతో సరిపోతుంది: పోస్ట్ చేయడానికి ఏమీ లేదు.",
+    ActionPostCount => "లెక్కను పోస్ట్ చేయండి",
+    MsgCountNoItems => "లెక్కించడానికి ఇంకా సరుకు ఏదీ లేదు. ముందు సరుకు మాస్టర్‌లో సరుకు చేర్చండి.",
 }
 
 // The Malayalam table, in the same order as the English one.
@@ -5921,6 +5970,13 @@ MsgStockJournalNote => "സ്റ്റോക്ക് ജേർണൽ ചരക
     ColumnReorder => "റീഓർഡർ",
     FieldReorderLevel => "റീഓർഡർ നില",
     HintReorderLevel => "ഉദാ. 10",
+    NavPhysicalCount => "ചരക്ക് എണ്ണൽ",
+    ColumnBookQty => "പുസ്തക അളവ്",
+    ColumnCounted => "എണ്ണിയ അളവ്",
+    MsgCountBlank => "ശൂന്യമായ ബോക്സ് എന്നാൽ ആ ചരക്ക് എണ്ണിയിട്ടില്ല, അതിനാൽ അത് ഒഴിവാക്കും - പൂജ്യമായി എടുക്കില്ല.",
+    MsgCountMatches => "എണ്ണൽ പുസ്തകങ്ങളുമായി പൊരുത്തപ്പെടുന്നു: പോസ്റ്റ് ചെയ്യാൻ ഒന്നുമില്ല.",
+    ActionPostCount => "എണ്ണൽ പോസ്റ്റ് ചെയ്യുക",
+    MsgCountNoItems => "എണ്ണാൻ ഇതുവരെ ചരക്കൊന്നുമില്ല. ആദ്യം ചരക്ക് മാസ്റ്ററിൽ ചരക്ക് ചേർക്കുക.",
 }
 
 kannada! {
@@ -6620,6 +6676,13 @@ kannada! {
     ColumnReorder => "ಮರುಆರ್ಡರ್",
     FieldReorderLevel => "ಮರುಆರ್ಡರ್ ಮಟ್ಟ",
     HintReorderLevel => "ಉದಾ. 10",
+    NavPhysicalCount => "ಸರಕು ಎಣಿಕೆ",
+    ColumnBookQty => "ಪುಸ್ತಕದ ಪ್ರಮಾಣ",
+    ColumnCounted => "ಎಣಿಸಿದ ಪ್ರಮಾಣ",
+    MsgCountBlank => "ಖಾಲಿ ಪೆಟ್ಟಿಗೆ ಎಂದರೆ ಆ ಸರಕನ್ನು ಎಣಿಸಿಲ್ಲ, ಆದ್ದರಿಂದ ಅದನ್ನು ಬಿಡಲಾಗುತ್ತದೆ - ಶೂನ್ಯವೆಂದು ತೆಗೆದುಕೊಳ್ಳುವುದಿಲ್ಲ.",
+    MsgCountMatches => "ಎಣಿಕೆ ಪುಸ್ತಕಗಳೊಂದಿಗೆ ಹೊಂದುತ್ತದೆ: ಪೋಸ್ಟ್ ಮಾಡಲು ಏನೂ ಇಲ್ಲ.",
+    ActionPostCount => "ಎಣಿಕೆಯನ್ನು ಪೋಸ್ಟ್ ಮಾಡಿ",
+    MsgCountNoItems => "ಎಣಿಸಲು ಇನ್ನೂ ಸರಕು ಏನೂ ಇಲ್ಲ. ಮೊದಲು ಸರಕು ಮಾಸ್ಟರ್‌ನಲ್ಲಿ ಸರಕು ಸೇರಿಸಿ.",
 }
 
 impl Lang {

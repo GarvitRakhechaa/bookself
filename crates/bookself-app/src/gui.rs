@@ -9,6 +9,7 @@ use crate::bank::Bank;
 use crate::books;
 use crate::clarifyview::ClarifyView;
 use crate::coaview::ChartView;
+use crate::count::Count;
 use crate::diagnostics;
 use crate::documents::{DocRequest, Documents};
 use crate::drill::Target;
@@ -134,6 +135,9 @@ pub(crate) enum Screen {
     Recurring,
     /// The orders and the delivery challans: goods on a paper, no money in the books.
     Documents,
+    /// The physical count: the shelf as counted against the shelf as booked, posted as
+    /// one stock journal of the differences.
+    Count,
     /// The shop's own details, the ones that print on a bill.
     Shop,
 }
@@ -141,7 +145,7 @@ pub(crate) enum Screen {
 impl Screen {
     /// Every screen, in the order the bar draws them -- the voucher form beside the list it
     /// feeds -- which is the order the "go to" list shows and the order `Ctrl+1` .. counts in.
-    pub(crate) const ALL: [Screen; 19] = [
+    pub(crate) const ALL: [Screen; 20] = [
         Screen::Dashboard,
         Screen::Books,
         Screen::Chart,
@@ -161,6 +165,7 @@ impl Screen {
         Screen::Exceptions,
         Screen::EditLog,
         Screen::Settings,
+        Screen::Count,
     ];
 }
 
@@ -228,6 +233,7 @@ pub struct Books {
     items: Items,
     recurring: Recurring,
     documents: Documents,
+    count: Count,
     shop: Shop,
     new_ledger: String,
     status: String,
@@ -317,6 +323,7 @@ impl Books {
             items: Items::new(),
             recurring: Recurring::new(),
             documents: Documents::new(),
+            count: Count::new(),
             shop: Shop::new(),
             new_ledger: String::new(),
             status: lang.t(Key::StatusReady).to_string(),
@@ -407,6 +414,7 @@ impl Books {
         self.exception_view.invalidate();
         self.items.invalidate();
         self.documents.invalidate();
+        self.count.invalidate();
         self.shop.invalidate();
         match ledger::list(conn, company.id, None) {
             Ok(list) => self.ledgers = list,
@@ -765,6 +773,7 @@ impl Books {
             Screen::Items => self.items.invalidate(),
             Screen::Recurring => self.recurring.invalidate(),
             Screen::Documents => self.documents.invalidate(),
+            Screen::Count => self.count.invalidate(),
             Screen::Shop => self.shop.invalidate(),
             Screen::Exchange => self.exchange.invalidate(),
             Screen::Clarify => self.clarify.invalidate(),
@@ -2036,6 +2045,15 @@ impl eframe::App for Books {
                     }
                     if carry_bill {
                         self.screen = Screen::Entry;
+                    }
+                }
+                Screen::Count => {
+                    let changed = match (self.current.clone(), self.conn.as_ref()) {
+                        (Some(company), Some(conn)) => self.count.ui(ui, conn, &company, self.lang),
+                        _ => false,
+                    };
+                    if changed {
+                        self.reload();
                     }
                 }
                 Screen::Shop => {

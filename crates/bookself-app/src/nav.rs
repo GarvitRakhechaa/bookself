@@ -139,6 +139,7 @@ pub(crate) const BAR: [Group; 8] = [
             Item::Screen(Screen::Masters),
             Item::Screen(Screen::Chart),
             Item::Screen(Screen::Items),
+            Item::Screen(Screen::Count),
             Item::Screen(Screen::Recurring),
             Item::Screen(Screen::Documents),
             Item::Screen(Screen::Shop),

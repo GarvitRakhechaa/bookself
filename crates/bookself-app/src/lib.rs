@@ -136,6 +136,11 @@ pub mod masters;
 #[cfg(feature = "gui")]
 pub mod items;
 
+/// The physical count: what the shelf actually holds against what the books say, posted
+/// as one stock journal of the differences. Behind the same `gui` gate as every screen.
+#[cfg(feature = "gui")]
+pub mod count;
+
 /// The recurring vouchers screen: the templates that come round again, and the one button
 /// that posts what has come due. Nothing here posts by itself.
 #[cfg(feature = "gui")]
