@@ -2,6 +2,8 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 
+<p align="center"><img src="assets/bookself-icon.png" width="132" alt="Bookself logo"></p>
+
 # Bookself 🧾
 
 **Open source, offline-first accounting for Indian businesses — a desktop app, not a cloud service.**

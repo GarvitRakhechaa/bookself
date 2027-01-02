@@ -51,6 +51,10 @@ const DEFAULT_HEIGHT: f32 = 720.0;
 const MIN_WIDTH: f32 = 760.0;
 const MIN_HEIGHT: f32 = 520.0;
 
+/// Logo A (the navy tile) as raw 256x256 RGBA for the window icon, shipped beside
+/// the code so no image decoder joins the app just to draw its title bar.
+const WINDOW_ICON_RGBA: &[u8] = include_bytes!("../../../assets/window-icon.rgba");
+
 /// Open the window. Called by the `bookself` binary.
 pub fn run() -> Result<(), eframe::Error> {
     // First thing: an update that has just happened left its old program beside the new one,
@@ -58,10 +62,16 @@ pub fn run() -> Result<(), eframe::Error> {
     update::clean_up();
     // Before the window: a crash while the window is opening deserves a note too.
     diagnostics::install_hook();
+    let window_icon = egui::IconData {
+        rgba: WINDOW_ICON_RGBA.to_vec(),
+        width: 256,
+        height: 256,
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([DEFAULT_WIDTH, DEFAULT_HEIGHT])
-            .with_min_inner_size([MIN_WIDTH, MIN_HEIGHT]),
+            .with_min_inner_size([MIN_WIDTH, MIN_HEIGHT])
+            .with_icon(window_icon),
         // Centred on the primary monitor, in the middle of the screen: a window that opens
         // at the seam between two monitors is a window half on each, which is what a shop
         // with two screens used to get.
