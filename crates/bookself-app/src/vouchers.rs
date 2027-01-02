@@ -12,10 +12,10 @@ use bookself_core::bill::Bill;
 use bookself_core::bill_details::{self, BillDetails};
 use bookself_core::bill_html::{Copy, Sheet};
 use bookself_core::db;
-use bookself_core::models::{Company, VoucherSummary, VoucherType};
+use bookself_core::models::{Company, Side, VoucherSummary, VoucherType};
 use bookself_core::users::{Need, Role};
 use bookself_core::voucher::{self, VoucherFilter};
-use bookself_core::{appdirs, einvoice, money, stock};
+use bookself_core::{appdirs, chart, einvoice, ledger, money, stock};
 use eframe::egui;
 use rusqlite::Connection;
 
@@ -72,6 +72,8 @@ pub struct Vouchers {
     vehicle: String,
     eway: String,
     credit_days: String,
+    /// The day written on the cheque leaf, when the shop dates one ahead of its voucher.
+    cheque_date: String,
     /// Which of the three copies the next print is.
     copy: Copy,
     /// A4 or A5: the paper this shop prints its bills on.
@@ -105,6 +107,7 @@ impl Vouchers {
             vehicle: String::new(),
             eway: String::new(),
             credit_days: String::new(),
+            cheque_date: String::new(),
             copy: Copy::Original,
             paper: Sheet::default(),
             paper_loaded: false,
@@ -392,6 +395,27 @@ impl Vouchers {
                     {
                         self.print_stock_journal(conn, company, chosen.id, lang);
                     }
+                    if matches!(chosen.kind, VoucherType::Payment | VoucherType::Receipt) {
+                        ui.label(lang.t(Key::FieldChequeDate));
+                        calendar::date_field(
+                            ui,
+                            "cheque-date",
+                            lang,
+                            &mut self.cheque_date,
+                            "",
+                            110.0,
+                        );
+                    }
+                    if chosen.kind == VoucherType::Payment
+                        && ui.button(lang.t(Key::ActionPrintCheque)).clicked()
+                    {
+                        self.print_cheque(conn, company, chosen.id, lang, false);
+                    }
+                    if chosen.kind == VoucherType::Receipt
+                        && ui.button(lang.t(Key::ActionPrintDepositSlip)).clicked()
+                    {
+                        self.print_cheque(conn, company, chosen.id, lang, true);
+                    }
                 });
                 if clicked {
                     // Voiding a voucher that is already in the books takes something away, so
@@ -453,6 +477,71 @@ impl Vouchers {
             }
         };
         match print::write_stock_journal(&paper, lang) {
+            Ok(path) => {
+                let mut line = format!("{} {}", lang.t(Key::MsgPaperWritten), path.display());
+                if let Err(error) = print::open_in_browser(&path) {
+                    line.push_str(&format!(" -- {error}"));
+                }
+                self.outcome = Some(line);
+            }
+            Err(error) => {
+                self.outcome = Some(format!("{} {error}", lang.t(Key::MsgBillRefused)));
+            }
+        }
+    }
+
+    /// Write the cheque leaf or the deposit slip for a money voucher, and hand it to the
+    /// shop's browser.
+    ///
+    /// A payment prints its cheque, a receipt its deposit slip: the paper is built from
+    /// the voucher itself, so the amount and the party cannot disagree with the books. The
+    /// bank leg is found by the ledger's own `is_bank` mark (or the Bank Accounts group),
+    /// and a voucher that moved no bank money -- a cash payment -- is refused in plain
+    /// words rather than printed with a guessed account.
+    fn print_cheque(
+        &mut self,
+        conn: &Connection,
+        company: &Company,
+        id: i64,
+        lang: Lang,
+        deposit: bool,
+    ) {
+        let voucher = match voucher::get(conn, id) {
+            Ok(voucher) => voucher,
+            Err(error) => {
+                self.outcome = Some(format!("{} {error}", lang.t(Key::MsgBillRefused)));
+                return;
+            }
+        };
+        if voucher.is_cancelled() {
+            self.outcome = Some(format!(
+                "{} {}: {}",
+                lang.t(Key::MsgBillRefused),
+                voucher.number,
+                lang.t(Key::BadgeCancelled)
+            ));
+            return;
+        }
+        let bank_side = if deposit { Side::Debit } else { Side::Credit };
+        let mut account_name: Option<String> = None;
+        for entry in voucher.entries.iter().filter(|e| e.side == bank_side) {
+            if let Ok(found) = ledger::get_by_id(conn, entry.ledger_id) {
+                if found.is_bank || found.group_name == chart::GROUP_BANK {
+                    account_name = Some(found.name);
+                    break;
+                }
+            }
+        }
+        let Some(account_name) = account_name else {
+            self.outcome = Some(format!(
+                "{} this voucher moved no bank money",
+                lang.t(Key::MsgBillRefused)
+            ));
+            return;
+        };
+        let paper =
+            print::cheque_paper(&voucher, company, &account_name, deposit, &self.cheque_date);
+        match print::write_cheque(&paper, lang) {
             Ok(path) => {
                 let mut line = format!("{} {}", lang.t(Key::MsgPaperWritten), path.display());
                 if let Err(error) = print::open_in_browser(&path) {

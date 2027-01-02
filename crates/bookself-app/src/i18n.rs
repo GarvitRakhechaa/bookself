@@ -977,6 +977,13 @@ strings! {
     ActionPrintPriceList => "Print rate list",
     MsgSuggestedBasis => "Suggested is the last sale rate, or the cost marked up by the percentage above. A dash means the books hold no rate for that item yet.",
     ActionPrintStockJournal => "Print stock journal",
+    ActionPrintCheque => "Print cheque",
+    ActionPrintDepositSlip => "Print deposit slip",
+    FieldChequeDate => "Cheque date",
+    FieldPay => "Pay",
+    FieldOrBearer => "Or Bearer",
+    FieldAccountNumber => "Account number",
+    MsgChequeNote => "Printed the way the paper goes through the printer: a cheque leaf for a payment, a deposit slip for a receipt. The account on the sheet is the one this voucher moved money through.",
 }
 
 // The Hindi table, in the same order as the English one.
@@ -1704,6 +1711,13 @@ hindi! {
     ActionPrintPriceList => "भाव सूची छापें",
     MsgSuggestedBasis => "सुझाया दाम आखिरी बिक्री भाव है, या ऊपर दिए प्रतिशत से बढ़ा हुआ लागत भाव। डैश का मतलब है कि बही में उस माल का अभी कोई भाव नहीं है।",
     ActionPrintStockJournal => "स्टॉक जर्नल छापें",
+    ActionPrintCheque => "चेक छापें",
+    ActionPrintDepositSlip => "जमा पर्ची छापें",
+    FieldChequeDate => "चेक की तारीख",
+    FieldPay => "अदा करें",
+    FieldOrBearer => "या धारक को",
+    FieldAccountNumber => "खाता संख्या",
+    MsgChequeNote => "वैसे ही छपा है जैसा कागज़ प्रिंटर में जाता है: भुगतान के लिए चेक पत्ता, प्राप्ति के लिए जमा पर्ची। शीट पर खाता वही है जिससे यह वाउचर गुज़रा।",
 }
 
 // The Marathi table, in the same order as the English one.
@@ -2440,6 +2454,13 @@ marathi! {
     ActionPrintPriceList => "भाव सूची छापा",
     MsgSuggestedBasis => "सुचवलेली किंमत म्हणजे शेवटची विक्री किंमत, किंवा वरील टक्केवारीने वाढवलेली किंमत. डॅश म्हणजे पुस्तकांत त्या मालाची किंमत अजून नाही.",
     ActionPrintStockJournal => "माल जर्नल छापा",
+    ActionPrintCheque => "चेक छापा",
+    ActionPrintDepositSlip => "जमा पावती छापा",
+    FieldChequeDate => "चेकची तारीख",
+    FieldPay => "द्या",
+    FieldOrBearer => "किंवा धारकाला",
+    FieldAccountNumber => "खाते क्रमांक",
+    MsgChequeNote => "कागद प्रिंटरमध्ये जातो तसाच छापले आहे: पेमेंटसाठी चेक पान, रिसीटसाठी जमा पावती. शीटवरचे खाते म्हणजे हे व्हाउचर ज्या खात्यातून गेले ते.",
 }
 
 // The Gujarati table, in the same order as the English one.
@@ -3175,6 +3196,13 @@ gujarati! {
     ActionPrintPriceList => "ભાવ યાદી છાપો",
     MsgSuggestedBasis => "સૂચવેલો ભાવ એટલે છેલ્લો વેચાણ ભાવ, અથવા ઉપરના ટકાથી વધારેલો પડતર ભાવ. ડેશ એટલે ચોપડામાં તે માલનો ભાવ હજી નથી.",
     ActionPrintStockJournal => "માલ જર્નલ છાપો",
+    ActionPrintCheque => "ચેક છાપો",
+    ActionPrintDepositSlip => "જમા પરચી છાપો",
+    FieldChequeDate => "ચેકની તારીખ",
+    FieldPay => "આપો",
+    FieldOrBearer => "અથવા ધારકને",
+    FieldAccountNumber => "ખાતા નંબર",
+    MsgChequeNote => "પ્રિન્ટરમાં કાગળ જાય છે તેમ છપાયેલું છે: ચુકવણી માટે ચેક પાનું, રસીદ માટે જમા પરચી. શીટ પરનું ખાતું એ જ છે જેમાંથી આ વાઉચર પસાર થયું.",
 }
 
 // The Bengali table, in the same order as the English one.
@@ -3910,6 +3938,13 @@ bengali! {
     ActionPrintPriceList => "দামের তালিকা ছাপুন",
     MsgSuggestedBasis => "প্রস্তাবিত দাম হলো শেষ বিক্রির দাম, অথবা উপরের শতাংশে বাড়ানো কেনা দাম। ড্যাশ মানে খাতায় ওই মালের দাম এখনো নেই।",
     ActionPrintStockJournal => "মাল জার্নাল ছাপুন",
+    ActionPrintCheque => "চেক ছাপুন",
+    ActionPrintDepositSlip => "জমা রসিদ ছাপুন",
+    FieldChequeDate => "চেকের তারিখ",
+    FieldPay => "দিন",
+    FieldOrBearer => "অথবা বাহককে",
+    FieldAccountNumber => "হিসাব নম্বর",
+    MsgChequeNote => "প্রিন্টারে কাগজ যেভাবে যায় সেভাবেই ছাপা: পরিশোধের জন্য চেক পাতা, রসিদের জন্য জমা রসিদ। শিটের হিসাবটি সেই যেখান দিয়ে এই ভাউচারটি গেছে।",
 }
 
 // The Tamil table, in the same order as the English one.
@@ -4634,6 +4669,13 @@ MsgStockJournalNote => "இருப்பு நாட்குறிப்ப�
     ActionPrintPriceList => "விலை பட்டியலை அச்சிடு",
     MsgSuggestedBasis => "பரிந்துரைக்கப்பட்ட விலை என்பது கடைசி விற்பனை விலை அல்லது மேலே உள்ள சதவீதத்தால் உயர்த்தப்பட்ட அடக்க விலை. கோடு என்றால் புத்தகங்களில் அந்த சரக்குக்கு விலை இன்னும் இல்லை.",
     ActionPrintStockJournal => "இருப்பு நாட்குறிப்பை அச்சிடு",
+    ActionPrintCheque => "காசோலையை அச்சிடு",
+    ActionPrintDepositSlip => "வைப்பு சீட்டை அச்சிடு",
+    FieldChequeDate => "காசோலை தேதி",
+    FieldPay => "செலுத்துங்கள்",
+    FieldOrBearer => "அல்லது கொண்டுவருவோருக்கு",
+    FieldAccountNumber => "கணக்கு எண்",
+    MsgChequeNote => "காகிதம் அச்சுப்பொறியில் செல்வது போலவே அச்சிடப்பட்டுள்ளது: கட்டணத்திற்கு காசோலைத் தாள், ரசீதிற்கு வைப்பு சீட்டு. தாளில் உள்ள கணக்கு இந்த வவுச்சர் கடந்த கணக்கே.",
 }
 
 // The Telugu table, in the same order as the English one.
@@ -5358,6 +5400,13 @@ MsgStockJournalNote => "సరుకు జర్నల్ సరుకును
     ActionPrintPriceList => "ధర జాబితా ముద్రించండి",
     MsgSuggestedBasis => "సూచించిన ధర అంటే చివరి అమ్మకపు ధర, లేదా పైన ఇచ్చిన శాతంతో పెంచిన అసలు ధర. డాష్ అంటే పుస్తకాలలో ఆ సరుకుకు ధర ఇంకా లేదు.",
     ActionPrintStockJournal => "సరుకు జర్నల్ ముద్రించండి",
+    ActionPrintCheque => "చెక్కు ముద్రించు",
+    ActionPrintDepositSlip => "డిపాజిట్ స్లిప్ ముద్రించు",
+    FieldChequeDate => "చెక్కు తేదీ",
+    FieldPay => "చెల్లించండి",
+    FieldOrBearer => "లేదా ధారకునికి",
+    FieldAccountNumber => "ఖాతా నంబర్",
+    MsgChequeNote => "ప్రింటర్‌లో కాగితం వెళ్లే విధంగానే ముద్రించబడింది: చెల్లింపుకు చెక్కు పుట, రసీదుకు డిపాజిట్ స్లిప్. షీట్‌పై ఖాతా అంటే ఈ వోచర్ వెళ్లిన ఖాతాయే.",
 }
 
 // The Malayalam table, in the same order as the English one.
@@ -6081,6 +6130,13 @@ MsgStockJournalNote => "സ്റ്റോക്ക് ജേർണൽ ചരക
     ActionPrintPriceList => "വില പട്ടിക അച്ചടിക്കുക",
     MsgSuggestedBasis => "നിർദ്ദേശിച്ച വില എന്നാൽ അവസാന വിൽപ്പന വില, അല്ലെങ്കിൽ മുകളിലുള്ള ശതമാനം കൊണ്ട് ഉയർത്തിയ വാങ്ങൽ വില. ഡാഷ് എന്നാൽ പുസ്തകങ്ങളിൽ ആ ചരക്കിന് വില ഇതുവരെ ഇല്ല.",
     ActionPrintStockJournal => "സ്റ്റോക്ക് ജേർണൽ അച്ചടിക്കുക",
+    ActionPrintCheque => "ചെക്ക് അടിക്കുക",
+    ActionPrintDepositSlip => "ഡെപ്പോസിറ്റ് സ്ലിപ്പ് അടിക്കുക",
+    FieldChequeDate => "ചെക്കിന്റെ തീയതി",
+    FieldPay => "അടയ്ക്കുക",
+    FieldOrBearer => "അല്ലെങ്കിൽ വഹിക്കുന്നയാൾക്ക്",
+    FieldAccountNumber => "അക്കൗണ്ട് നമ്പർ",
+    MsgChequeNote => "പ്രിന്ററിൽ കടലാസ് പോകുന്നതുപോലെ അച്ചടിച്ചു: പേയ്‌മെന്റിന് ചെക്ക് ഇല, രസീതിന് ഡെപ്പോസിറ്റ് സ്ലിപ്പ്. ഷീറ്റിലെ അക്കൗണ്ട് ഈ വൗച്ചർ കടന്നുപോയ അക്കൗണ്ട് തന്നെയാണ്.",
 }
 
 kannada! {
@@ -6800,6 +6856,13 @@ kannada! {
     ActionPrintPriceList => "ಬೆಲೆ ಪಟ್ಟಿಯನ್ನು ಮುದ್ರಿಸಿ",
     MsgSuggestedBasis => "ಸೂಚಿಸಿದ ಬೆಲೆ ಎಂದರೆ ಕೊನೆಯ ಮಾರಾಟದ ಬೆಲೆ, ಅಥವಾ ಮೇಲಿನ ಶೇಕಡಾದಿಂದ ಏರಿಸಿದ ಕೊಳ್ಳುವ ಬೆಲೆ. ಡ್ಯಾಶ್ ಎಂದರೆ ಪುಸ್ತಕಗಳಲ್ಲಿ ಆ ಸರಕಿಗೆ ಬೆಲೆ ಇನ್ನೂ ಇಲ್ಲ.",
     ActionPrintStockJournal => "ದಾಸ್ತಾನು ಜರ್ನಲ್ ಮುದ್ರಿಸಿ",
+    ActionPrintCheque => "ಚೆಕ್ ಮುದ್ರಿಸಿ",
+    ActionPrintDepositSlip => "ಠೇವಣಿ ಸ್ಲಿಪ್ ಮುದ್ರಿಸಿ",
+    FieldChequeDate => "ಚೆಕ್ ದಿನಾಂಕ",
+    FieldPay => "ಪಾವತಿಸಿ",
+    FieldOrBearer => "ಅಥವಾ ಧಾರಕನಿಗೆ",
+    FieldAccountNumber => "ಖಾತೆ ಸಂಖ್ಯೆ",
+    MsgChequeNote => "ಪ್ರಿಂಟರ್‌ನಲ್ಲಿ ಕಾಗದ ಹೋಗುವಂತೆಯೇ ಮುದ್ರಿಸಲಾಗಿದೆ: ಪಾವತಿಗೆ ಚೆಕ್ ಎಲೆ, ರಸೀದಿಗೆ ಠೇವಣಿ ಸ್ಲಿಪ್. ಹಾಳೆಯ ಮೇಲಿನ ಖಾತೆ ಎಂದರೆ ಈ ವೋಚರ್ ಹಾದುಹೋದ ಖಾತೆಯೇ.",
 }
 
 impl Lang {

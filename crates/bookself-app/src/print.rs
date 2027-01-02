@@ -15,6 +15,7 @@ use bookself_core::bill::Bill;
 use bookself_core::bill_html::{self, Copy, Labels, Sheet};
 use bookself_core::document_html::{self, DocLabels, DocumentPaper};
 use bookself_core::items;
+use bookself_core::models::{Company, Side, Voucher};
 use bookself_core::money;
 use bookself_core::stock::StockJournalPaper;
 use std::path::{Path, PathBuf};
@@ -282,6 +283,244 @@ fn stock_journal_html(paper: &StockJournalPaper, lang: Lang) -> String {
     html.push_str(&format!(
         "<p>{}</p>",
         escape_html(lang.t(Key::MsgStockJournalNote))
+    ));
+    html.push_str("</body></html>\n");
+    html
+}
+
+/// What a cheque sheet holds: the leaf for money going out, or the slip for money coming in.
+///
+/// The paper is built from a voucher that already stands in the books: the amount is the
+/// voucher's total, the party is its largest leg on the far side, and the account is the
+/// bank leg on this side. Nothing here is typed twice -- a cheque that disagrees with its
+/// voucher is a cheque nobody should sign.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChequePaper {
+    pub number: String,
+    pub date: String,
+    /// The day printed on the leaf: the voucher's date unless the shop said otherwise (a
+    /// cheque is often written today and dated for a later day).
+    pub on_date: String,
+    pub shop_name: String,
+    pub gstin: Option<String>,
+    /// Who the money is for: the far leg's ledger, the largest one if a voucher splits.
+    pub party: String,
+    /// Paise, the voucher's total.
+    pub amount: i64,
+    /// The bank account this voucher moved money through, by its ledger name.
+    pub account_name: String,
+    /// The shop's bank block as it stands on the company: what the slip quotes.
+    pub bank_name: Option<String>,
+    pub account_number: Option<String>,
+    pub ifsc: Option<String>,
+    pub narration: String,
+    /// True for a deposit slip (a receipt), false for a cheque leaf (a payment).
+    pub deposit: bool,
+}
+
+/// Build the paper from a money voucher and the name of its bank leg's ledger.
+///
+/// The bank leg stands on the credit side for money going out (a payment) and on the debit
+/// side for money coming in (a receipt); the party is then the largest leg on the other
+/// side, so a payment that splits its debit -- a supplier and a small charge -- still names
+/// the supplier on the cheque.
+pub fn cheque_paper(
+    voucher: &Voucher,
+    company: &Company,
+    account_name: &str,
+    deposit: bool,
+    on_date: &str,
+) -> ChequePaper {
+    let bank_side = if deposit { Side::Debit } else { Side::Credit };
+    let party = voucher
+        .entries
+        .iter()
+        .filter(|entry| entry.side != bank_side)
+        .max_by_key(|entry| entry.amount)
+        .map(|entry| entry.ledger_name.clone())
+        .unwrap_or_default();
+    let clean_date = on_date.trim();
+    ChequePaper {
+        number: voucher.number.clone(),
+        date: voucher.date.clone(),
+        on_date: if clean_date.is_empty() {
+            voucher.date.clone()
+        } else {
+            clean_date.to_string()
+        },
+        shop_name: company.name.clone(),
+        gstin: company.gstin.clone(),
+        party,
+        amount: voucher.total(),
+        account_name: account_name.to_string(),
+        bank_name: company.bank_name.clone(),
+        account_number: company.bank_account.clone(),
+        ifsc: company.bank_ifsc.clone(),
+        narration: voucher.narration.clone(),
+        deposit,
+    }
+}
+
+/// Where a cheque leaf or a deposit slip is written: its own folder, beside the bills.
+pub fn cheques_dir() -> PathBuf {
+    appdirs::exports_dir().join("cheques")
+}
+
+/// Write the cheque sheet and return the file it landed in.
+pub fn write_cheque(paper: &ChequePaper, lang: Lang) -> std::io::Result<PathBuf> {
+    write_cheque_to(&cheques_dir(), paper, lang)
+}
+
+/// The same sheet, into a folder the caller names.
+pub fn write_cheque_to(dir: &Path, paper: &ChequePaper, lang: Lang) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(cheque_file_name(paper));
+    std::fs::write(&path, cheque_html(paper, lang))?;
+    Ok(path)
+}
+
+/// `PAY-0003-2026-09-03.html`: the number the voucher is known by, and its day.
+fn cheque_file_name(paper: &ChequePaper) -> String {
+    format!("{}-{}.html", slug(&paper.number), paper.date)
+}
+
+/// A stored date (`2026-09-03`) as a cheque writes it (`03/09/2026`).
+///
+/// Anything that is not three dash-separated parts is handed back as it stands: the date
+/// boxes in this window only ever produce the stored shape, and a shop that typed something
+/// else should see its own typing on the paper, not a guess.
+fn cheque_date(iso: &str) -> String {
+    let parts: Vec<&str> = iso.trim().split('-').collect();
+    if parts.len() == 3 && parts.iter().all(|part| !part.is_empty()) {
+        format!("{}/{}/{}", parts[2], parts[1], parts[0])
+    } else {
+        iso.trim().to_string()
+    }
+}
+
+/// The cheque leaf or the deposit slip as one sheet, laid out like the paper it goes on.
+///
+/// A payment prints its leaf: the date at the right, the party and the amount in words
+/// underlined, the figure below them, and the signature line at the foot -- because most
+/// shops print it with the bank's own leaf in the printer behind the sheet. A receipt
+/// prints its slip instead: the bank, the depositor, the account and the amount in words,
+/// for the counter. One of the two belongs to any one voucher, so only that one is drawn.
+fn cheque_html(paper: &ChequePaper, lang: Lang) -> String {
+    let mut html = String::new();
+    html.push_str("<!doctype html>\n<html><head><meta charset=\"utf-8\">");
+    html.push_str(&format!(
+        "<title>{} {}</title>",
+        escape_html(lang.t(if paper.deposit {
+            Key::ActionPrintDepositSlip
+        } else {
+            Key::ActionPrintCheque
+        })),
+        escape_html(&paper.number)
+    ));
+    html.push_str(
+        "<style>body{font-family:sans-serif;margin:24px}.leaf{border:2px solid #333;padding:22px 26px;max-width:720px}table{border-collapse:collapse;width:100%;max-width:640px}th,td{border:1px solid #999;padding:6px 10px;text-align:left}.sig{text-align:right;margin-top:44px}.note{color:#555;font-size:0.85em;max-width:640px}</style>",
+    );
+    html.push_str("</head><body>");
+    if paper.deposit {
+        html.push_str(&format!("<h1>{}</h1>", escape_html(&paper.shop_name)));
+        if let Some(bank) = paper
+            .bank_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|bank| !bank.is_empty())
+        {
+            html.push_str(&format!("<h2>{}</h2>", escape_html(bank)));
+        }
+        html.push_str("<table><tbody>");
+        let mut rows: Vec<(&str, String)> = Vec::new();
+        rows.push((lang.t(Key::ColumnDate), cheque_date(&paper.on_date)));
+        rows.push((lang.t(Key::FieldParty), paper.party.clone()));
+        match paper
+            .account_number
+            .as_deref()
+            .map(str::trim)
+            .filter(|number| !number.is_empty())
+        {
+            Some(number) => {
+                rows.push((lang.t(Key::FieldAccountNumber), number.to_string()));
+            }
+            None => {
+                rows.push((lang.t(Key::FieldAccountNumber), paper.account_name.clone()));
+            }
+        }
+        rows.push((
+            lang.t(Key::ColumnAmount),
+            money::format_amount(paper.amount),
+        ));
+        rows.push((lang.t(Key::RowInWords), money::words(paper.amount)));
+        if let Some(ifsc) = paper
+            .ifsc
+            .as_deref()
+            .map(str::trim)
+            .filter(|ifsc| !ifsc.is_empty())
+        {
+            rows.push((lang.t(Key::BillIfsc), ifsc.to_string()));
+        }
+        let narration = paper.narration.trim();
+        if !narration.is_empty() {
+            rows.push((lang.t(Key::FieldNarration), narration.to_string()));
+        }
+        for (label, value) in &rows {
+            html.push_str(&format!(
+                "<tr><th>{}</th><td>{}</td></tr>",
+                escape_html(label),
+                escape_html(value)
+            ));
+        }
+        html.push_str("</tbody></table>");
+    } else {
+        html.push_str("<div class=\"leaf\">");
+        html.push_str(&format!(
+            "<p style=\"text-align:right\">{}</p>",
+            escape_html(&cheque_date(&paper.on_date))
+        ));
+        html.push_str(&format!(
+            "<p>{} <b><u>{}</u></b> <span>{}</span></p>",
+            escape_html(lang.t(Key::FieldPay)),
+            escape_html(&paper.party),
+            escape_html(lang.t(Key::FieldOrBearer))
+        ));
+        html.push_str(&format!(
+            "<p><u>{}</u></p>",
+            escape_html(&money::words(paper.amount))
+        ));
+        html.push_str(&format!(
+            "<p style=\"text-align:right;font-size:1.3em\"><b>{}</b></p>",
+            money::format_amount(paper.amount)
+        ));
+        match paper
+            .account_number
+            .as_deref()
+            .map(str::trim)
+            .filter(|number| !number.is_empty())
+        {
+            Some(number) => {
+                html.push_str(&format!(
+                    "<p>{}: {}</p>",
+                    escape_html(lang.t(Key::FieldAccountNumber)),
+                    escape_html(number)
+                ));
+            }
+            None if !paper.account_name.trim().is_empty() => {
+                html.push_str(&format!("<p>{}</p>", escape_html(&paper.account_name)));
+            }
+            None => {}
+        }
+        html.push_str(&format!(
+            "<p class=\"sig\">{} {}</p>",
+            escape_html(lang.t(Key::BillForShop)),
+            escape_html(&paper.shop_name)
+        ));
+        html.push_str("</div>");
+    }
+    html.push_str(&format!(
+        "<p class=\"note\">{}</p>",
+        escape_html(lang.t(Key::MsgChequeNote))
     ));
     html.push_str("</body></html>\n");
     html
@@ -857,5 +1096,97 @@ mod tests {
         assert!(!html.contains("<b>Sugar</b>"));
         assert!(html.contains("-2.5 kg"));
         assert!(html.contains("SJ-0007"));
+    }
+
+    fn a_company() -> Company {
+        Company {
+            id: 1,
+            name: "Test <Traders>".to_string(),
+            fiscal_year_start: "2026-04-01".to_string(),
+            base_currency: "INR".to_string(),
+            gstin: Some("08ABCDE1234F1Z5".to_string()),
+            state_code: Some("08".to_string()),
+            address: None,
+            phone: None,
+            email: None,
+            bill_footer: None,
+            tagline: None,
+            pan: None,
+            bank_name: Some("State Bank of Jaipur".to_string()),
+            bank_account: Some("12345678901".to_string()),
+            bank_ifsc: Some("SBIN0031234".to_string()),
+            bank_branch: None,
+            upi_vpa: None,
+            terms: None,
+        }
+    }
+
+    fn a_payment() -> Voucher {
+        Voucher {
+            id: 7,
+            voucher_type: VoucherType::Payment,
+            number: "PAY-0003".to_string(),
+            date: "2026-09-03".to_string(),
+            narration: "rent <september>".to_string(),
+            party: None,
+            billed_as: None,
+            reversal_of: None,
+            currency: None,
+            fx_rate_micro: 0,
+            fx_total: 0,
+            entries: vec![
+                bookself_core::models::Entry {
+                    ledger_id: 11,
+                    ledger_name: "<b>Landlord</b>".to_string(),
+                    side: Side::Debit,
+                    amount: 100_000,
+                },
+                bookself_core::models::Entry {
+                    ledger_id: 12,
+                    ledger_name: "HDFC Current".to_string(),
+                    side: Side::Credit,
+                    amount: 100_000,
+                },
+            ],
+            cancelled_at: None,
+            cancel_reason: None,
+        }
+    }
+
+    #[test]
+    fn a_cheque_leaf_is_written_and_escaped() {
+        let paper = cheque_paper(&a_payment(), &a_company(), "HDFC Current", false, "");
+        assert_eq!(paper.party, "<b>Landlord</b>");
+        assert_eq!(paper.amount, 100_000);
+        assert_eq!(paper.on_date, "2026-09-03");
+        let dir = tempfile::tempdir().expect("a folder");
+        let path = write_cheque_to(dir.path(), &paper, Lang::En).expect("written");
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("PAY-0003-2026-09-03.html")
+        );
+        let html = std::fs::read_to_string(&path).expect("read back");
+        assert!(html.contains("&lt;b&gt;Landlord&lt;/b&gt;"));
+        assert!(!html.contains("<b>Landlord</b>"));
+        assert!(html.contains("03/09/2026"));
+        assert!(html.contains("Rupees One Thousand Only"));
+        assert!(html.contains("12345678901"));
+        assert!(html.contains("Test &lt;Traders&gt;"));
+    }
+
+    #[test]
+    fn a_deposit_slip_quotes_the_bank_block() {
+        let mut voucher = a_payment();
+        voucher.voucher_type = VoucherType::Receipt;
+        voucher.entries[0].side = Side::Credit;
+        voucher.entries[1].side = Side::Debit;
+        let paper = cheque_paper(&voucher, &a_company(), "HDFC Current", true, "2026-09-05");
+        assert_eq!(paper.on_date, "2026-09-05");
+        let html = cheque_html(&paper, Lang::En);
+        assert!(html.contains("State Bank of Jaipur"));
+        assert!(html.contains("SBIN0031234"));
+        assert!(html.contains("05/09/2026"));
+        assert!(html.contains("rent &lt;september&gt;"));
+        assert!(!html.contains("Or Bearer"));
     }
 }
