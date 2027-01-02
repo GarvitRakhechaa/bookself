@@ -112,7 +112,9 @@ jobs:
           import tomllib, sys
           data = tomllib.load(open("crates/bookself-core/Cargo.toml", "rb"))
           deps = sorted(data["dependencies"])
-          allowed = {"rusqlite", "serde", "serde_json", "thiserror"}
+          # qrcode (m134): pure arithmetic that turns the UPI string into a matrix --
+          # no network, no UI, and `default-features = false` keeps the image crate out.
+          allowed = {"rusqlite", "serde", "serde_json", "thiserror", "qrcode"}
           extra = [d for d in deps if d.split()[0].strip('"') not in allowed]
           print("engine dependencies:", deps)
           if extra:
