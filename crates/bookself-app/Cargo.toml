@@ -43,7 +43,7 @@ eframe = { version = "0.33", optional = true, default-features = false, features
 ] }
 # The test harness for that window, behind `kittest`. `eframe` is the feature that lets
 # `Harness::new_eframe` drive the app the window actually runs, rather than a stand-in.
-egui_kittest = { version = "0.33", optional = true, features = ["eframe"] }
+egui_kittest = { version = "0.38", optional = true, features = ["eframe"] }
 
 [lib]
 name = "bookself_app"
